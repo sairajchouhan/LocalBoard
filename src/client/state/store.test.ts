@@ -2843,3 +2843,25 @@ test("saved page filters migrate legacy board filters only while the page key is
     else localStorage.setItem(ownerKey, previousOwner);
   }
 });
+
+test("a property poll clears omitted Jira fields and keeps browser edits", async () => {
+  const { get, set } = await import("./store");
+  const { forgetIssue, mergeProperties, patchIssue } = await import("./local-edits");
+  const key = "POLL-1";
+  const issue = { ...writableIssue(key), priority: "Low", statusSince: "2026-01-01" };
+  const { issues: previous } = get();
+  set({ issues: new Map([[key, issue]]) });
+  try {
+    patchIssue(key, { summary: "Edited in this browser" });
+    const { priority: _priority, statusSince: _statusSince, ...mirrored } = issue;
+    const { issues } = mergeProperties({ [key]: { ...mirrored, errors: ["Watcher list unavailable"] } });
+    const merged = issues?.get(key);
+    expect(merged?.summary).toBe("Edited in this browser");
+    expect(merged?.priority).toBeUndefined();
+    expect(merged?.statusSince).toBe(issue.statusSince);
+    expect(merged).not.toHaveProperty("errors");
+  } finally {
+    forgetIssue(key);
+    set({ issues: previous });
+  }
+});

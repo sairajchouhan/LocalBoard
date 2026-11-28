@@ -1,3 +1,5 @@
+import type { Issue } from "../src/shared/issue-model";
+import type { PropertyPoll } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
 import { viewRepository } from "../src/server/view-repository";
 const viewDb = new Database(":memory:");
@@ -1566,14 +1568,14 @@ async function handle(req: Request) {
         syncingReads > 0
           ? {}
           : Object.fromEntries(
-              listed().map((i: any) => [
+              listed().map((i: Issue) => [
                 i.key,
                 { ...i, links: [...(i.links ?? []), ...(remoteLinks.get(i.key) ?? []).map((l) => l.url)] },
               ]),
             ),
       progress: { total: 0, pending: 0, completed: 0, errors: 0 },
       sync: { errors: syncErrors, syncing: streaming-- > 0 ? [{ board: board.id, loaded: 100, total: 900 }] : [] },
-    };
+    } satisfies PropertyPoll;
   else if (path.match(/^\/api\/issues\/[^/]+\/media\/[^/]+$/)) {
     if (mediaDelay) await Bun.sleep(mediaDelay);
     if (mediaFailure) {

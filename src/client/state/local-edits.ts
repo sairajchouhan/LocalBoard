@@ -16,6 +16,7 @@ import {
  * under them, moves them when Jira assigns a created issue its key, and hands what must survive a reload to the saved
  * data. Callers never see the ledger: they ask questions (`isLocalIssue`, `hasLocalJiraChanges`) or say what happened.
  */
+import type { PropertyPoll } from "@/shared/property-poll";
 import { adfToText } from "./document-text";
 import { visibleCommentTotal } from "@/shared/comment-thread";
 import { normalizeDocument } from "@/shared/document";
@@ -155,7 +156,7 @@ export function withJiraLinks(
  * Lays one property poll under the local edits. Returns the issues to show (undefined: nothing changed), issues Jira
  * deleted, and issues whose cached full record went stale (marked for a reload).
  */
-export function mergeProperties(entries: Record<string, any>) {
+export function mergeProperties(entries: PropertyPoll["entries"]) {
   const state = get();
   const issues = new Map(state.issues);
   let changed = false;
@@ -166,10 +167,11 @@ export function mergeProperties(entries: Record<string, any>) {
     const signature = JSON.stringify(entry);
     if (lastProperties.get(key) === signature) continue;
     const { errors: _errors, ...extra } = entry;
+    const patch: Partial<Issue> = extra;
     // The row is the mirror's whole projection: a mirrored field it no longer sends (a parent, priority or estimate cleared in
     // Jira, a pull request number not read for a new count) is gone, not kept from an earlier poll or the saved data (BJ-394).
     // Fields edited here stay (below); enrichment's and this browser's own fields are never in the list.
-    if (issue) for (const field of MIRRORED_ISSUE_FIELDS) if (!(field in extra)) extra[field] = undefined;
+    if (issue) for (const field of MIRRORED_ISSUE_FIELDS) if (!(field in extra)) patch[field] = undefined;
     // Read-only sites keep their local attachments; only a writable site's list comes from Jira.
     if (state.writable && extra.attachments)
       extra.attachments = aliasAttachments(key, extra.attachments, issue?.attachments);
@@ -194,7 +196,7 @@ export function mergeProperties(entries: Record<string, any>) {
       else stale.push(key);
     }
     const local = localFields.get(key) ?? new Set();
-    for (const field of local) delete extra[field];
+    for (const field of local) delete patch[field];
     if (local.has("status")) {
       delete extra.statusSince;
       delete extra.started;

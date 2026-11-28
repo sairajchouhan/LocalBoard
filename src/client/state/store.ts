@@ -1,3 +1,4 @@
+import type { PropertyProgress } from "@/shared/property-poll";
 import type { User, Issue, Board, Full, IssueDraft, JiraOptions } from "@/shared/issue-model";
 import { issueStatus, knownPeople } from "@/shared/board-catalog";
 import { boardFor } from "@/shared/board-membership";
@@ -97,12 +98,7 @@ export type State = {
   preferences: Record<number, Preferences>;
   defaults: Record<number, Display>;
   toolbar: "display" | "filter" | "add-filter" | "advanced" | null;
-  propertySync: {
-    total: number;
-    pending: number;
-    completed: number;
-    errors: number;
-  };
+  propertySync: PropertyProgress;
   clock: number;
   details: boolean;
   issuePropertiesHidden: boolean;

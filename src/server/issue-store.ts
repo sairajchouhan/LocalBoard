@@ -1,5 +1,13 @@
 import type { Database } from "bun:sqlite";
 
+/** A mirrored issue with what enrichment stored for it (null until enriched). */
+export type PropertyRow = {
+  key: string;
+  slim: string;
+  data: string | null;
+  source_updated: string | null;
+};
+
 /**
  * The mirror's issues and which boards hold them. In Jira an issue sits on every board whose filter holds it (a team board and a
  * squad board over one project share issues), so membership is many-to-many: one row per issue and board, written only when that
@@ -120,7 +128,7 @@ export function issueStore(db: Database) {
     slims: (boards: readonly number[]) => listed<{ key: string; slim: string }>(boards, "i.key, i.slim").map((r) => r.slim),
     /** The same issues with what enrichment stored for them (see `propertyEntries`). */
     propertyRows: (boards: readonly number[]) =>
-      listed<{ key: string; slim: string; data: string | null; source_updated: string | null }>(
+      listed<PropertyRow>(
         boards,
         "i.key, i.slim, p.data, p.source_updated",
         "LEFT JOIN issue_properties p ON p.key = i.key",

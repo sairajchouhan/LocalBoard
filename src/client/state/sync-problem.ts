@@ -1,10 +1,4 @@
-/** What the server's mirror says about reading Jira (`/api/sync`, and the `sync` on every property poll). */
-export type SyncHealth = {
-  /** Why Jira can't be read, one line per distinct reason (server/jira-problem.ts). */
-  errors: string[];
-  /** Boards on their first read, and how far each has got. */
-  syncing: { board: number; loaded: number; total: number }[];
-};
+import type { SyncHealth } from "@/shared/property-poll";
 
 /** The footer's warning: the server gone (the poll itself failed), else why the mirror can't read Jira; "" when all is well.
  *  Without it a stopped server, an expired token or a Jira outage leaves the app showing old data as if it were current. */

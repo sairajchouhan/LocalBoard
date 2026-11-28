@@ -1,3 +1,5 @@
+import type { SyncHealth } from "@/shared/property-poll";
+
 /** A board's columns as the app shows them: Jira's board configuration with each status's name and category. */
 export type BoardColumns = { id: number; name: string; columns: { name: string; statuses: unknown[] }[]; project?: unknown };
 export type Progress = { loaded: number; total: number };
@@ -104,7 +106,7 @@ export type BoardSyncState = { id: number; error?: string; progress?: Progress }
 /** What the app shows about syncing (`/api/sync`, and the `sync` on every property poll): why Jira can't be read, one line per
  *  distinct reason, and the boards on their first read with how far each has got. A board shows after its first page, so a
  *  first read is one the board has never finished (`read`), not one whose columns are missing. */
-export const syncHealthOf = (states: readonly BoardSyncState[], read: (board: number) => boolean) => ({
+export const syncHealthOf = (states: readonly BoardSyncState[], read: (board: number) => boolean): SyncHealth => ({
   errors: [...new Set(states.flatMap((b) => (b.error ? [b.error] : [])))],
   syncing: states.flatMap((b) => (b.progress && !read(b.id) ? [{ board: b.id, ...b.progress }] : [])),
 });

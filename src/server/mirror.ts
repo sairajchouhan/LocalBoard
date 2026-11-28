@@ -1,3 +1,4 @@
+import type { PropertyPoll } from "@/shared/property-poll";
 import { viewRepository } from "./view-repository";
 import { Database } from "bun:sqlite";
 import { jira, JiraError } from "./jira";
@@ -26,6 +27,7 @@ import {
   type IssueProjection,
   jiraUser,
   propertyEntries,
+  type PropertyEnrichment,
   remoteLinkData,
   watcherList,
 } from "./issue-projection";
@@ -927,7 +929,7 @@ async function enrichProperties() {
         Array.from({ length: 4 }, async () => {
           for (let row; (row = queue.shift());) {
             const errors: string[] = [];
-            const data: Record<string, unknown> = { status: row.issue.status };
+            const data: PropertyEnrichment = { status: row.issue.status };
             if (historyError) errors.push("Status history unavailable");
             else
               Object.assign(
@@ -988,7 +990,7 @@ async function enrichProperties() {
   }
 }
 
-export const properties = () => ({
+export const properties = (): PropertyPoll => ({
   ...propertyEntries(store.propertyRows(BOARDS), propertyProgress.pending),
   sync: syncHealth(),
 });

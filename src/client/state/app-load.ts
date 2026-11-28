@@ -34,7 +34,8 @@ import { refreshSavedViews } from "@/client/features/views/saved-views";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { createActor, fromPromise, waitFor } from "xstate";
 import { appMachine, inspector, StillSyncing } from "./machines";
-import { syncProgress, type SyncHealth } from "./sync-problem";
+import { syncProgress } from "./sync-problem";
+import type { SyncHealth } from "@/shared/property-poll";
 import {
   savedBoard,
   savedDefaults,

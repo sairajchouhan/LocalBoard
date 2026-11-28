@@ -3,7 +3,9 @@ import { pullRequestSummary } from "@/shared/issue-properties";
 import { linkRelation } from "@/shared/relations";
 import { smartLink } from "@/shared/smart-link";
 import { jiraUser } from "@/shared/person-name";
-import type { SlimField } from "@/shared/issue-model";
+import type { Issue, SlimField } from "@/shared/issue-model";
+import type { PropertyPoll } from "@/shared/property-poll";
+import type { PropertyRow } from "./issue-store";
 
 /** Pure: raw Jira records in, the app's issue and property shapes out. No I/O. */
 
@@ -121,28 +123,25 @@ export type IssueProjection = ReturnType<typeof issueProjection>;
 /** Bump when `slim`'s output changes: the mirror re-projects every stored issue on its next start. */
 export const SLIM_VERSION = "14";
 
-/** A mirrored issue with what enrichment stored for it (null until enriched). */
-export type PropertyRow = {
-  key: string;
-  slim: string;
-  data: string | null;
-  source_updated: string | null;
-};
+/** The optional fields persisted by the enrichment worker. */
+export type PropertyEnrichment = Partial<
+  Pick<Issue, "status" | "statusSince" | "started" | "watchers" | "watchersComplete"> & RemoteLinks
+> & { errors?: string[] };
 
 /**
  * Each issue's properties for `/api/properties`: the whole slim row (so edits made directly in Jira reach open clients),
  * and what enrichment stored, when that was stored for the issue's current revision.
  * `pending` is how many issues the enrichment still has queued.
  */
-export function propertyEntries(rows: PropertyRow[], pending: number) {
+export function propertyEntries(rows: PropertyRow[], pending: number): Pick<PropertyPoll, "entries" | "progress"> {
   let missing = 0,
     errors = 0;
   const entries = Object.fromEntries(
     rows.map((r) => {
-      const slim = JSON.parse(r.slim);
+      const slim: Issue = JSON.parse(r.slim);
       const fresh = r.source_updated === slim.updated;
       if (!fresh) missing++;
-      const data = fresh && r.data ? JSON.parse(r.data) : {};
+      const data: PropertyEnrichment = fresh && r.data ? JSON.parse(r.data) : {};
       if (data.errors?.length) errors++;
       const { remoteLinks = [], ...extra } = data;
       return [

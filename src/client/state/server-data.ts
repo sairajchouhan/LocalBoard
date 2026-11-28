@@ -1,5 +1,6 @@
 import { type Board, type Full, type Issue } from "@/shared/issue-model";
 import { type AvailableBoardsResult } from "@/shared/available-board";
+import type { PropertyPoll, PropertyProgress } from "@/shared/property-poll";
 import type { KeptOutcome } from "@/shared/inbox-model";
 /**
  * Reading the server's mirror of Jira. Reads go through TanStack Query, which dedupes loads in flight; the property poll
@@ -142,10 +143,10 @@ async function json<T>(path: string): Promise<T> {
   return response.json();
 }
 /** One property poll; the poll query schedules the next. */
-async function fetchProperties(): Promise<{ pending: number }> {
+async function fetchProperties(): Promise<PropertyProgress> {
   const res = await fetch("/api/properties");
   if (!res.ok) throw new Error("Properties unavailable");
-  const data = await res.json();
+  const data: PropertyPoll = await res.json();
   const problem = syncProblem(data.sync, false),
     firstSync = firstSyncNote(data.sync);
   const nextSyncing: Record<number, { loaded: number; total: number }> = {};

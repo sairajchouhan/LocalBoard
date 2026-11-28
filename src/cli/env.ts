@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { CREDENTIALS_FILENAME } from "@/server/server-config";
+import { credentialsPath } from "@/server/instance-files";
 
 const INSTANCE_NAME_RE = /^\w[\w.-]*$/;
 
@@ -49,9 +49,7 @@ export function resolveInstancePaths(options: {
   const explicitHome = options.home?.trim() || env.BETTER_JIRA_HOME?.trim();
   const instanceDir = explicitHome ? resolve(explicitHome) : join(configRoot, "instances", instance);
   const cacheDir = explicitHome ? instanceDir : join(cacheRoot, "instances", instance);
-  const preferredCreds = join(instanceDir, CREDENTIALS_FILENAME);
-  const legacyCreds = join(instanceDir, ".env");
-  const credentialsFile = existsSync(preferredCreds) || !existsSync(legacyCreds) ? preferredCreds : legacyCreds;
+  const credentialsFile = credentialsPath(instanceDir);
   const settingsFile = join(instanceDir, "settings.json");
   const cacheFile = env.JIRA_CACHE?.trim() ? resolve(env.JIRA_CACHE.trim()) : join(cacheDir, "cache.db");
   const tripsFile = env.JIRA_TRIPS?.trim() ? resolve(env.JIRA_TRIPS.trim()) : join(cacheDir, "trips.jsonl");
@@ -97,10 +95,8 @@ export function parseEnvText(text: string): Record<string, string> {
 
 /** Loads `<instanceDir>/credentials.env` (or legacy `.env`) into `env` without overwriting explicit shell vars. */
 export function loadCredentialsEnv(instanceDir: string, env: Record<string, string | undefined> = process.env): string | null {
-  const preferred = join(instanceDir, CREDENTIALS_FILENAME);
-  const legacy = join(instanceDir, ".env");
-  const target = existsSync(preferred) ? preferred : existsSync(legacy) ? legacy : null;
-  if (!target) return null;
+  const target = credentialsPath(instanceDir);
+  if (!existsSync(target)) return null;
   const entries = parseEnvText(readFileSync(target, "utf8"));
   for (const [key, value] of Object.entries(entries)) {
     if (env[key] === undefined) env[key] = value;

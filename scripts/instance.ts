@@ -5,8 +5,9 @@
  *  makes the folder and connects it to Jira. Only the instance's `.env` is loaded (bunfig.toml turns off bun's own
  *  `.env` loading), and the shell's env still beats it, so `PORT=3031 bun start personal` moves the port. `BETTER_JIRA_DIST`
  *  moves the build, so a second copy of an instance doesn't overwrite the one already running. */
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
+import { credentialsPath } from "../src/server/instance-files";
 
 const COMMANDS = ["start", "dev", "setup"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -46,10 +47,7 @@ const home = target.includes("/")
 if (command === "setup") mkdirSync(home, { recursive: true });
 else if (!isFolder(home)) fail(`There is no instance at ${path.relative(root, home) || home}.`);
 
-const credentialsFile = existsSync(path.join(home, "credentials.env"))
-  ? path.join(home, "credentials.env")
-  : path.join(home, ".env");
-const envFile = `--env-file=${credentialsFile}`;
+const envFile = `--env-file=${credentialsPath(home)}`;
 const env = { ...process.env, BETTER_JIRA_HOME: home };
 const out = process.env.BETTER_JIRA_DIST || path.join("dist", path.basename(home));
 

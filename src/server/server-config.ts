@@ -1,9 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configuration, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
-
-/** Preferred per-instance credentials filename (owner-only 0600); legacy `.env` is still read if present. */
-export const CREDENTIALS_FILENAME = "credentials.env";
 
 /** The instance folder this server or setup runs on (e.g. `~/.config/better-jira/instances/default` or `instances/<name>`). */
 export function instanceHome(): string {
@@ -15,15 +12,6 @@ export function instanceHome(): string {
   return home;
 }
 export const settingsPath = () => join(instanceHome(), "settings.json");
-
-/** Resolves the instance's credentials file: `credentials.env` for new instances, or existing `.env` for legacy repo instances. */
-export function credentialsPath(home: string = instanceHome()): string {
-  const preferred = join(home, CREDENTIALS_FILENAME);
-  if (existsSync(preferred)) return preferred;
-  const legacy = join(home, ".env");
-  if (existsSync(legacy)) return legacy;
-  return preferred;
-}
 
 function readSettingsSync(home?: string): LocalSettings {
   if (!home) return {};

@@ -6,7 +6,8 @@ import { JiraError } from "./jira";
 import { listJiraBoards } from "./jira-boards";
 import { TOKEN_PAGE } from "./jira-problem";
 import { answersAsJiraSite, setupReader, type SetupFetch } from "./setup-reader";
-import { credentialsPath, instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
+import { instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
+import { credentialsPath } from "./instance-files";
 
 export type SetupConnectResult = {
   site: string;

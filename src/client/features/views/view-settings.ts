@@ -1,4 +1,3 @@
-import { isMyIssues } from "@/client/features/navigation/navigation";
 /** A board's view settings: filters, display, scope, hidden and collapsed groups.
  *
  * Callers say what they want ("remove this rule", "clear filters", "hide this group"); this module decides where
@@ -8,15 +7,15 @@ import { isMyIssues } from "@/client/features/navigation/navigation";
  * preferences. While the view editor is open, everything goes to the editor's draft. Any other board's settings are its
  * own preferences, which hold no filter.
  */
-import { get, set, useStore } from "@/client/state/store";
+import { get, set } from "@/client/state/store";
 import { navigate, setOverlay, setViewDraft } from "@/client/features/navigation/app-navigation";
-import { updateSavedView } from "./saved-views";
+import { savedViewData, viewError } from "./saved-view-data";
+import { boardPreferenceKey, storedViewPreferences, viewSettings } from "./view-preferences";
 import { saveDefaults } from "@/client/state/browser-preferences";
 import {
   defaultDisplay,
   defaultPreferences,
   collapseAllFrom,
-  hasEstimates,
   resetDisplayPreferences,
   storedGroupOrder,
   updateFilter,
@@ -27,22 +26,6 @@ import {
 } from "@/shared/view-model";
 
 type State = ReturnType<typeof get>;
-const fallback = defaultPreferences();
-/** The preferences a plain board (or My issues, key 0) stores: no filter. */
-const stored = (s: State, board: number) => s.preferences[board === s.board && isMyIssues(s) ? 0 : board] ?? fallback;
-const edited = (s: State, board: number) => (board === s.board ? s.viewPreferences : null) ?? stored(s, board);
-const effective = (s: State, board: number) => (board === s.board ? s.effectiveViewPreferences : null) ?? stored(s, board);
-
-/** The settings the view controls show and edit. Inside a saved view, `filters` is only its overlay. */
-export const viewSettings = (board: number, s = get()) => edited(s, board);
-export const useViewSettings = (board: number) => useStore((s) => edited(s, board));
-/** The settings the issues are selected with. Inside a saved view, `filters` is its base AND its overlay. */
-export const effectiveSettings = (board: number) => effective(get(), board);
-export const useEffectiveSettings = (board: number) => useStore((s) => effective(s, board));
-/** Whether the issues a board shows carry estimates: My issues shows every board's. */
-const estimates = (s: State, board: number) => hasEstimates(s.issues, board === s.board && isMyIssues(s) ? undefined : board);
-export const boardHasEstimates = (board: number) => estimates(get(), board);
-export const useBoardHasEstimates = (board: number) => useStore((s) => estimates(s, board));
 
 function write(board: number, patch: Partial<Preferences>) {
   const s = get(),
@@ -63,13 +46,11 @@ function save(s: State, board: number, patch: Partial<Preferences>) {
   if (filters && board === s.board) setOverlay(filters);
   if (!Object.keys(rest).length) return;
   if (s.activeViewId && board === s.board) {
-    void updateSavedView(s.activeViewId, rest).catch((e: unknown) =>
-      set({ perf: e instanceof Error ? e.message : "Could not save view" }),
-    );
+    void savedViewData.update(s.activeViewId, rest).catch(viewError);
     return;
   }
-  const prefs = { ...stored(s, board), ...rest };
-  set({ preferences: { ...s.preferences, [board === s.board && isMyIssues(s) ? 0 : board]: prefs } });
+  const prefs = { ...storedViewPreferences(s, board), ...rest };
+  set({ preferences: { ...s.preferences, [boardPreferenceKey(s, board)]: prefs } });
 }
 const filters = (board: number, change: (f: FilterGroup) => FilterGroup) =>
   write(board, { filters: change(viewSettings(board).filters) });

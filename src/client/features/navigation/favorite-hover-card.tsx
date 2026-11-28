@@ -18,7 +18,7 @@ import { subIssueCount, type SubIssueCount } from "@/client/features/issue/sub-i
 import { IssueCard } from "@/client/features/issue/issue-hover-card";
 import { DocumentGlyph, documentEditor } from "@/client/features/issue/document-glyph";
 import { SavedViewIcon } from "@/client/features/views/saved-view-icon";
-import type { SavedView } from "@/client/features/views/saved-views";
+import type { SavedView } from "@/shared/saved-view-model";
 import { ViewFilterChips } from "@/client/features/views/view-controls";
 import { boardFor, onBoard } from "@/shared/board-membership";
 import { statusById } from "@/shared/board-catalog";

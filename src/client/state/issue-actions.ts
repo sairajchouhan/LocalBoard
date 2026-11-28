@@ -28,7 +28,7 @@ import { assignableUsers, projectChoices, statusById, statuses } from "@/shared/
 import { createDefaults } from "@/shared/create-defaults";
 import { createAssignee, startAssignee } from "@/shared/auto-assign";
 import { savedAutomations } from "./browser-preferences";
-import { viewSettings } from "@/client/features/views/view-settings";
+import { viewSettings } from "@/client/features/views/view-preferences";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
 import { adfToText } from "./document-text";
 import { type Grouping } from "@/shared/view-model";

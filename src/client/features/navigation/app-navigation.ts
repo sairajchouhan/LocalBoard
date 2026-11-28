@@ -10,7 +10,7 @@ import { uiMachine, inspector, type UiContext } from "@/client/state/machines";
 import { MACHINE_FIELDS, placeOf, restoredTrail, transition, type Destination, type NavigationEvent, type Place, type Screen } from "./navigation";
 import { commit, get, set, subscribe, type State, type View, issueBoardId, ME } from "@/client/state/store";
 import { currentKey } from "@/client/state/jira-sync";
-import { createViewDraft, editViewDraft, updateSavedView, viewError } from "@/client/features/views/saved-views";
+import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/client/features/views/saved-view-data";
 import { emptyOverlay, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@/shared/view-model";
 import { onSidebarHiddenChange, savedBoard, savedOpenIn, savedSidebarHidden } from "@/client/state/browser-preferences";
@@ -170,7 +170,7 @@ function go(event: NavigationEvent) {
   if (navigationReady && t.history === "push") showAddress();
   // After the push: its optimistic write re-shows the address in place.
   if (t.viewDisplay)
-    void updateSavedView(t.viewDisplay.id, { display: t.viewDisplay.display }).catch(viewError);
+    void savedViewData.update(t.viewDisplay.id, { display: t.viewDisplay.display }).catch(viewError);
 }
 /** The view editor's draft, kept per address in sessionStorage (per tab), so history and reload keep it. */
 const drafts = {

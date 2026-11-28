@@ -37,7 +37,7 @@ import { issueMenuEntries, moveMenu } from "./issue-menu";
 import { InlineEditor } from "@/client/features/editor/rich-editor-loader";
 import { useCommand } from "@/client/features/navigation/commands";
 import { get, useStore, issueBoardId, issueBoard } from "@/client/state/store";
-import { useBoardHasEstimates } from "@/client/features/views/view-settings";
+import { useBoardHasEstimates } from "@/client/features/views/view-preferences";
 import { actions } from "@/client/state/issue-actions";
 import { ui } from "@/client/features/navigation/app-navigation";
 import { AppLink, IssueKeyLink } from "@/client/features/navigation/app-link";

@@ -26,14 +26,8 @@ import { redoEdit, undoEdit } from "@/client/state/undo-history";
 import { backToInbox, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { dropPlan } from "@/client/routes/board-drop";
-import {
-  clearFilters,
-  setDisplay,
-  toggleAllCollapsed,
-  toggleCollapsed,
-  updateRule,
-  viewSettings,
-} from "@/client/features/views/view-settings";
+import { clearFilters, setDisplay, toggleAllCollapsed, toggleCollapsed, updateRule } from "@/client/features/views/view-settings";
+import { viewSettings } from "@/client/features/views/view-preferences";
 import { copyIssue, PAGE_URL_COPIED, type CopyKind } from "@/client/features/issue/issue-copy";
 import { codeBlockBindings, editorBindings } from "@/client/features/editor/editor-bindings";
 import { Dialog } from "@/client/components/dialog";

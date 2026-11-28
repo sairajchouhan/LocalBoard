@@ -28,11 +28,8 @@ import { localDataName } from "./local-data";
 import { resetLocalEdits, savedChanges } from "./local-edits";
 import { navigate, startNavigation, ui } from "@/client/features/navigation/app-navigation";
 import { liveFavorites } from "@/client/features/navigation/favorites";
-import {
-  loadSavedViews,
-  refreshSavedViews,
-  viewError,
-} from "@/client/features/views/saved-views";
+import { savedViewData, viewError } from "@/client/features/views/saved-view-data";
+import { refreshSavedViews } from "@/client/features/views/saved-views";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { createActor, fromPromise, waitFor } from "xstate";
 import { appMachine, inspector, StillSyncing } from "./machines";
@@ -114,7 +111,7 @@ async function loadApplication() {
   const [boards, listed, savedViews] = await Promise.all([
     fetchJson<Board[]>("/api/boards"),
     fetchJson<Issue[]>("/api/issues"),
-    loadSavedViews(),
+    savedViewData.load(true),
   ]);
   // The address names an issue no board holds: its preloaded read had the mirror keep it, so it is in the list read after.
   const remote =

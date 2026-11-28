@@ -2,14 +2,8 @@ import { compareText } from "@/shared/compare";
 import { DocumentGlyph } from "@/client/features/issue/document-glyph";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { type Issue } from "@/shared/issue-model";
-import {
-  useActiveView,
-  useOverlayFilters,
-  createViewDraft,
-  editViewDraft,
-  duplicateViewDraft,
-  saveOverlayToView,
-} from "@/client/features/views/saved-views";
+import { useActiveView, useOverlayFilters, saveOverlayToView } from "@/client/features/views/saved-views";
+import { createViewDraft, editViewDraft, duplicateViewDraft } from "@/client/features/views/saved-view-data";
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
@@ -24,7 +18,8 @@ import { navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnH
 import { toggleFavorite } from "./favorites";
 import { peopleOf } from "@/shared/people";
 import { equalOperators, filterCount, type Display } from "@/shared/view-model";
-import { boardHasEstimates, setDisplay, useViewSettings } from "@/client/features/views/view-settings";
+import { boardHasEstimates, useViewSettings } from "@/client/features/views/view-preferences";
+import { setDisplay } from "@/client/features/views/view-settings";
 import {
   GROUPING_ACTION,
   ORDERING_ACTION,

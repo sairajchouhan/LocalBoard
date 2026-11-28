@@ -18,17 +18,11 @@ import { Toast } from "@/client/components/toast";
 import { toasts } from "@/client/components/toast-queue";
 import { ViewIconPicker } from "@/client/features/views/view-icon-picker";
 import { get, useStore, ME } from "@/client/state/store";
-import { beginViewEditor, discardViewEditor, setViewDraft, placeURL } from "@/client/features/navigation/app-navigation";
-import {
-  editViewDraft,
-  duplicateViewDraft,
-  saveViewDraft,
-  openSavedView,
-  deleteSavedView,
-  toggleFavorite,
-  type SavedView,
-  type ViewDraft,
-} from "@/client/features/views/saved-views";
+import { beginViewEditor, discardViewEditor, openSavedView, setViewDraft, placeURL } from "@/client/features/navigation/app-navigation";
+import { editViewDraft, duplicateViewDraft } from "./saved-view-data";
+import { saveViewDraft, deleteSavedView } from "./saved-views";
+import { toggleFavorite } from "@/client/features/navigation/favorites";
+import type { SavedView, ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, selectIssues } from "@/shared/view-model";
 import { filterValueName, viewPlaceholder, issuesCSV } from "@/client/features/views/view-editor-model";
 import "./view-editor.css";

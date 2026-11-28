@@ -1,5 +1,4 @@
 import { getIssueField, type Full, type Issue, type IssueDraft } from "@/shared/issue-model";
-import { fetchWriteEndpoint } from "@/shared/write-transport";
 /**
  * Sending local edits to Jira. Each edit's before/after (`send`) becomes ops that the outbox (outbox.ts) sends one job
  * at a time per issue; Jira's answer gives created issues and comments their Jira ids everywhere (`currentKey`,
@@ -8,8 +7,9 @@ import { fetchWriteEndpoint } from "@/shared/write-transport";
  * Web Locks and a BroadcastChannel.
  */
 import type { LocalChange, LocalState } from "./local-data";
-import { createOutbox, type Answer } from "./outbox";
-import { aliasAttachments, prepareOps, settleUploads, uploadingIn } from "./jira-media";
+import { type Answer } from "./outbox";
+import { connectBrowserOutbox, touch } from "./browser-outbox";
+import { aliasAttachments, settleUploads } from "./jira-media";
 import { namesKey, renameCommentIds, renameIds, type Side } from "@/shared/jira-ops";
 import { jiraCommentId } from "@/client/features/media/media-edits";
 import {
@@ -26,38 +26,10 @@ import { rewriteHistory } from "./undo-history";
 import { jiraAnswered, rekeyNotification, showNotification } from "./app-notifications";
 import { returnRejectedComment } from "@/client/features/comments/rejected-comment";
 import { navigate } from "@/client/features/navigation/app-navigation";
-import { claimChanges, flushLocalChanges, localDataOpen, queueSave, storedChanges, withOwnChanges } from "./local-database";
+import { localDataOpen, queueSave, withOwnChanges } from "./local-database";
 import { get, set } from "./store";
 import { forgetSelectionCreate } from "./selection-create";
 
-/** Marks issues changed by this tab, so other tabs take its copy. */
-export const touch = (...keys: string[]) => writes.touch(...keys);
-const tabId = crypto.randomUUID(),
-  TAB_LOCK = "better-jira-tab:";
-/** Held while this tab is open, so other tabs know its saved changes are still being sent. */
-let tabLock: Promise<void> | undefined;
-/** Claims the saved changes of closed tabs and sends them (set once loaded, on a writable site with Web Locks). */
-let takeOverClosed: (() => Promise<void>) | undefined;
-// A closing tab says goodbye, so an open tab sends what it left unsent (a create still on its way) at once, not at its
-// next load. Its lock goes with the tab: waiting for it means the claim sees the tab closed (BJ-19).
-const tabChannel =
-  typeof window !== "undefined" && typeof BroadcastChannel === "function"
-    ? new BroadcastChannel("better-jira-tabs")
-    : undefined;
-tabChannel?.addEventListener("message", ({ data }) => {
-  if (typeof data?.discarded === "string") writes.discardCreate(data.discarded);
-  const takeOver = takeOverClosed;
-  if (typeof data?.closed === "string" && takeOver)
-    void navigator.locks.request(TAB_LOCK + data.closed, () => {}).then(takeOver);
-});
-if (tabChannel)
-  window.addEventListener("pagehide", (event) => {
-    if (!event.persisted) tabChannel.postMessage({ closed: tabId });
-  });
-const holdTabLock = () =>
-  (tabLock ??= new Promise((resolve) =>
-    navigator.locks.request(TAB_LOCK + tabId, () => (resolve(), new Promise(() => {}))),
-  ));
 /** The URLs of an issue's Jira remote links, or undefined if they can't be read. */
 async function jiraLinks(key: string) {
   try {
@@ -68,86 +40,27 @@ async function jiraLinks(key: string) {
   } catch {}
 }
 
-export const UNREACHABLE = "Can't reach the better-jira server. Retrying…";
-const writes = createOutbox(
-  {
-    post: (key, body) =>
-      fetchWriteEndpoint(`/api/issues/${encodeURIComponent(key)}/ops`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      }),
-    prepare: (key, ops) => prepareOps(key, ops),
-    uploading: (ops) => uploadingIn(ops),
-    clock: {
-      now: () => Date.now(),
-      setTimeout: (fn, ms) => setTimeout(fn, ms),
-      clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-    },
-    tabs: {
-      id: tabId,
-      stored: () => storedChanges(),
-      save: () => (queueSave(), flushLocalChanges()),
-      ...(typeof navigator !== "undefined" && navigator.locks
-        ? {
-            exclusive: (fn: (live: Set<string>) => Promise<void>) =>
-              navigator.locks.request("better-jira-outbox", async () => {
-                const held = (await navigator.locks.query()).held ?? [];
-                await fn(
-                  new Set(
-                    held.flatMap((l) =>
-                      l.name?.startsWith(TAB_LOCK) ? [l.name.slice(TAB_LOCK.length)] : [],
-                    ),
-                  ),
-                );
-              }),
-            closed: (tab: string) => navigator.locks.request(TAB_LOCK + tab, () => {}),
-          }
-        : {}),
-      claim: (live, only) => claimChanges(tabId, live, only),
-    },
+const { writes, holdTabLock, setTabTakeover, broadcastDiscardedCreate } = connectBrowserOutbox({
+  uploadsOnly: (key) => releaseAttachments(key),
+  answered,
+  moved: (from, to) => {
+    if (get().issues.has(from)) rekey(from, to);
   },
-  {
-    pending: (count) => set({ pendingWrites: count }),
-    status: (perf) => set({ perf }),
-    // The save status carries it in the error colour while the write retries, and drops it once the server answers (R3-chrome-D1).
-    unreachable: (key) => {
-      if (key) set({ writeError: { key, text: UNREACHABLE, retrying: true } });
-      else if (get().writeError?.text === UNREACHABLE) set({ writeError: null });
-    },
-    retrying: (key, text, shown) =>
-      set({
-        perf: text,
-        ...(shown ? { writeError: { key, text, retrying: true } } : {}),
-      }),
-    uploadsOnly: (key) => releaseAttachments(key),
-    answered,
-    moved: (from, to) => {
-      if (get().issues.has(from)) rekey(from, to);
-    },
-    discarded: (key, edited) => {
-      const issue = get().issues.get(key);
-      if (edited && issue) showNotification({
-        text: `${issue.summary} wasn't created in Jira, so your changes to it were discarded.`,
-      });
-      if (issue) discard(key, false);
-    },
-    takeOver: (change) => {
-      set({
-        issues: new Map(get().issues).set(change.key, change.issue!),
-        ...(change.full ? { full: new Map(get().full).set(change.key, change.full) } : {}),
-      });
-      send([[change.key, {}, { issue: change.issue!, full: change.full }]]);
-    },
+  discarded: (key, edited) => {
+    const issue = get().issues.get(key);
+    if (edited && issue) showNotification({
+      text: `${issue.summary} wasn't created in Jira, so your changes to it were discarded.`,
+    });
+    if (issue) discard(key, false);
   },
-);
-// A queued write waiting on an unreachable server goes as soon as the browser is back online, not at its next 5 s try (R3-chrome-D2).
-if (typeof addEventListener === "function") addEventListener("online", () => writes.retryNow());
-export const retryWritesNow = () => writes.retryNow();
-/** The key Jira gave an issue created here; views and closures holding the app key reach the issue through it. */
-export const currentKey = (key: string) => writes.currentKey(key);
-/** The first key an issue had in this session, so a view stays mounted when Jira assigns the real key. */
-export const firstKey = (key: string) => writes.firstKey(key);
+  takeOver: (change) => {
+    set({
+      issues: new Map(get().issues).set(change.key, change.issue!),
+      ...(change.full ? { full: new Map(get().full).set(change.key, change.full) } : {}),
+    });
+    send([[change.key, {}, { issue: change.issue!, full: change.full }]]);
+  },
+});
 /** Image comments Jira already has; a replay re-sends only the rest. */
 const jiraImageComments = (edits: Issue["mediaEdits"]) =>
   edits &&
@@ -248,7 +161,7 @@ function discard(key: string, reopen = true) {
   set({ issues, full });
   if (get().selected === key) navigate({ selected: null, panel: false });
   queueSave();
-  if (reopen) tabChannel?.postMessage({ discarded: key });
+  if (reopen) broadcastDiscardedCreate(key);
   // The composer comes back with what was typed, so a create Jira refuses loses nothing (R2-comments-D3), as Linear's
   // opens again on a failed submit (`restoreFailedSubmission`). Over another dialog, it comes back once that one closes.
   if (reopen && issue)
@@ -291,12 +204,6 @@ function rekey(from: string, to: string) {
 }
 /** Takes up key moves another tab saved for issues it created (app key → Jira key). Returns whether any was new. */
 export const learnKeys = (keys?: Record<string, string>) => writes.learnKeys(keys);
-export const pendingJiraWrites = () => writes.pending();
-export const hasPendingWrite = (key: string) => writes.has(key);
-export const holdsCommentDelete = (id: string) => writes.holdsDelete(id);
-export const holdsCommentDeletes = () => writes.holdsDeletes();
-export const creatingIssue = () => writes.creating();
-export const writeTab = (key: string) => writes.tab(key);
 
 /** The app key → Jira key moves to save. */
 export const keyMoves = () => writes.keys();
@@ -408,7 +315,7 @@ export function resumeSync(saved: LocalChange[]) {
           }),
       ),
     );
-  takeOverClosed =
+  const takeOverClosed =
     get().writable && navigator.locks && localDataOpen()
       ? () =>
           holdTabLock().then(() =>
@@ -435,5 +342,6 @@ export function resumeSync(saved: LocalChange[]) {
             }),
           )
       : undefined;
+  setTabTakeover(takeOverClosed);
   if (get().writable) void (takeOverClosed ? takeOverClosed() : (writes.reset(true), replay()));
 }

@@ -1,7 +1,8 @@
 import { copyIssueField, isIssueField } from "@/shared/issue-model";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
 import { dismissNotificationsWithout } from "./app-notifications";
-import { currentKey, hasPendingWrite, send, touch } from "./jira-sync";
+import { send } from "./jira-sync";
+import { currentKey, hasPendingWrite, touch } from "./browser-outbox";
 import type { LocalEdit, Snapshot } from "./local-data";
 import { queueSave } from "./local-database";
 import { countEdit, isLocalIssue, markStale, restoreSnapshots, snapshot } from "./local-edits";

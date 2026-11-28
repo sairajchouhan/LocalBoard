@@ -21,7 +21,7 @@ import { childrenByParent } from "@/client/features/issue/sub-issue-model";
 import { getHotkeyManager, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
 import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId } from "@/client/state/store";
 import { actions, beginCreate, beginCreateInView } from "@/client/state/issue-actions";
-import { currentKey } from "@/client/state/jira-sync";
+import { currentKey } from "@/client/state/browser-outbox";
 import { redoEdit, undoEdit } from "@/client/state/undo-actions";
 import { backToInbox, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { toggleFavorite } from "./favorites";

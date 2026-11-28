@@ -23,7 +23,7 @@ import { ReactionPicker, ReactionPill } from "./reactions";
 import { CommentEditEditor, FramedEditor, CommentComposer } from "@/client/features/editor/rich-editor-loader";
 import { ME, get, set } from "@/client/state/store";
 import { actions, beginCreate, keepIssueFiles, uploadIssueFile } from "@/client/state/issue-actions";
-import { currentKey } from "@/client/state/jira-sync";
+import { currentKey } from "@/client/state/browser-outbox";
 import { addLocalFiles } from "@/client/state/local-database";
 import { commentDraftKey, onRejectedComment, restoreRejectedDraft } from "./rejected-comment";
 import { readStored, writeStored } from "@/client/state/stored-state";

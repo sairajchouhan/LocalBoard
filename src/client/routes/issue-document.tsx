@@ -22,7 +22,7 @@ import { adfToMarkdown, copyDocument } from "@/client/features/issue/issue-copy"
 import { COPY_FAILED, showNotification } from "@/client/state/app-notifications";
 import { normalizeDocument, type AdfDocument } from "@/shared/document";
 import { get, ME, set, useStore, usePeople } from "@/client/state/store";
-import { firstKey } from "@/client/state/jira-sync";
+import { firstKey } from "@/client/state/browser-outbox";
 import { actions, keepIssueFiles, uploadIssueFile } from "@/client/state/issue-actions";
 import { flushLocalChanges } from "@/client/state/local-database";
 import { navigate } from "@/client/features/navigation/app-navigation";

@@ -39,7 +39,7 @@ import { toggleFavorite } from "@/client/features/navigation/favorites";
 
 import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useUnreadCount, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "@/client/features/inbox/inbox";
 import { InboxIssuePane } from "./issue-view";
-import { firstKey } from "@/client/state/jira-sync";
+import { firstKey } from "@/client/state/browser-outbox";
 import { Unreachable } from "@/client/state/jira-media";
 import { SelectRow, Toggle, ViewOptions } from "@/client/components/display-options";
 import { PUSH_CATEGORIES, pushCategoryOn } from "@/shared/inbox-push";

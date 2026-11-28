@@ -595,6 +595,33 @@ test("58 a new issue whose answer Jira lost is sent again and made once, never t
   expect(await opsAnswers(app)).toEqual([503, 200, 200]);
 });
 
+test("an open tab finishes creating an issue when the originating tab closes before sending it", async ({ page, app }) => {
+  await app.seed({ writable: true, createSuccess: true });
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await expect(row(other, "TEST-2", "Browser fixture 2")).toBeVisible();
+  await expect(row(page, "TEST-2", "Browser fixture 2")).toBeVisible();
+  await page.route("**/api/issues/*/ops", (route) => route.abort());
+
+  const summary = "Created from the closed tab";
+  await page.keyboard.press("c");
+  const composer = page.getByRole("dialog", { name: "Create issue" });
+  await composer.getByRole("textbox", { name: "Issue title", exact: true }).fill(summary);
+  await composer.getByRole("button", { name: "Create issue" }).click();
+  await expect(saveStatus(page)).toContainText("Can't reach the better-jira server. Retrying…");
+  expect(await app.jiraWrites()).toEqual([]);
+
+  const asked = page.waitForEvent("dialog");
+  await page.close({ runBeforeUnload: true });
+  const dialog = await asked;
+  expect(dialog.type()).toBe("beforeunload");
+  await dialog.accept();
+
+  await expect(other.getByRole("row", { name: `TEST-90 ${summary}`, exact: true })).toBeVisible(RESEND);
+  expect((await app.jiraIssues()).filter((issue) => issue.summary === summary).map((issue) => issue.key)).toEqual(["TEST-90"]);
+  expect(await app.jiraWrites()).toHaveLength(1);
+});
+
 /** The statuses the app's uploads were answered with, in order. */
 const uploadAnswers = async (app: { requests(): Promise<{ path: string; status: number }[]> }) =>
   (await app.requests()).filter((r) => r.path.endsWith("/attachments")).map((r) => r.status);

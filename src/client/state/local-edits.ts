@@ -25,7 +25,7 @@ import { JIRA_ISSUE_FIELDS, namesKey, renameIds, type Op } from "@/shared/jira-o
 import type { LocalChange, Snapshot } from "./local-data";
 import type { WriteResult } from "./outbox";
 import { get, ME, set } from "./store";
-import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, touch, writeTab } from "./jira-sync";
+import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, touch, writeTab } from "./browser-outbox";
 import { queueSave } from "./local-database";
 
 const now = () => new Date().toISOString();

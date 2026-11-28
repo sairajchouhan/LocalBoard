@@ -4,7 +4,8 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  * to Jira (jira-sync.ts) on a writable site, and is kept locally until Jira has it (local-edits.ts). Files are kept
  * locally first (local-database.ts), or uploaded to Jira at once on a writable site.
  */
-import { cancelWrites, send, touch } from "./jira-sync";
+import { cancelWrites, send } from "./jira-sync";
+import { touch } from "./browser-outbox";
 import { fetchJson } from "./server-data";
 import type { Snapshot } from "./local-data";
 import {

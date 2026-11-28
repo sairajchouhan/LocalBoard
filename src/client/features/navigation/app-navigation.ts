@@ -9,7 +9,7 @@ import { createBrowserHistory, createMemoryHistory, redirect, type ParsedLocatio
 import { uiMachine, inspector, type UiContext } from "@/client/state/machines";
 import { MACHINE_FIELDS, placeOf, restoredTrail, transition, type Destination, type NavigationEvent, type Place, type Screen } from "./navigation";
 import { commit, get, set, subscribe, type State, type View, issueBoardId, ME } from "@/client/state/store";
-import { currentKey } from "@/client/state/jira-sync";
+import { currentKey } from "@/client/state/browser-outbox";
 import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/client/features/views/saved-view-data";
 import { emptyOverlay, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@/shared/view-model";
@@ -57,8 +57,7 @@ export const router = createAppRouter(typeof document === "undefined" ? createMe
   },
   issue: (key) => get().issues.get(currentKey(key)),
   keep: async (key) => !!(await keptIssue(key)),
-  // Wrapped: jira-sync can still be loading when this module runs (app-notifications imports both).
-  currentKey: (key) => currentKey(key),
+  currentKey,
   view: findView,
   hasBoard: (board) => get().boards.some((b) => b.id === board),
   scope: scopeOf,

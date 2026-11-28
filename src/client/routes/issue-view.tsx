@@ -43,7 +43,7 @@ import { LINEAR_RELATIONS, relationSections } from "@/shared/relations";
 import { IssueKeyLink } from "@/client/features/navigation/app-link";
 import { actions, keepIssueFiles, uploadIssueFile } from "@/client/state/issue-actions";
 import { loadFull } from "@/client/state/server-data";
-import { currentKey, firstKey } from "@/client/state/jira-sync";
+import { currentKey, firstKey } from "@/client/state/browser-outbox";
 import { flushLocalChanges } from "@/client/state/local-database";
 import { navigate, openIssuesIn, ui } from "@/client/features/navigation/app-navigation";
 import { listPosition, navigationIssues, visibleOrder } from "@/shared/view-model";

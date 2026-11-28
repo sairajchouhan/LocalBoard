@@ -54,7 +54,8 @@
         "src/client/features/editor/adf.tsx",
         "src/client/features/issue/{composer-local-draft,sub-issue-draft,refused-create}.ts",
         "src/client/features/views/{saved-views,view-settings}.ts",
-        "src/client/state/{issue-history-query,undo-history,undo-actions,issue-actions,deleted-issues}.ts"
+        "src/client/state/{issue-history-query,undo-history,undo-actions,issue-actions,deleted-issues,local-edits,jira-sync,browser-outbox}.ts",
+        "src/client/state/app-notifications.tsx"
       ],
       "rules": { "import/no-cycle": "error" }
     }

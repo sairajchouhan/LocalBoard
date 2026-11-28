@@ -3,7 +3,7 @@ import { Toast } from "@/client/components/toast";
 import { toasts } from "@/client/components/toast-queue";
 import { Icon, StatusIcon, type IconName } from "@/client/components/icons";
 import { get, statusOf, useStore, issueBoardId } from "./store";
-import { currentKey } from "./jira-sync";
+import { currentKey } from "./browser-outbox";
 import { isLocalIssue } from "./local-edits";
 import { navigate } from "@/client/features/navigation/app-navigation";
 import { recordJiraMessages } from "@/client/features/navigation/jira-trips";

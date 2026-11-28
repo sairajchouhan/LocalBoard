@@ -13,7 +13,7 @@ import { ActionLabel, ActionMenu, hoistedChildren, type ActionEntry } from "@/cl
 import { Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
 import { get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
 import { Text } from "@/client/components/text";
-import { currentKey } from "@/client/state/jira-sync";
+import { currentKey } from "@/client/state/browser-outbox";
 import { navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnHover, ui } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { peopleOf } from "@/shared/people";

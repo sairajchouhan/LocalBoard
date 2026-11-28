@@ -32,7 +32,7 @@ import { shortcutTitle } from "@/client/components/keycap";
 import { get, isWatching, useStore, issueBoardId } from "@/client/state/store";
 import { preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { openTab } from "@/client/features/navigation/jira-trips";
-import { historyWarmer, nextIssue } from "@/client/features/issue/history-warm";
+import { historyWarmer } from "@/client/state/server-data";
 import { SidebarToggle } from "@/client/features/navigation/breadcrumbs";
 import { useRouterState } from "@tanstack/react-router";
 import { toggleFavorite } from "@/client/features/navigation/favorites";
@@ -817,7 +817,9 @@ export function InboxList() {
   }, [hasNextPage, isFetchingNextPage, pages, fetchNextPage]);
   // The selected notification's issue opens in the pane, which reads its history; j moves to the next row's, so that one's
   // history is read ahead, once the selection rests.
-  const nextKey = useStore((s) => nextIssue(rows, selected, (key) => s.issues.has(key)));
+  const selectedIndex = rows.findIndex((row) => row.id === selected);
+  const nextIssue = selectedIndex >= 0 ? rows[selectedIndex + 1]?.key : undefined;
+  const nextKey = useStore((s) => nextIssue && s.issues.has(nextIssue) ? nextIssue : undefined);
   useEffect(() => {
     if (nextKey) historyWarmer.warmSoon(nextKey);
   }, [nextKey]);

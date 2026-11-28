@@ -31,8 +31,7 @@ import { LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/i
 import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot } from "@/client/components/icons";
 import { ME, get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
 import { actions, beginCreateInView } from "@/client/state/issue-actions";
-import { loadFull } from "@/client/state/server-data";
-import { historyWarmer } from "@/client/features/issue/history-warm";
+import { historyWarmer, loadFull } from "@/client/state/server-data";
 import { navigate, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { followPeek, togglePeek } from "@/client/features/views/view-peek-state";
 import { movedPointer } from "@/client/components/pointer-intent";

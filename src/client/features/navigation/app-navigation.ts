@@ -14,10 +14,9 @@ import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/clie
 import { emptyOverlay, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@/shared/view-model";
 import { onSidebarHiddenChange, savedBoard, savedOpenIn, savedSidebarHidden } from "@/client/state/browser-preferences";
-import { keptIssue, loadFull } from "@/client/state/server-data";
+import { historyWarmer, keptIssue, loadFull } from "@/client/state/server-data";
 import { smartLink } from "@/shared/smart-link";
 import { createAppRouter, locationOf, preloadIssueScreens, routeURL } from "@/client/routes/tree";
-import { historyWarmer } from "@/client/features/issue/history-warm";
 import { createHoverIntent, type Point } from "./hover-intent";
 import { watchJiraLinks } from "./jira-trips";
 

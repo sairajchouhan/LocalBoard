@@ -152,3 +152,31 @@ test("the pull request shortcut opens a link without badges and a menu when badg
   await expect(page.getByRole("menuitem", { name: /Fix the fixture sync/ })).toBeVisible();
   await expect(page.getByRole("menuitem", { name: /Add the fixture board/ })).toBeVisible();
 });
+
+test("hover warms Jira history and opening the card uses the same result", async ({ page, app }) => {
+  await app.seed({
+    history: {
+      "TEST-2": [{
+        id: "priority-edit",
+        at: "2026-11-10T09:00:00Z",
+        actor: { id: "priya", name: "Priya" },
+        items: [{ field: "priority", from: null, fromText: "Low", to: null, toText: "High" }],
+      }],
+    },
+  });
+  await page.route("**/api/issues/TEST-2", async (route) => {
+    const response = await route.fetch();
+    const record = await response.json();
+    record.fields.updated = "2026-11-10T09:00:00Z";
+    await route.fulfill({ response, json: record });
+  });
+  const title = column(page, "Todo").getByText("Browser fixture 2", { exact: true });
+  const historyReads = async () => (await app.requests()).filter(({ path, method }) =>
+    method === "GET" && path === "/api/issues/TEST-2/history",
+  ).length;
+  await title.hover();
+  await expect.poll(historyReads).toBe(1);
+  await title.click();
+  await expect(page.getByText(/raised priority from Low to High/)).toBeVisible();
+  expect(await historyReads()).toBe(1);
+});

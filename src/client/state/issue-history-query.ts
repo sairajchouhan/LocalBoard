@@ -1,10 +1,27 @@
 import { AsyncQueuer, Debouncer } from "@tanstack/pacer";
-import type { QueryClient } from "@tanstack/query-core";
+import type { Query, QueryClient } from "@tanstack/query-core";
+import type { HistoryEntry } from "@/shared/jira-history";
 import { isAppKey } from "@/shared/jira-ops";
-import { get } from "@/client/state/store";
-import { loadFull } from "@/client/state/server-data";
-import { queryClient } from "@/client/state/query-client";
-import { historyOptions } from "./use-issue-history";
+
+export type HistoryKey = readonly ["history", string, string];
+export const historyOptions = (key: string, stamp: string | undefined) => ({
+  queryKey: ["history", key, stamp ?? ""] as const,
+  queryFn: async (): Promise<HistoryEntry[]> => {
+    const response = await fetch(`/api/issues/${encodeURIComponent(key)}/history`);
+    if (!response.ok) throw new Error("Could not load the issue's Jira history");
+    return response.json();
+  },
+  // An issue made here (PREFIX-NEWn) has no Jira changelog until Jira keys it: nothing to ask for (R3 history storm).
+  enabled: !isAppKey(key),
+  // A key Jira has just given can reach the mirror a moment later: ask a few more times, backing off, then stop. A failed
+  // read is not asked again by the next subscriber; only a new `updated` (a new query) reads again.
+  retry: 3,
+  retryOnMount: false,
+  // Jira's record moved (a new `updated`): read again, keeping this issue's old history on screen meanwhile; never another issue's.
+  placeholderData: (previous: HistoryEntry[] | undefined, query?: Query<HistoryEntry[], Error, HistoryEntry[], HistoryKey>) =>
+    query?.queryKey[1] === key ? previous : undefined,
+  staleTime: Infinity,
+});
 
 /**
  * Reads an issue's Jira history before it opens, so its Activity shows at once instead of under the loading fallback
@@ -81,20 +98,3 @@ export function createHistoryWarmer({ client, loadDetails, stampOf, concurrency 
   const soon = new Debouncer((key: string) => void warm(key), { wait: selectionWait });
   return { warm, warmSoon: (key) => soon.maybeExecute(key) };
 }
-
-/** The issue after the selected row, when the mirror holds it: j opens it next. One the mirror doesn't hold is left alone, since
- *  reading it makes the server keep it (`keptIssue`). */
-export function nextIssue(rows: readonly { id: string; key: string }[], selected: string | null | undefined, held: (key: string) => boolean) {
-  const at = rows.findIndex((row) => row.id === selected);
-  const key = at >= 0 ? rows[at + 1]?.key : undefined;
-  return key && held(key) ? key : undefined;
-}
-
-/** The app's warmer: every surface that knows an issue is about to open (a resting pointer through the route preload, a j/k
- *  selection, the inbox's next row) calls this one. Details Jira refused aren't asked for again here: the issue shows that
- *  error, and asking again on each selection change would loop. */
-export const historyWarmer = createHistoryWarmer({
-  client: queryClient,
-  loadDetails: async (key) => (get().fullErrors.get(key) ? undefined : loadFull(key)),
-  stampOf: (key) => get().full.get(key)?.fields?.updated,
-});

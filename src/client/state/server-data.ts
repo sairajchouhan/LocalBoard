@@ -8,6 +8,7 @@ import type { KeptOutcome } from "@/shared/inbox-model";
  */
 import { QueryObserver } from "@tanstack/query-core";
 import { queryClient } from "./query-client";
+import { createHistoryWarmer } from "./issue-history-query";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { mergeFull, mergeProperties, needsFull, writesAnswered } from "./local-edits";
 import { navigate } from "@/client/features/navigation/app-navigation";
@@ -239,3 +240,12 @@ export function preloadFull(key: string) {
   record.catch(() => {}); // the issue's own read reports it
   preloaded = { key, record, since };
 }
+
+/** The app's warmer: every surface that knows an issue is about to open (a resting pointer through the route preload, a j/k
+ *  selection, the inbox's next row) calls this one. Details Jira refused aren't asked for again here: the issue shows that
+ *  error, and asking again on each selection change would loop. */
+export const historyWarmer = createHistoryWarmer({
+  client: queryClient,
+  loadDetails: async (key) => (get().fullErrors.get(key) ? undefined : loadFull(key)),
+  stampOf: (key) => get().full.get(key)?.fields?.updated,
+});

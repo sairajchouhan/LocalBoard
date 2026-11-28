@@ -69,7 +69,7 @@ const address = () => router.history.location.pathname + router.history.location
 test("personal issue edits, comments, creation and deletion undo without losing issue details", async () => {
   const { get, set, ME } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit, redoEdit } = await import("./undo-history");
+  const { undoEdit, redoEdit } = await import("./undo-actions");
   const { navigate } = await import("@/client/features/navigation/app-navigation");
   Object.assign(ME, { id: "me", name: "Me" });
   const board: Board = {
@@ -204,8 +204,8 @@ test("personal issue edits, comments, creation and deletion undo without losing 
 
 test("cards dropped together onto another column undo in one step (board drop, real undo history)", async () => {
   const { get, set } = await import("./store");
-  const { actions } = await import("./issue-actions");
-  const { record, undoEdit } = await import("./undo-history");
+  const { actions, record } = await import("./issue-actions");
+  const { undoEdit } = await import("./undo-actions");
   const { dropAll } = await import("@/client/routes/board-drop");
   const { navigate } = await import("@/client/features/navigation/app-navigation");
   const board: Board = {
@@ -359,7 +359,7 @@ test("an issue page opened cold reads the issue's record alongside the app's loa
 test("I7: local comments can be rich, edited and deleted, each step undoable; other authors remain read-only", async () => {
   const { get, set, ME } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit } = await import("./undo-history");
+  const { undoEdit } = await import("./undo-actions");
   const { navigate } = await import("@/client/features/navigation/app-navigation");
   const board: Board = {
     id: 7,
@@ -486,7 +486,7 @@ test("restoring a description keeps the version it replaces, without duplicating
 test("undoing a reschedule cannot deliver an older reminder again", async () => {
   const { get } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit } = await import("./undo-history");
+  const { undoEdit } = await import("./undo-actions");
   const key = actions.create("Reminder history")!,
     now = Date.now;
   try {
@@ -506,7 +506,7 @@ test("undoing a reschedule cannot deliver an older reminder again", async () => 
 test("document version checkpoints and personal settings undo independently", async () => {
   const { get, ME } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit, redoEdit } = await import("./undo-history");
+  const { undoEdit, redoEdit } = await import("./undo-actions");
   const key = actions.create("Document versions")!,
     body = (text: string) => ({
       type: "doc" as const,
@@ -638,7 +638,7 @@ test("a restore never adds a version identical to the newest saved one", async (
 test("image crops and comment counts undo and redo without changing the description", async () => {
   const { get } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit, redoEdit } = await import("./undo-history");
+  const { undoEdit, redoEdit } = await import("./undo-actions");
   const { commentCount } = await import("@/client/features/media/media-edits");
   const key = actions.create("Image edits", { description: "Original description" })!;
   const original = get().full.get(key)?.fields.description;
@@ -665,7 +665,7 @@ test("image crops and comment counts undo and redo without changing the descript
 test("B5: creating stays on the board with a toast, Create more toasts too, and undoing the create closes it", async () => {
   const { get } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit } = await import("./undo-history");
+  const { undoEdit } = await import("./undo-actions");
   const { navigate } = await import("@/client/features/navigation/app-navigation");
   navigate({ panel: false, selected: null });
   toasts.dismissAll();
@@ -919,7 +919,7 @@ test("sync review 4: learning a new issue's Jira key keeps the edits made on bot
 test("sync review 7: an undo made while Restore reads Jira's version is not discarded by the Restore", async () => {
   const { get, set } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit } = await import("./undo-history");
+  const { undoEdit } = await import("./undo-actions");
   const issue = { ...[...get().issues.values()][0]!, key: "TEST-91", priority: "Low" };
   set({ issues: new Map(get().issues).set("TEST-91", issue) });
   actions.patch("TEST-91", { priority: "High" });
@@ -2495,7 +2495,7 @@ test("C16: Auto-assign to self assigns a new issue to you unless No assignee or 
 test("C16: On move to started status assigns an unassigned issue to you, in the same undo step as the move", async () => {
   const { get } = await import("./store");
   const { actions } = await import("./issue-actions");
-  const { undoEdit } = await import("./undo-history");
+  const { undoEdit } = await import("./undo-actions");
   const t = await autoAssignSetup({ assignToSelfWhenStarted: true });
   try {
     expect(t.assignee(actions.create("Not on create")!)).toBeNull();

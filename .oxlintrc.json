@@ -54,7 +54,7 @@
         "src/client/features/editor/adf.tsx",
         "src/client/features/issue/{composer-local-draft,sub-issue-draft}.ts",
         "src/client/features/views/{saved-views,view-settings}.ts",
-        "src/client/state/issue-history-query.ts"
+        "src/client/state/{issue-history-query,undo-history,undo-actions}.ts"
       ],
       "rules": { "import/no-cycle": "error" }
     }

@@ -814,6 +814,11 @@ test("61 undo and redo an edit, and Jira gets each reverse change", async ({ pag
   ]);
   await page.reload();
   await expect(priorityButton(page, "High")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeEnabled();
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(priorityButton(page, "Low")).toBeVisible();
+  await expect.poll(jiraPriority).toBe("Low");
+  await expect(saveStatus(page)).toHaveText("Saved to Jira");
 });
 
 test("62 a priority, assignee and labels changed in Jira show on the board and the open issue without a reload", async ({

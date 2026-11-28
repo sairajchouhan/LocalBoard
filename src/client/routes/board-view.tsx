@@ -30,7 +30,7 @@ import { PropertyPicker, type IssueField } from "@/client/features/issue/persona
 import { LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/issue/card-badges";
 import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot } from "@/client/components/icons";
 import { ME, get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
-import { actions, beginCreateInView } from "@/client/state/issue-actions";
+import { actions, beginCreateInView, record } from "@/client/state/issue-actions";
 import { historyWarmer, loadFull } from "@/client/state/server-data";
 import { navigate, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { followPeek, togglePeek } from "@/client/features/views/view-peek-state";
@@ -63,7 +63,6 @@ import { CountBadge } from "@/client/components/count-badge";
 import { Text } from "@/client/components/text";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { dropAll, dropPlan } from "./board-drop";
-import { record } from "@/client/state/undo-history";
 import "./board-column.css";
 import { onBoard } from "@/shared/board-membership";
 import { issueKeyURL } from "@/client/features/issue/issue-urls";

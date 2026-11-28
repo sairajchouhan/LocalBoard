@@ -4,23 +4,26 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  * to Jira (jira-sync.ts) on a writable site, and is kept locally until Jira has it (local-edits.ts). Files are kept
  * locally first (local-database.ts), or uploaded to Jira at once on a writable site.
  */
-import { cancelWrites, touch } from "./jira-sync";
+import { cancelWrites, send, touch } from "./jira-sync";
 import { fetchJson } from "./server-data";
+import type { Snapshot } from "./local-data";
 import {
   addLocalFiles,
   localFiles,
   nextSeq,
   queueSave,
 } from "./local-database";
-import { forgetLastEdit, record, rewriteHistoricIssue } from "./undo-history";
+import { forgetLastEdit, recordHistoryStep, rewriteHistoricIssue } from "./undo-history";
 import {
   clearLocalEdits,
+  countEdit,
   editCount,
   isLocalIssue,
   markChanged,
   markCreated,
   patchFields,
   patchIssue,
+  snapshot,
   withJiraLinks,
 } from "./local-edits";
 import { announceCreated, showNotification } from "./app-notifications";
@@ -52,6 +55,57 @@ import { trackDraftUpload } from "@/client/features/issue/draft-uploads";
 import type { Attachment } from "@/shared/attachment-media";
 import { get, set, timed, ME, boardOf, issueBoardId } from "./store";
 import { onBoard } from "@/shared/board-membership";
+
+let transaction: { label: string; before: Map<string, Snapshot> } | null = null;
+/** Makes one undo step of what `fn` changes to the issues `key` names, and sends it to Jira unless `quiet`. Nested calls join the
+ *  outer step; consecutive calls with the same `group` (an editing session) merge into one. */
+export function record(
+  key: string | string[],
+  label: string,
+  fn: () => void,
+  group?: string,
+  quiet = false,
+) {
+  if (!get().canEdit) {
+    set({ perf: "Local editing is paused until saved data is available" });
+    return;
+  }
+  const keys = typeof key === "string" ? [key] : key;
+  const nested = transaction !== null;
+  transaction ??= { label, before: new Map() };
+  for (const key of keys)
+    if (!transaction.before.has(key)) transaction.before.set(key, snapshot(key));
+  if (nested) {
+    fn();
+    return;
+  }
+  try {
+    fn();
+    const changed = [...transaction.before.keys()].filter((key) => {
+      const before = transaction!.before.get(key)!,
+        after = snapshot(key);
+      return before.issue !== after.issue || before.full !== after.full;
+    });
+    if (!changed.length) return;
+    for (const key of changed) {
+      markChanged(key);
+      countEdit(key);
+    }
+    touch(...changed);
+    if (!quiet) send(changed.map((key) => [key, transaction!.before.get(key)!, snapshot(key)]));
+    recordHistoryStep(
+      {
+        keys: changed,
+        label,
+        before: changed.map((key) => transaction!.before.get(key)!),
+        after: changed.map(snapshot),
+      },
+      group,
+    );
+  } finally {
+    transaction = null;
+  }
+}
 
 /** The status a new issue gets from the view's scope: Active creates in the first open status outside the backlog. */
 function scopeStatus() {

@@ -17,7 +17,7 @@ import { retryLocalStorage } from "@/client/state/app-load";
 import { dismissWriteError, retryWritesNow } from "@/client/state/jira-sync";
 import { refetchProperties } from "@/client/state/server-data";
 import { dismissRecoveryNotice, downloadLocalBackup } from "@/client/state/local-database";
-import { undoEdit, redoEdit } from "@/client/state/undo-history";
+import { undoEdit, redoEdit } from "@/client/state/undo-actions";
 import { navigate, ui, openSavedView } from "./app-navigation";
 import { ActionMenu, ContextMenu } from "@/client/components/action-menu";
 import {

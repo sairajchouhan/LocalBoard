@@ -22,7 +22,7 @@ import { getHotkeyManager, type Hotkey, type HotkeyChord } from "@tanstack/react
 import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId } from "@/client/state/store";
 import { actions, beginCreate, beginCreateInView } from "@/client/state/issue-actions";
 import { currentKey } from "@/client/state/jira-sync";
-import { redoEdit, undoEdit } from "@/client/state/undo-history";
+import { redoEdit, undoEdit } from "@/client/state/undo-actions";
 import { backToInbox, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { dropPlan } from "@/client/routes/board-drop";

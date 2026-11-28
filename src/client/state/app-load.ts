@@ -43,6 +43,7 @@ import {
   scopePreferences,
 } from "./browser-preferences";
 import { commit, get, set, ME } from "./store";
+import { reopenComposer, restoreSelection } from "@/client/features/issue/refused-create";
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
 
 const app = createActor(appMachine.provide({ actors: { load: fromPromise(loadApplication) } }), {
@@ -142,7 +143,7 @@ async function loadApplication() {
   const issues = new Map(remote.map((i) => [i.key, i])),
     full = new Map<string, Full>();
   resetLocalEdits();
-  restartSync(local, remote, issues, full, client.writable === true);
+  restartSync(local, remote, issues, full, client.writable === true, { restoreSelection, reopenComposer });
   // Undo covers this tab's own edits only, as Linear's per-client history does; a reload keeps them (R2-inbox-D3).
   const history = loadHistory(local);
   set({

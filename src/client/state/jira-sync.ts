@@ -27,10 +27,8 @@ import { jiraAnswered, rekeyNotification, showNotification } from "./app-notific
 import { returnRejectedComment } from "@/client/features/comments/rejected-comment";
 import { navigate } from "@/client/features/navigation/app-navigation";
 import { claimChanges, flushLocalChanges, localDataOpen, queueSave, storedChanges, withOwnChanges } from "./local-database";
-import { get, set, subscribe } from "./store";
-import { refusedSelectionCreate, forgetSelectionCreate } from "./selection-create";
-import { actions, beginCreate } from "./issue-actions";
-import { shelveLocalDraft } from "@/client/features/issue/composer-local-draft";
+import { get, set } from "./store";
+import { forgetSelectionCreate } from "./selection-create";
 
 /** Marks issues changed by this tab, so other tabs take its copy. */
 export const touch = (...keys: string[]) => writes.touch(...keys);
@@ -219,9 +217,7 @@ function answered({ key: sent, ops, result, created, refused, describes }: Answe
     adoptJira(other.key, { issue: other, error: result.error }, false, created);
   for (const gone of result.gone ?? []) adoptJira(gone, { issue: null }, false, created);
   if (refused) {
-    const selection = refusedSelectionCreate(sent);
-    const doc = selection && get().full.get(selection.source)?.fields.description;
-    if (selection && doc) actions.description(selection.source, selection.restore(doc));
+    loaded.createRecovery?.restoreSelection(sent);
     discard(sent);
   }
   const key = result.key ?? sent;
@@ -252,7 +248,7 @@ function discard(key: string, reopen = true) {
   // The composer comes back with what was typed, so a create Jira refuses loses nothing (R2-comments-D3), as Linear's
   // opens again on a failed submit (`restoreFailedSubmission`). Over another dialog, it comes back once that one closes.
   if (reopen && issue)
-    reopenComposer({
+    loaded.createRecovery?.reopenComposer({
       title: issue.summary,
       descriptionDoc: description,
       attachments: issue.attachments,
@@ -267,21 +263,6 @@ function discard(key: string, reopen = true) {
       due: issue.due,
       milestones: issue.milestones,
     });
-}
-/** Opens the composer with `draft` now, or once no dialog is open. A draft kept from an earlier composer goes to the drafts
- *  list first, so neither is lost. */
-function reopenComposer(draft: IssueDraft) {
-  if (!get().overlay) {
-    shelveLocalDraft(get().namespace);
-    beginCreate(draft);
-    return;
-  }
-  const stop = subscribe(() => {
-    if (get().overlay) return;
-    stop();
-    // A turn later, once the closed dialog is gone and a closing composer has written its draft.
-    setTimeout(() => reopenComposer(draft));
-  });
 }
 export const dismissWriteError = () => set({ writeError: null });
 /** A new issue's app key becomes Jira's key everywhere: issues, references, undo history and queued writes. */
@@ -320,7 +301,16 @@ export const unsentWrites = () => writes.unsent();
 /** Drops the writes queued for `key` (Jira already has the version shown). */
 export const cancelWrites = (key: string) => writes.cancel(key);
 
-let loaded: { remote: Issue[]; inJira: Map<string, Issue>; writable: boolean } = {
+type CreateRecovery = {
+  restoreSelection: (key: string) => void;
+  reopenComposer: (draft: IssueDraft) => void;
+};
+let loaded: {
+  remote: Issue[];
+  inJira: Map<string, Issue>;
+  writable: boolean;
+  createRecovery?: CreateRecovery;
+} = {
   remote: [],
   inJira: new Map(),
   writable: false,
@@ -338,9 +328,10 @@ export function restartSync(
   issues: Map<string, Issue>,
   full: Map<string, Full>,
   writable: boolean,
+  createRecovery: CreateRecovery,
 ) {
   writes.reset();
-  loaded = { remote, inJira: new Map(remote.map((i) => [i.key, i])), writable };
+  loaded = { remote, inJira: new Map(remote.map((i) => [i.key, i])), writable, createRecovery };
   install(local.changes, issues, full);
   writes.restoreKeys(local.keys);
 }

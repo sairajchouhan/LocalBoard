@@ -60,6 +60,34 @@ test("32. an edited description autosaves to Jira and survives a reload", async 
   await expect(description).toHaveText("Steps to reproduce on a fresh board");
 });
 
+test("a refused issue created from selection restores the source description and the new draft", async ({ page, app }) => {
+  await app.seed({ writable: true, createSuccess: true });
+  await app.changeInJira({ key: "TEST-2", description: "Keep this: extract these steps" });
+  await app.refuse(["create"], "Jira refused the issue from this selection.");
+  await app.unanswered(1);
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  const description = descriptionOf(page),
+    composer = page.getByRole("dialog", { name: "Create issue" });
+  await caretAfter(page, "Keep this: extract these steps");
+  for (const _ of "extract these steps") await page.keyboard.press("Shift+ArrowLeft");
+  await page.getByRole("button", { name: "Create issue from selection", exact: true }).click();
+  const title = composer.getByRole("textbox", { name: "Issue title" });
+  await expect(title).toHaveValue("extract these steps");
+  await composer.getByText("Create more", { exact: true }).click();
+  await composer.getByRole("button", { name: "Create issue", exact: true }).click();
+  await expect(title).toHaveValue("");
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveCount(0);
+  await expect(description).toContainText("Keep this:");
+  await expect(description).not.toContainText("extract these steps");
+
+  await expect(title).toHaveValue("extract these steps", { timeout: 15_000 });
+  await page.keyboard.press("Escape");
+  await expect(composer).toHaveCount(0);
+  await expect(description).toContainText("Keep this: extract these steps");
+  await expect.poll(async () => plain(await jiraDescription(app))).toBe("Keep this: extract these steps");
+});
+
 test("33. headings, lists, checklists, code, tables and links typed in the editor reach Jira and come back the same", async ({ page, app }) => {
   await app.seed({ writable: true });
   await app.changeInJira({ key: "TEST-2", description: "Plan" });

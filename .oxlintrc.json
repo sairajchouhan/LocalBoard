@@ -52,9 +52,9 @@
         "src/client/features/navigation/jira-trips.ts",
         "src/client/features/comments/rejected-comment.ts",
         "src/client/features/editor/adf.tsx",
-        "src/client/features/issue/{composer-local-draft,sub-issue-draft}.ts",
+        "src/client/features/issue/{composer-local-draft,sub-issue-draft,refused-create}.ts",
         "src/client/features/views/{saved-views,view-settings}.ts",
-        "src/client/state/{issue-history-query,undo-history,undo-actions}.ts"
+        "src/client/state/{issue-history-query,undo-history,undo-actions,issue-actions}.ts"
       ],
       "rules": { "import/no-cycle": "error" }
     }

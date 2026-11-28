@@ -2,14 +2,11 @@ import { chmod, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AvailableBoard, AvailableBoardsResult } from "@/shared/available-board";
 import { boardFromInput, boardIDs, siteURL, type LocalSettings } from "./config";
-import { JiraError, JiraTimeout } from "./jira";
+import { JiraError } from "./jira";
 import { listJiraBoards } from "./jira-boards";
-import { jiraProblem, NotJiraAnswer, TOKEN_PAGE } from "./jira-problem";
+import { TOKEN_PAGE } from "./jira-problem";
+import { answersAsJiraSite, setupReader, type SetupFetch } from "./setup-reader";
 import { credentialsPath, instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
-
-const READ_TIMEOUT_MS = 20_000;
-
-export type SetupFetch = (url: string, init: RequestInit) => Promise<Response>;
 
 export type SetupConnectResult = {
   site: string;
@@ -34,43 +31,9 @@ export function normalizeSiteInput(raw: string): string {
   return siteURL(parsed.origin);
 }
 
-function setupReader(site: string, email: string, token: string, fetchImpl: SetupFetch) {
-  const auth = `Basic ${btoa(`${email}:${token}`)}`;
-  return async <T = unknown>(path: string, board?: number): Promise<T> => {
-    try {
-      let response: Response;
-      try {
-        response = await fetchImpl(`${site}${path}`, {
-          headers: { Authorization: auth, Accept: "application/json" },
-          signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-        });
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "TimeoutError")
-          throw new JiraTimeout("GET", path, READ_TIMEOUT_MS);
-        throw error;
-      }
-      const text = await response.text();
-      if (!response.ok) throw new JiraError("GET", path, response.status, text);
-      try {
-        return JSON.parse(text) as T;
-      } catch {
-        throw new NotJiraAnswer(path);
-      }
-    } catch (error) {
-      throw new Error(jiraProblem(error, site, board), { cause: error });
-    }
-  };
-}
-
 async function rejectedCredentials(site: string, fetchImpl: SetupFetch): Promise<Error> {
   const host = new URL(site).host;
-  const isJira = await fetchImpl(`${site}/rest/api/3/serverInfo`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-  }).then(
-    async (r) => r.ok && typeof ((await r.json()) as { baseUrl?: unknown })?.baseUrl === "string",
-    () => false,
-  );
+  const isJira = await answersAsJiraSite(site, fetchImpl);
   return new Error(
     isJira
       ? `${host} rejected your email and API token (401). Use the email you sign in to Jira with, and an API token from ${TOKEN_PAGE}, not your password.`
@@ -89,7 +52,7 @@ export async function connectJiraAccount(
   if (!email || !email.includes("@")) throw new Error("Enter the email you sign in to Jira with.");
   if (!token) throw new Error(`Paste your Jira API token (create one at ${TOKEN_PAGE}).`);
 
-  const read = setupReader(site, email, token, fetchImpl);
+  const read = setupReader({ site, email, token }, fetchImpl);
   const profile = await read<{
     accountId?: string;
     displayName?: string;
@@ -124,7 +87,7 @@ export async function searchSetupBoards(
   const email = input.email.trim();
   const token = input.token.trim();
   if (!email || !token) throw new Error("Connect your Jira account first.");
-  const read = setupReader(site, email, token, fetchImpl);
+  const read = setupReader({ site, email, token }, fetchImpl);
   return listJiraBoards((path) => read(path), { name: input.name, maxPages: 4 });
 }
 
@@ -142,7 +105,7 @@ export async function verifySetupBoards(
   );
   if (!parsed.length) throw new Error("Pick at least one Jira space to continue.");
   const ids = boardIDs(parsed);
-  const read = setupReader(site, email, token, fetchImpl);
+  const read = setupReader({ site, email, token }, fetchImpl);
   for (const id of ids) {
     await read(`/rest/agile/1.0/board/${id}`, id);
     await read(`/rest/agile/1.0/board/${id}/configuration`, id);

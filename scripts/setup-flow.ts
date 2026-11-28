@@ -1,12 +1,13 @@
 import path from "node:path";
 import { boardFromInput, boardIDs, configuration, siteURL, type LocalSettings } from "../src/server/config";
-import { canWrite, JiraError, JiraTimeout } from "../src/server/jira";
-import { jiraProblem, NotJiraAnswer, TOKEN_PAGE } from "../src/server/jira-problem";
+import { canWrite, JiraError } from "../src/server/jira";
+import { TOKEN_PAGE } from "../src/server/jira-problem";
+import { answersAsJiraSite, setupReader, type SetupFetch } from "../src/server/setup-reader";
 import { listJiraBoards } from "../src/server/jira-boards";
 
 /** What setup does to the outside world, so a test can run the whole flow with a fake Jira and typed answers. */
 export type SetupIO = {
-  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  fetch: SetupFetch;
   /** A typed answer; Enter keeps `existing`. */
   ask: (label: string, existing?: string) => Promise<string>;
   /** The API token, typed without echo; Enter keeps `saved`. */
@@ -24,7 +25,6 @@ const EDIT_PERMISSIONS: Record<string, string> = {
   ADD_COMMENTS: "comment",
   CREATE_ISSUES: "create issues",
 };
-const READ_TIMEOUT_MS = 20_000;
 /** Up to this many boards are listed at once; more, and setup asks for a name to search. */
 const LIST_LIMIT = 20;
 
@@ -59,7 +59,7 @@ export async function runSetup(
       );
   }
   site = siteURL(site);
-  const read = reader(site, email, token, io.fetch);
+  const read = setupReader({ site, email, token }, io.fetch, SetupError);
   const profile = await read<{ displayName?: string; accountId?: string }>("/rest/api/3/myself").catch(
     async (error: SetupError) => {
       throw (error.cause as JiraError | undefined)?.status === 401 ? await rejected(site, io.fetch) : error;
@@ -138,13 +138,7 @@ const yesNo = (value: string) => {
 /** A 401 from Jira: an unauthenticated read of the site's server info tells a wrong site from wrong credentials. */
 async function rejected(site: string, fetch: SetupIO["fetch"]) {
   const host = new URL(site).host;
-  const isJira = await fetch(`${site}/rest/api/3/serverInfo`, {
-    headers: { Accept: "application/json" },
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-  }).then(
-    async (r) => r.ok && typeof (await r.json())?.baseUrl === "string",
-    () => false,
-  );
+  const isJira = await answersAsJiraSite(site, fetch);
   return new SetupError(
     isJira
       ? `${host} is a Jira site, but it rejected your email and API token (401). Use the email you sign in to Jira with, and an API token, not your password. A token may have expired or been revoked: create a new one at ${TOKEN_PAGE}, then run bun run setup again.`
@@ -206,38 +200,8 @@ async function answer<T>(
   }
 }
 
-type Read = <T = any>(path: string, board?: number) => Promise<T>;
-/** A Jira GET with this account; any failure becomes a `SetupError` saying what to fix. */
-function reader(site: string, email: string, token: string, fetch: SetupIO["fetch"]): Read {
-  const auth = `Basic ${btoa(`${email}:${token}`)}`;
-  return async (path, board) => {
-    try {
-      let response: Response;
-      try {
-        response = await fetch(`${site}${path}`, {
-          headers: { Authorization: auth, Accept: "application/json" },
-          signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-        });
-      } catch (error) {
-        if (error instanceof DOMException && error.name === "TimeoutError")
-          throw new JiraTimeout("GET", path, READ_TIMEOUT_MS);
-        throw error;
-      }
-      const text = await response.text();
-      if (!response.ok) throw new JiraError("GET", path, response.status, text);
-      try {
-        return JSON.parse(text);
-      } catch {
-        throw new NotJiraAnswer(path);
-      }
-    } catch (error) {
-      throw new SetupError(jiraProblem(error, site, board), { cause: error });
-    }
-  };
-}
-
 /** The edits this account can't make in `project`, in words. A read: Jira's own permission check. */
-async function missingEditPermissions(read: Read, project: string) {
+async function missingEditPermissions(read: ReturnType<typeof setupReader>, project: string) {
   const answer = await read<{ permissions?: Record<string, { havePermission?: boolean }> }>(
     `/rest/api/3/mypermissions?projectKey=${encodeURIComponent(project)}&permissions=${Object.keys(EDIT_PERMISSIONS).join(",")}`,
   );

@@ -1,7 +1,6 @@
 import { compareText } from "@/shared/compare";
 import { type Board, type Issue, type Status, type User, type JiraOptions } from "@/shared/issue-model";
 /** What a board offers to pick from: its statuses, the people an issue can be assigned to, and known labels. */
-import { priorityRank } from "./view-model";
 import { onBoard } from "./board-membership";
 
 
@@ -127,6 +126,17 @@ export function labelSections(issues: Issue[], jiraLabels: string[], selected: s
     rest: knownLabels(issues, jiraLabels).filter((l) => !shown.has(l)),
   };
 }
+
+export const priorityRank = (p?: string) =>
+  /highest|critical|showstopper|blocker|urgent/i.test(p ?? "")
+    ? 0
+    : /high|major/i.test(p ?? "")
+      ? 1
+      : /normal|medium/i.test(p ?? "")
+        ? 2
+        : /low|minor/i.test(p ?? "")
+          ? 3
+          : 4;
 
 /** Priority names in the same rank order in every property menu. */
 export function priorityChoices(

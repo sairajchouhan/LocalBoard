@@ -5,7 +5,7 @@ import { useStableCallback } from "@/client/lib/stable-callback";
 import { sharedMemo } from "@/client/lib/shared-memo";
 import { useBoardIssues } from "@/client/state/board-issues";
 import { Avatar } from "@/client/components/avatar";
-import { statuses } from "@/shared/board-catalog";
+import { priorityRank, statuses } from "@/shared/board-catalog";
 import { epicOf, isEpic, lookupIn, parentOf } from "@/shared/epics";
 import { FilterIcon } from "./filter-icons";
 import { hue, PriorityIcon, StatusIcon, TypeDot } from "@/client/components/icons";
@@ -28,7 +28,6 @@ import {
   newId,
   operatorsFor,
   parentName,
-  priorityRank,
   selectIssues,
   type Field,
   type Preferences,

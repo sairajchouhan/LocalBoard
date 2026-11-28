@@ -1,6 +1,7 @@
 /** Jira's in-app notifications as Linear Inbox rows. Pure: the server maps the GraphQL feed, the client words and filters it. */
 import { compareText } from "@/shared/compare";
-import { priorityRank, truncate, type EqualOperator } from "./view-model";
+import { priorityRank } from "./board-catalog";
+import { truncate, type EqualOperator } from "./view-model";
 
 export type InboxKind =
   | "assigned"

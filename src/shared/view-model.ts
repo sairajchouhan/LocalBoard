@@ -2,7 +2,7 @@ import { compareNatural, compareText } from "@/shared/compare";
 import { type Board, type Issue, type IssueDraft } from "@/shared/issue-model";
 
 import { personIssues, type PersonTab } from "./people";
-import { statusById } from "./board-catalog";
+import { priorityRank, statusById } from "./board-catalog";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
 
@@ -409,16 +409,6 @@ export function parsePreferences(value: unknown): Preferences {
   return base;
 }
 
-export const priorityRank = (p?: string) =>
-  /highest|critical|showstopper|blocker|urgent/i.test(p ?? "")
-    ? 0
-    : /high|major/i.test(p ?? "")
-      ? 1
-      : /normal|medium/i.test(p ?? "")
-        ? 2
-        : /low|minor/i.test(p ?? "")
-          ? 3
-          : 4;
 /** The issue's epic (its project), from `issues`. */
 const epicIn = (i: Issue, issues: Issue[]) => {
   const lookup = lookupIn(issues),

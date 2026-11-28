@@ -42,6 +42,12 @@
     "unicorn/require-post-message-target-origin": "off",
     "import/no-unassigned-import": "off"
   },
+  "overrides": [
+    {
+      "files": ["src/shared/**/*.ts"],
+      "rules": { "import/no-cycle": "error" }
+    }
+  ],
   "env": {
     "builtin": true,
     "browser": true

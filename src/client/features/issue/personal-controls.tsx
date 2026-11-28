@@ -17,7 +17,6 @@ import { ConfirmDialog, Dialog } from "@/client/components/dialog";
 import { TextInput, NO_AUTOFILL } from "@/client/components/field";
 import { Button, IconButton } from "@/client/components/button";
 import { createSubIssue, issueMenuEntries, type IssueMenuDialog } from "./issue-menu";
-import { SubIssues } from "./sub-issues";
 import { statusOf } from "./sub-issue-model";
 import { attachmentSplit } from "./issue-attachments";
 import { parentInProject, switchBoard } from "./composer-draft";
@@ -1179,7 +1178,7 @@ function AttachmentList({
   ));
 }
 
-export function PersonalIssueDetails({ issue }: { issue: Issue }) {
+export function PersonalIssueDetails({ issue, children }: { issue: Issue; children: ReactNode }) {
   const [reactionAnchor, setReactionAnchor] = useState<HTMLElement | null>(
     null,
   );
@@ -1244,7 +1243,7 @@ export function PersonalIssueDetails({ issue }: { issue: Issue }) {
         />
       </Text>
 
-      <SubIssues key={issue.key} issue={issue} />
+      {children}
       <IssueResources issue={issue} />
     </Text>
   );

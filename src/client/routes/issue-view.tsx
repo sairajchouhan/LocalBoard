@@ -49,7 +49,7 @@ import { navigate, openIssuesIn, ui } from "@/client/features/navigation/app-nav
 import { listPosition, navigationIssues, visibleOrder } from "@/shared/view-model";
 import { epicChanges, epicLocked, epicName, epicOf } from "@/shared/epics";
 import { PersonalIssueDetails } from "@/client/features/issue/personal-controls";
-import { TitleParentLine } from "@/client/features/issue/sub-issues";
+import { SubIssues, TitleParentLine } from "@/client/features/issue/sub-issues";
 import { Avatar } from "@/client/components/avatar";
 import { DocumentBodyEditor, CommentComposer } from "@/client/features/editor/rich-editor-loader";
 import { useTitleLimit } from "@/client/features/editor/title-limit";
@@ -260,7 +260,9 @@ function IssueBody({ issue, propertiesHidden = false }: { issue: Issue; properti
         )}
         <div className="issue-detail-content">
           <Description issue={issue} />
-          <PersonalIssueDetails issue={issue} />
+          <PersonalIssueDetails issue={issue}>
+            <SubIssues key={issue.key} issue={issue} />
+          </PersonalIssueDetails>
           <Activity issue={issue} f={f} />
         </div>
       </div>

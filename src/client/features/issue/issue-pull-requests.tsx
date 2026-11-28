@@ -10,7 +10,8 @@ import { Text } from "@/client/components/text";
 import { useCollapsedState } from "@/client/lib/collapsed-state";
 import type { Issue } from "@/shared/issue-model";
 import { issuePullRequestOrder, pullRequestSections, reviewDecision, type PullRequest } from "@/shared/pull-requests";
-import { PullRequestCard, pullRequestActions, usePullRequests } from "./card-badges";
+import { PullRequestCard, pullRequestActions } from "./card-badges";
+import { usePullRequests } from "@/client/state/pull-requests";
 import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
 
 /** Linear's "Diffs" section (`Cg`): nothing until the issue has a pull request. The list is the one the issue's badge, card and menu

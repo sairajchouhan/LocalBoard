@@ -125,3 +125,30 @@ test("9. a card's status, assignee and priority change straight from the card an
   await tooltip(page, priority, "Urgent");
   await tooltip(page, assignee, "Alex");
 });
+
+test("the pull request shortcut opens a link without badges and a menu when badges are shown", async ({ page, app }) => {
+  await app.seed({ pullRequests: true });
+  const card = column(page, "Todo").getByRole("row", { name: /TEST-1 Rich browser fixture/ });
+  const badge = card.getByRole("button", { name: "Pull requests on TEST-1" });
+  await expect(card).toBeVisible();
+  await expect(badge).toHaveCount(0);
+
+  const url = "https://github.com/example/app/pull/12";
+  await page.context().route(url, (route) => route.fulfill({ body: "Fixture pull request" }));
+  await card.getByText("Rich browser fixture", { exact: true }).hover();
+  const opened = page.context().waitForEvent("page");
+  await page.keyboard.press("Shift+ArrowRight");
+  const preview = await opened;
+  await expect(preview).toHaveURL(url);
+  await preview.close();
+
+  await page.getByRole("button", { name: "Display options" }).click();
+  const display = page.getByRole("dialog", { name: "Display options" });
+  await display.getByRole("button", { name: "Pull requests", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(badge).toBeVisible();
+  await card.getByText("Rich browser fixture", { exact: true }).hover();
+  await page.keyboard.press("Shift+ArrowRight");
+  await expect(page.getByRole("menuitem", { name: /Fix the fixture sync/ })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /Add the fixture board/ })).toBeVisible();
+});

@@ -42,7 +42,8 @@ import { TextInput } from "@/client/components/field";
 import { Shortcut as KeyboardShortcut, type Keys } from "@/client/components/keycap";
 import { Text } from "@/client/components/text";
 import { shortcutMatches, shortcutSections } from "./shortcut-panel";
-import { goToPullRequests } from "@/client/features/issue/card-badges";
+import { fetchPullRequests } from "@/client/state/pull-requests";
+import { openTab } from "./jira-trips";
 import { followPeek, isPeekOpen, togglePeek } from "@/client/features/views/view-peek-state";
 import {
   clearFilters as clearInboxFilters,
@@ -845,8 +846,10 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Shift+ArrowRight",
     issue: true,
     when: (_s, issue) => !!issue?.prCount,
-    run: issueAction((issue) => {
-      if (issue.prCount) void goToPullRequests(issue);
+    run: issueAction(async (issue) => {
+      if (!issue.prCount || command("open-pull-requests", issue.key)) return;
+      const prs = await fetchPullRequests(issue).catch(() => []);
+      if (prs[0]) openTab(prs[0].url, "card-link", "noopener,noreferrer");
     }),
   },
   {

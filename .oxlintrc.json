@@ -47,7 +47,8 @@
       "files": [
         "src/shared/**/*.ts",
         "src/client/routes/**/*.{ts,tsx}",
-        "src/client/features/issue/{personal-controls,sub-issues}.tsx"
+        "src/client/features/issue/{card-badges,personal-controls,sub-issues}.tsx",
+        "src/client/features/navigation/shortcuts.tsx"
       ],
       "rules": { "import/no-cycle": "error" }
     }

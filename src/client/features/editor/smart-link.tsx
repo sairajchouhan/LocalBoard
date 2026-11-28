@@ -3,7 +3,7 @@ import { IssueHoverCard } from "@/client/features/issue/issue-hover-card";
 import { Icon, PullRequestStatusIcon, StatusIcon } from "@/client/components/icons";
 import { SiteIcon } from "@/client/components/link-icon";
 import { CARD_RULES } from "@/client/components/tooltip-rules";
-import { usePullRequestStatus } from "@/client/state/pull-request-status";
+import { usePullRequestStatus } from "@/client/state/pull-requests";
 import { openIssueByKey } from "@/client/features/navigation/app-navigation";
 import { useSmartLinkDetails } from "@/client/state/smart-link-details";
 import { get, statusOf, subscribe } from "@/client/state/store";

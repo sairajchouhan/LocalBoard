@@ -1,6 +1,5 @@
 /** The board card's and list row's link, pull request and sub-issue badges (Linear's `mt`, `mhn`). */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { QueryObserver } from "@tanstack/query-core";
+import { useRef, useState } from "react";
 import { Avatar } from "@/client/components/avatar";
 import { Badge } from "@/client/components/badge";
 import { Text } from "@/client/components/text";
@@ -12,8 +11,8 @@ import { ActionMenu, ContextMenu, type ActionEntry } from "@/client/components/a
 import { hotkeyOf } from "@/client/features/navigation/shortcuts";
 import { COPY_FAILED, showNotification } from "@/client/state/app-notifications";
 import { useStore } from "@/client/state/store";
-import { run, useCommand } from "@/client/features/navigation/commands";
-import { queryClient } from "@/client/state/query-client";
+import { useCommand } from "@/client/features/navigation/commands";
+import { fetchPullRequests, prefetchPullRequests, usePullRequests } from "@/client/state/pull-requests";
 import type { Issue } from "@/shared/issue-model";
 import {
   leadingStatus,
@@ -106,36 +105,6 @@ export function LinkBadges({ issue }: { issue: Issue }) {
 }
 
 // ——— Pull requests (Linear `mhn`, action "Go to linked pull request…" `xpn`, card `Vhn`) ———
-
-type PullRequestIssue = Pick<Issue, "key" | "prCount" | "prStatus">;
-type PullRequestKey = readonly ["pull-requests", string, number, string];
-/** The issue's count and state are part of the key: when the mirror reports a pull request opened, reviewed or merged (from Jira or
- *  GitHub), the badge, card and menu read the list again instead of showing the old one for five minutes. */
-const pullRequestQuery = (issue: PullRequestIssue, enabled = true) => ({
-  queryKey: ["pull-requests", issue.key, issue.prCount ?? 0, issue.prStatus ?? ""] as PullRequestKey,
-  queryFn: async (): Promise<PullRequest[]> => {
-    const response = await fetch(`/api/issues/${encodeURIComponent(issue.key)}/pull-requests`);
-    if (!response.ok) throw new Error("Could not read the pull requests.");
-    return response.json();
-  },
-  enabled,
-  staleTime: 5 * 60_000,
-  retry: false,
-});
-/** The issue's pull requests from Jira's development panel and GitHub: one read per issue every five minutes, or when its count or
- *  state changes, shared by its badge, card and menu. */
-export const fetchPullRequests = (issue: PullRequestIssue) => queryClient.fetchQuery(pullRequestQuery(issue));
-/** `read`: whether mounting reads them (a single PR's badge needs its number, the issue's sidebar its list); otherwise this only
- *  shows what a hover or click read. */
-export function usePullRequests(issue: PullRequestIssue, read = true) {
-  const { key, prCount, prStatus } = issue;
-  const [observer] = useState(
-    () => new QueryObserver<PullRequest[], Error, PullRequest[], PullRequest[], PullRequestKey>(queryClient, pullRequestQuery(issue, read)),
-  );
-  useEffect(() => observer.setOptions(pullRequestQuery({ key, prCount, prStatus }, read)), [observer, key, prCount, prStatus, read]);
-  const result = () => observer.getCurrentResult();
-  return useSyncExternalStore((changed) => observer.subscribe(changed), result, result);
-}
 
 const PullRequestIcon = ({ pr }: { pr: PullRequest }) => <PullRequestStatusIcon status={pr.status} />;
 
@@ -325,7 +294,7 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
         aria-label={`Pull requests on ${issue.key}`}
         aria-haspopup="dialog"
         aria-expanded={!!anchor}
-        onPointerEnter={() => void queryClient.prefetchQuery(pullRequestQuery(issue))}
+        onPointerEnter={() => void prefetchPullRequests(issue)}
         onClick={(e) => (anchor ? setAnchor(null) : void go(e.currentTarget))}
       >
         <Badge.Icon>
@@ -370,13 +339,6 @@ const PullRequestNumberRoom = () => (
     #0000
   </Badge.Text>
 );
-
-/** ⇧→ on a card or row: the card's pull request badge opens it when shown; otherwise the one pull request, or the newest. */
-export async function goToPullRequests(issue: Issue) {
-  if (run("open-pull-requests", issue.key)) return;
-  const prs = await fetchPullRequests(issue).catch(() => []);
-  if (prs[0]) openExternal(prs[0].url);
-}
 
 // ——— Sub-issues (Linear's board card `wd` in IssueList, list row `at` in issueWidgetFieldPreferences) ———
 

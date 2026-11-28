@@ -48,6 +48,33 @@ test("Add space lists Jira boards, filters live, and adds a space on click witho
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).getByRole("link", { name: "Browser audit" })).toBeVisible();
 });
 
+test("removing the open board in another tab returns to the remaining board", async ({ page, app }) => {
+  await app.seed();
+  await page.getByRole("button", { name: "Add space" }).click();
+  await page.getByRole("option", { name: /Second board/i }).click();
+  const secondLink = page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Second board" });
+  await expect(secondLink).toBeVisible();
+
+  const other = await page.context().newPage();
+  const connected = other.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
+  await other.goto(page.url());
+  await connected;
+  const breadcrumb = other.getByRole("navigation", { name: "Breadcrumb" });
+  await expect(breadcrumb.getByRole("link", { name: "Second board" })).toBeVisible();
+  await other.getByRole("row", { name: "ADD-1 Added board issue", exact: true }).getByText("Added board issue").click();
+  const title = other.getByRole("textbox", { name: "Issue title", exact: true });
+  await expect(title).toHaveValue("Added board issue");
+  await expect(other).toHaveURL(/ADD-1/);
+
+  await secondLink.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Remove from sidebar" }).click();
+
+  await expect(breadcrumb.getByRole("link", { name: "Browser audit" })).toBeVisible();
+  await expect(title).toHaveCount(0);
+  await expect(other).not.toHaveURL(/ADD-1/);
+  await expect(other.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Second board" })).toHaveCount(0);
+});
+
 test("Add space still accepts a pasted Jira board link when board listing fails", async ({ page, app }) => {
   await app.seed({ availableBoardsFailure: true });
   await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();

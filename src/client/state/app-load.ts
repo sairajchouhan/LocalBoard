@@ -186,7 +186,10 @@ async function loadApplication() {
     // A chunk gone after a rebuild reloads only once leaving would lose nothing (Linear's `reloadAfterPendingWrites`).
     chunkReload.whenSettled(writesSettled);
   }
-  startPoll(issuesDeletedInJira);
+  startPoll({
+    issuesDeleted: issuesDeletedInJira,
+    selectFallbackBoard: (board) => navigate({ board, selected: null, panel: false }),
+  });
   if (get().writable)
     void retryImport(() => import("@/client/features/issue/draft-uploads")).then(({ keepDraftUploadsClean }) =>
       keepDraftUploadsClean(namespace, () => JSON.stringify(savedChanges()), {

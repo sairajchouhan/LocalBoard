@@ -11,7 +11,6 @@ import { queryClient } from "./query-client";
 import { createHistoryWarmer } from "./issue-history-query";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { mergeFull, mergeProperties, needsFull, writesAnswered } from "./local-edits";
-import { navigate } from "@/client/features/navigation/app-navigation";
 import { get, set, subscribe } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
@@ -26,12 +25,16 @@ const poll = new QueryObserver(queryClient, {
   refetchIntervalInBackground: true,
   refetchOnWindowFocus: true,
 });
-let notifyDeleted: ((keys: string[]) => void) | undefined;
-/** Starts the tab's poll and installs the app's deleted-issue handler. */
-export function startPoll(issuesDeleted: (keys: string[]) => void) {
-  if (notifyDeleted) void poll.refetch();
+type MirrorEffects = {
+  issuesDeleted: (keys: string[]) => void;
+  selectFallbackBoard: (id: number) => void;
+};
+let mirrorEffects: MirrorEffects | undefined;
+/** Starts the tab's poll and installs the app effects triggered by mirror refreshes. */
+export function startPoll(effects: MirrorEffects) {
+  if (mirrorEffects) void poll.refetch();
   else {
-    notifyDeleted = issuesDeleted;
+    mirrorEffects = effects;
     queryClient.mount();
     // A failed poll means the server itself is gone; the next good one clears the warning.
     poll.subscribe((result) => {
@@ -86,7 +89,7 @@ async function refreshBoards() {
     };
   set({ boards, issues, preferences });
   if (removed.has(get().board) && boards[0])
-    navigate({ board: boards[0].id, selected: null, panel: false });
+    mirrorEffects?.selectFallbackBoard(boards[0].id);
 }
 /** Removes a board added in the app from the sidebar, in every tab (BJ-24). */
 export async function removeBoard(id: number) {
@@ -159,7 +162,7 @@ async function fetchProperties(): Promise<{ pending: number }> {
   if (firstSync !== get().firstSync) set({ firstSync });
   if (syncingChanged) set({ syncingBoards: nextSyncing });
   const { issues, deleted, stale } = mergeProperties(data.entries);
-  notifyDeleted?.(deleted);
+  mirrorEffects?.issuesDeleted(deleted);
   set({ propertySync: data.progress, ...(issues ? { issues } : {}) });
   for (const key of stale)
     // The focused description takes Jira's newer text too: it asks before replacing what is being typed.

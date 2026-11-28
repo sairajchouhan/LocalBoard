@@ -1265,7 +1265,7 @@ async function upload(req: Request, key: string) {
     collection: `jira-${10000 + Number(key.split("-").at(-1))}`,
   });
 }
-/** Tells every open tab's event stream `kind`, as the server does ("changed", "inbox", "views"). */
+/** Tells every open tab's event stream `kind`, as the server does. */
 function push(kind: string) {
   for (const listener of eventListeners) listener.enqueue(new TextEncoder().encode(`data: ${kind}\n\n`));
 }
@@ -1476,6 +1476,7 @@ async function handle(req: Request) {
           `Board ${id} doesn't exist on example.atlassian.net, or your Jira account can't see it.`,
         );
       added = true;
+      push("boards");
       return Response.json({ id, message: "Added Second board." });
     } catch (error) {
       return Response.json({ error: (error as Error).message }, { status: 422 });
@@ -1484,6 +1485,7 @@ async function handle(req: Request) {
   // Stands in for removeBoard: only the board added from the app can go (BJ-24).
   if (path === "/api/boards/2" && req.method === "DELETE" && added) {
     added = false;
+    push("boards");
     return new Response(null, { status: 204 });
   }
   if (req.method !== "GET") {

@@ -20,4 +20,5 @@ dist
 !/.claude/**/AGENTS.md
 test-results
 test-results-real
+/.e2e-fixture-*/
 playwright-report

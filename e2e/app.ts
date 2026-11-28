@@ -1,5 +1,6 @@
 import { test as base } from "@playwright/test";
 import { spawn, type ChildProcess } from "node:child_process";
+import { fixtureServerEntry } from "./global-setup";
 import type {
   FixtureRequest,
   FixtureSettings,
@@ -42,8 +43,8 @@ export type App = {
 };
 
 /** Starts the built fixture server on `port`; resolves once this child, not another process, is listening. */
-function startServer(port: number) {
-  const child = spawn("bun", ["dist/fixture/fixture-server.js"], {
+function startServer(port: number, entry: string) {
+  const child = spawn("bun", [entry], {
     // FIXTURE_EXIT_ON_EOF: the server exits when this worker's pipe closes, even if the worker is killed.
     env: { ...process.env, NODE_ENV: "production", FIXTURE_PORT: String(port), FIXTURE_EXIT_ON_EOF: "1" },
     stdio: ["pipe", "pipe", "inherit"],
@@ -70,10 +71,11 @@ export const test = base.extend<{ app: App }, { fixtureUrl: string }>({
   fixtureUrl: [
     // oxlint-disable-next-line no-empty-pattern -- Playwright reads fixture dependencies from this destructuring
     async ({}, use, info) => {
+      const entry = fixtureServerEntry();
       const port = Number(process.env.E2E_PORT_BASE ?? 3200) + info.parallelIndex;
       // A worker that just stopped after a failure can hold the port for a moment while its replacement starts.
       for (let attempt = 1; ; attempt++) {
-        const { child, ready } = startServer(port);
+        const { child, ready } = startServer(port, entry);
         try {
           await ready;
         } catch (error) {

@@ -1,3 +1,5 @@
+import { dirname, posix } from "node:path";
+
 const isTestFile = (filename) => /\.(test|e2e|real)\.[cm]?[jt]sx?$/.test(filename);
 const isSrcFile = (filename) => filename.includes("/src/") || filename.startsWith("src/");
 const isWriteTransportFile = (filename) => filename.endsWith("/src/shared/write-transport.ts") || filename === "src/shared/write-transport.ts";
@@ -49,6 +51,36 @@ function isPostMethod(initNode) {
 export default {
   meta: { name: "better-jira" },
   rules: {
+    "no-shared-app-import": {
+      create(context) {
+        const filename = context.filename.replaceAll("\\", "/");
+        if (isTestFile(filename) || !/(^|\/)src\/shared\//.test(filename)) return {};
+
+        function check(source) {
+          const specifier = stringLiteralValue(source);
+          if (!specifier) return;
+          const target = specifier.startsWith("@/")
+            ? `src/${specifier.slice(2)}`
+            : specifier.startsWith(".")
+              ? posix.join(dirname(filename), specifier)
+              : "";
+          if (/(^|\/)src\/(client|server|cli)(\/|$)/.test(posix.normalize(target))) {
+            context.report({
+              node: source,
+              message: "Shared code cannot depend on app entry layers. Move the shared contract to src/shared or pass it into the shared function.",
+            });
+          }
+        }
+
+        return {
+          ImportDeclaration: (node) => check(node.source),
+          ExportNamedDeclaration: (node) => check(node.source),
+          ExportAllDeclaration: (node) => check(node.source),
+          ImportExpression: (node) => check(node.source),
+          TSImportType: (node) => check(node.source),
+        };
+      },
+    },
     "no-hardcoded-jira-type-name": {
       create(context) {
         if (isTestFile(context.filename) || !isSrcFile(context.filename)) return {};

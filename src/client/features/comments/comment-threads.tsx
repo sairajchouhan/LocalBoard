@@ -27,7 +27,8 @@ import { currentKey } from "@/client/state/jira-sync";
 import { addLocalFiles } from "@/client/state/local-database";
 import { commentDraftKey, onRejectedComment, restoreRejectedDraft } from "./rejected-comment";
 import { readStored, writeStored } from "@/client/state/stored-state";
-import { mentionDraft, visibleComments, type IssueComment } from "./comment-thread";
+import { visibleComments, type IssueComment } from "@/shared/comment-thread";
+import { mentionDraft } from "./mention-draft";
 import { useAnchorHighlight, useLocationAnchor } from "./anchor-highlight";
 import { copyText } from "@/client/lib/clipboard";
 

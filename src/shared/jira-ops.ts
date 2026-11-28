@@ -1,7 +1,7 @@
 import { type Full, type Issue, type CommentState } from "@/shared/issue-model";
 import { descriptionBaseText, textToAdf, type AdfDocument } from "./document";
 import { inwardKind, outwardKind } from "./relations";
-import type { IssueComment } from "@/client/features/comments/comment-thread";
+import type { IssueComment } from "./comment-thread";
 import { rankOp } from "./board-rank";
 
 /** `labels` sets the whole list (create); `labelEdits` adds and removes single labels so others' labels survive. */

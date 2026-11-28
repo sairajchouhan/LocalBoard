@@ -5,7 +5,7 @@ Two entries: `server/index.ts` (the Bun server) and `client/index.html` → `cli
 | Folder | Holds |
 |---|---|
 | `server/` | Bun only: the HTTP entry, the Jira client and writes, the SQLite mirror, proxies, link previews, config. Never imported by the client. |
-| `shared/` | Modules both entries import at runtime: the ADF document model, view model, saved-view model, Jira ops, issue properties and resources, attachment media, people, inbox model. No React; no runtime import from `client/` (domain types still come from `client/state/store.ts`). |
+| `shared/` | Modules both entries import at runtime: the ADF document model, view model, saved-view model, Jira ops, issue properties and resources, attachment media, people, inbox model. Owns shared domain types and comment threading. Production modules here cannot import from `client/`, `server/`, or `cli/`. |
 | `client/` | `main.tsx` (mounts the app), `App.tsx` (picks the screen), `index.html`, `index.css` (theme tokens and global styles). |
 | `client/routes/` | One top-level screen per route: board, issue, document, inbox, view editor. |
 | `client/features/` | One folder per feature: `editor` (rich editor, ProseMirror plugins, slash/emoji/mention menus, code blocks, tables), `issue` (detail controls, sub-issues, properties, activity, attachments), `media`, `comments`, `views` (saved views, view toolbar, views sidebar and directory), `filters`, `navigation` (routing state, sidebar, palette, shortcuts, favorites, recents), `reminders`. |

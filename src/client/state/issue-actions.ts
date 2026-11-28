@@ -36,7 +36,7 @@ import { documentHasMedia, normalizeDocument, sameDocument, textToAdf, type AdfD
 import { reminderTime } from "@/client/features/reminders/reminder-display";
 import { typeChoices, canHaveSubIssues, canParent, defaultIssueType } from "@/shared/issue-properties";
 import { canNest, epicLocked, epicOf, epicPatch, parentOf } from "@/shared/epics";
-import { replyParent, visibleCommentTotal } from "@/client/features/comments/comment-thread";
+import { replyParent, visibleCommentTotal } from "@/shared/comment-thread";
 
 import {
   resourceMediaIds,

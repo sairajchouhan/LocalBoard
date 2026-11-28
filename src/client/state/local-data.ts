@@ -1,5 +1,5 @@
 import { activityFields, getIssueField, isIssueField, type Full, type Issue, type IssueField } from "@/shared/issue-model";
-import { validCommentStates } from "@/client/features/comments/comment-thread";
+import { validCommentStates } from "@/shared/comment-thread";
 import { resourceURL, validDocumentProperties, validLinkPreview } from "@/shared/issue-resource";
 
 import { localFileBlob } from "@/shared/media-types";

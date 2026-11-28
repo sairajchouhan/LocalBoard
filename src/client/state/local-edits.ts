@@ -17,7 +17,7 @@ import {
  * data. Callers never see the ledger: they ask questions (`isLocalIssue`, `hasLocalJiraChanges`) or say what happened.
  */
 import { adfToText } from "@/client/features/editor/adf";
-import { visibleCommentTotal } from "@/client/features/comments/comment-thread";
+import { visibleCommentTotal } from "@/shared/comment-thread";
 import { normalizeDocument } from "@/shared/document";
 import { rollbackActivity, recordActivity } from "@/client/features/issue/issue-activity";
 import { aliasAttachments, uploadedAttachments } from "./jira-media";

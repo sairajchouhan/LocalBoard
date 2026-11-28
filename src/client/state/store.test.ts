@@ -379,7 +379,7 @@ test("I7: local comments can be rich, edited and deleted, each step undoable; ot
   expect(actions.comment(key, doc("  "))).toBe(false);
   expect(actions.comment(key, doc("First"))).toBe(true);
   const id = get().full.get(key)!.fields.comment.comments[0].id;
-  const { visibleComments } = await import("@/client/features/comments/comment-thread");
+  const { visibleComments } = await import("@/shared/comment-thread");
   const comments = () =>
     visibleComments(
       get().full.get(key)!.fields.comment.comments,

@@ -1,5 +1,5 @@
 import { serve, type Server } from "bun";
-import { localMediaRequest } from "@/shared/attachment-media";
+import { localOnly } from "@/shared/local-request";
 import index from "@/client/index.html";
 import { TOKEN_PAGE } from "./jira-problem";
 import {
@@ -17,14 +17,6 @@ import {
   searchSetupBoards,
   verifySetupBoards,
 } from "./setup-service";
-
-const localOnly =
-  <T extends Request>(handler: (req: T) => Response | Promise<Response>) =>
-  (req: T) =>
-    localMediaRequest(req) ? handler(req) : new Response("Forbidden", { status: 403 });
-
-const sameOriginPost = (req: Request) =>
-  !req.headers.get("origin") || req.headers.get("origin") === new URL(req.url).origin;
 
 /** Starts better-jira on 127.0.0.1: either the full configured mirror, or setup mode that hot-reloads into the mirror. */
 export async function startServer(): Promise<Server<undefined>> {
@@ -72,7 +64,6 @@ export async function startServer(): Promise<Server<undefined>> {
       "/api/setup/status": localOnly(() => Response.json(setupPayload())),
       "/api/setup/connect": {
         POST: localOnly(async (req) => {
-          if (!sameOriginPost(req)) return new Response("Forbidden", { status: 403 });
           try {
             const body = (await req.json().catch(() => ({}))) as {
               site?: unknown;
@@ -95,7 +86,6 @@ export async function startServer(): Promise<Server<undefined>> {
       },
       "/api/setup/boards": {
         POST: localOnly(async (req) => {
-          if (!sameOriginPost(req)) return new Response("Forbidden", { status: 403 });
           try {
             const body = (await req.json().catch(() => ({}))) as {
               site?: unknown;
@@ -120,7 +110,6 @@ export async function startServer(): Promise<Server<undefined>> {
       },
       "/api/setup/complete": {
         POST: localOnly(async (req) => {
-          if (!sameOriginPost(req)) return new Response("Forbidden", { status: 403 });
           if (completing) {
             return Response.json({ error: "Setup is already finishing." }, { status: 409 });
           }

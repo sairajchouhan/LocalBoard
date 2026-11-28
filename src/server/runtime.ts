@@ -1,5 +1,5 @@
 import type { BunRequest, Server } from "bun";
-import { localMediaRequest } from "@/shared/attachment-media";
+import { localOnly } from "@/shared/local-request";
 import index from "@/client/index.html";
 import * as mirror from "./mirror";
 import { parsePreferences } from "@/shared/view-model";
@@ -15,11 +15,6 @@ import { tripLog } from "./trip-log";
 
 const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
-
-const localOnly =
-  <T extends Request>(handler: (req: T) => Response | Promise<Response>) =>
-  (req: T) =>
-    localMediaRequest(req) ? handler(req) : new Response("Forbidden", { status: 403 });
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
 export async function startRuntime(getServer: () => Server<undefined>) {
@@ -37,8 +32,6 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     "/api/boards": {
       GET: localOnly(() => Response.json(mirror.boards())),
       POST: localOnly(async (req) => {
-        if (req.headers.get("origin") && req.headers.get("origin") !== new URL(req.url).origin)
-          return new Response("Forbidden", { status: 403 });
         try {
           const { board } = await req.json().catch(() => ({}));
           return Response.json(await mirror.addBoard(typeof board === "string" ? board : ""));
@@ -67,8 +60,6 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     },
     "/api/boards/:id": {
       DELETE: localOnly(async (req: BunRequest<"/api/boards/:id">) => {
-        if (req.headers.get("origin") && req.headers.get("origin") !== new URL(req.url).origin)
-          return new Response("Forbidden", { status: 403 });
         try {
           await mirror.removeBoard(Number(req.params.id));
           return new Response(null, { status: 204 });
@@ -144,8 +135,6 @@ export async function startRuntime(getServer: () => Server<undefined>) {
         }
       }),
       POST: localOnly(async (req) => {
-        if (req.headers.get("origin") && req.headers.get("origin") !== new URL(req.url).origin)
-          return new Response("Forbidden", { status: 403 });
         if (!canWrite(serverConfiguration().site))
           return Response.json(
             { error: "Jira writes are disabled for this site." },
@@ -212,8 +201,6 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     "/api/view-defaults": localOnly(() => Response.json(mirror.viewDefaults())),
     "/api/view-defaults/:board": {
       PUT: localOnly(async (req: BunRequest<"/api/view-defaults/:board">) => {
-        if (req.headers.get("origin") && req.headers.get("origin") !== new URL(req.url).origin)
-          return new Response("Forbidden", { status: 403 });
         const id = Number(req.params.board);
         if (!mirror.BOARDS.includes(id)) return new Response("Unknown board", { status: 404 });
         try {

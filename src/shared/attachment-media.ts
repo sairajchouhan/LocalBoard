@@ -1,4 +1,5 @@
 import { inlineMediaTypes } from "./media-types";
+import { isLocalRequest } from "./local-request";
 import type { AdfNode } from "./document";
 
 export type Attachment = {
@@ -76,18 +77,6 @@ export function jiraAttachmentReader(
       signal?.throwIfAborted();
     }
   };
-}
-
-export function localMediaRequest(req: Request): boolean {
-  const url = new URL(req.url),
-    host = req.headers.get("host"),
-    origin = req.headers.get("origin");
-  return (
-    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
-    (!host || host === url.host) &&
-    (!origin || origin === url.origin) &&
-    [null, "same-origin", "none"].includes(req.headers.get("sec-fetch-site"))
-  );
 }
 
 /** Authenticated content and media-UUID lookup, bound to attachments on a mirrored issue. */
@@ -187,7 +176,7 @@ export function attachmentGateway({
   async function content(req: Request, key: string, id: string): Promise<Response> {
     if (req.method !== "GET")
       return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
-    if (!localMediaRequest(req)) return new Response("Forbidden", { status: 403 });
+    if (!isLocalRequest(req)) return new Response("Forbidden", { status: 403 });
     if (!ID.test(id)) return new Response("Attachment not found", { status: 404 });
     const issue = await readIssue(key),
       attachment = issue && issueAttachments(issue).find((a) => a.id === id);

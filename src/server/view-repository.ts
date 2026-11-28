@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { isSameOriginRequest } from "@/shared/local-request";
 import { validateDraft, type SavedView } from "@/shared/saved-view-model";
 import { parseGroupIds, parsePreferences } from "@/shared/view-model";
 
@@ -36,11 +37,7 @@ export function viewRepository(db: Database, changed: () => void = () => {}) {
   }
   return { list, handle };
   async function respond(req: Request, ns: string, id?: string): Promise<Response> {
-    if (
-      req.method !== "GET" &&
-      req.headers.get("origin") &&
-      req.headers.get("origin") !== new URL(req.url).origin
-    )
+    if (req.method !== "GET" && !isSameOriginRequest(req))
       return new Response("Forbidden", { status: 403 });
     try {
       if (req.method === "GET") return Response.json(list(ns));

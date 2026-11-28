@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { canWrite, jira } from "./jira";
-import { localMediaRequest } from "@/shared/attachment-media";
+import { isLocalRequest, localOnly } from "@/shared/local-request";
 import { remoteImage } from "./remote-image";
 import { viewRepository } from "./view-repository";
 
@@ -45,37 +45,54 @@ describe("security and safety boundaries", () => {
     }
   });
 
-  test("localMediaRequest enforces loopback host, matching Host/Origin, and same-origin fetch site", () => {
+  test("isLocalRequest enforces loopback host, matching Host/Origin, and same-origin fetch site", () => {
     expect(
-      localMediaRequest(
+      isLocalRequest(
         new Request("http://127.0.0.1:3002/api/issues", {
           headers: { host: "127.0.0.1:3002", origin: "http://127.0.0.1:3002", "sec-fetch-site": "same-origin" },
         }),
       ),
     ).toBe(true);
 
-    expect(localMediaRequest(new Request("https://evil.example/api/issues"))).toBe(false);
+    expect(isLocalRequest(new Request("https://evil.example/api/issues"))).toBe(false);
     expect(
-      localMediaRequest(
+      isLocalRequest(
         new Request("http://127.0.0.1:3002/api/issues", {
           headers: { host: "evil.example" },
         }),
       ),
     ).toBe(false);
     expect(
-      localMediaRequest(
+      isLocalRequest(
         new Request("http://127.0.0.1:3002/api/issues", {
           headers: { origin: "https://evil.example" },
         }),
       ),
     ).toBe(false);
     expect(
-      localMediaRequest(
+      isLocalRequest(
         new Request("http://127.0.0.1:3002/api/issues", {
           headers: { "sec-fetch-site": "cross-site" },
         }),
       ),
     ).toBe(false);
+  });
+
+  test("local route handlers accept local clients and skip handling a mismatched origin", async () => {
+    const url = "http://127.0.0.1:3002/api/setup/connect";
+    let calls = 0;
+    const handler = localOnly(async () => {
+      calls++;
+      return new Response("Allowed");
+    });
+
+    expect((await handler(new Request(url, { method: "POST" }))).status).toBe(200);
+    const denied = await handler(new Request(url, {
+      method: "POST", headers: { origin: "http://127.0.0.1:3003" },
+    }));
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toBe("Forbidden");
+    expect(calls).toBe(1);
   });
 
   test("viewRepository rejects cross-origin mutating requests with 403", async () => {

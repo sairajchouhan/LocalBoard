@@ -1,6 +1,5 @@
 import { get } from "@/client/state/store";
 import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, type JiraMessage, type Trip } from "@/shared/jira-trips";
-import { router } from "./app-navigation";
 
 /**
  * Records each trip to the Jira site this app is connected to (shared/jira-trips.ts). Every link the browser follows is seen
@@ -64,6 +63,13 @@ async function send(): Promise<void> {
   }
 }
 
+let readScreen = () => "unknown";
+
+/** Bind the live route ID when the app router is constructed. */
+export function bindJiraTripScreen(read: () => string) {
+  readScreen = read;
+}
+
 function keep(kind: string, path: string | null) {
   const s = get();
   write([
@@ -73,7 +79,7 @@ function keep(kind: string, path: string | null) {
       time: new Date().toISOString(),
       kind,
       path,
-      screen: router.state.matches.at(-1)?.routeId ?? "unknown",
+      screen: readScreen(),
       board: s.board || null,
       issue: s.selected,
     },

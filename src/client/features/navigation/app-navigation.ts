@@ -18,7 +18,7 @@ import { historyWarmer, keptIssue, loadFull } from "@/client/state/server-data";
 import { smartLink } from "@/shared/smart-link";
 import { createAppRouter, locationOf, preloadIssueScreens, routeURL } from "@/client/routes/tree";
 import { createHoverIntent, type Point } from "./hover-intent";
-import { watchJiraLinks } from "./jira-trips";
+import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 
 type UiKey = keyof UiContext;
 
@@ -64,6 +64,8 @@ export const router = createAppRouter(typeof document === "undefined" ? createMe
   scope: scopeOf,
   lastBoard: () => get().board,
 });
+bindJiraTripScreen(() => router.state.matches.at(-1)?.routeId ?? "unknown");
+
 /** Where a destination is, as a link: its route, params, search and state, for `<Link>` and preloading. */
 export function linkTo(to: Destination) {
   const t = transition(screen(), { type: "go", to }, data()),

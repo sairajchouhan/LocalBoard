@@ -39,6 +39,14 @@ export function setupReader(
   };
 }
 
+/** Verify access to the board and the configuration the mirror needs. */
+export async function readSetupBoard(read: ReturnType<typeof setupReader>, id: number) {
+  const path = `/rest/agile/1.0/board/${id}`;
+  const board = await read<{ name: string; location?: { projectKey?: string } }>(path, id);
+  await read(`${path}/configuration`, id);
+  return board;
+}
+
 /** A separate read without credentials distinguishes a Jira site from the wrong host after a 401. */
 export function answersAsJiraSite(site: string, fetchImpl: SetupFetch): Promise<boolean> {
   return fetchImpl(`${site}/rest/api/3/serverInfo`, {

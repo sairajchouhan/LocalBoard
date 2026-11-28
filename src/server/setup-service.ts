@@ -5,7 +5,7 @@ import { boardFromInput, boardIDs, siteURL, type LocalSettings } from "./config"
 import { JiraError } from "./jira";
 import { listJiraBoards } from "./jira-boards";
 import { TOKEN_PAGE } from "./jira-problem";
-import { answersAsJiraSite, setupReader, type SetupFetch } from "./setup-reader";
+import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "./setup-reader";
 import { instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
 import { credentialsPath } from "./instance-files";
 
@@ -107,10 +107,7 @@ export async function verifySetupBoards(
   if (!parsed.length) throw new Error("Pick at least one Jira space to continue.");
   const ids = boardIDs(parsed);
   const read = setupReader({ site, email, token }, fetchImpl);
-  for (const id of ids) {
-    await read(`/rest/agile/1.0/board/${id}`, id);
-    await read(`/rest/agile/1.0/board/${id}/configuration`, id);
-  }
+  for (const id of ids) await readSetupBoard(read, id);
   return ids;
 }
 

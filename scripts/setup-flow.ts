@@ -2,7 +2,7 @@ import path from "node:path";
 import { boardFromInput, boardIDs, configuration, siteURL, type LocalSettings } from "../src/server/config";
 import { canWrite, JiraError } from "../src/server/jira";
 import { TOKEN_PAGE } from "../src/server/jira-problem";
-import { answersAsJiraSite, setupReader, type SetupFetch } from "../src/server/setup-reader";
+import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "../src/server/setup-reader";
 import { listJiraBoards } from "../src/server/jira-boards";
 
 /** What setup does to the outside world, so a test can run the whole flow with a fake Jira and typed answers. */
@@ -87,11 +87,7 @@ export async function runSetup(
     local,
   );
   for (const id of config.setupBoards) {
-    const board = await read<{ name: string; type?: string; location?: { projectKey?: string } }>(
-      `/rest/agile/1.0/board/${id}`,
-      id,
-    );
-    await read(`/rest/agile/1.0/board/${id}/configuration`, id);
+    const board = await readSetupBoard(read, id);
     const project = board.location?.projectKey;
     io.log(`Verified board ${id}: ${board.name}${project ? ` (${project})` : ""}.`);
     if (project) {

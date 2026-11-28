@@ -8,6 +8,7 @@
   },
   "rules": {
     "better-jira/no-shared-app-import": "error",
+    "better-jira/no-component-app-import": "error",
     "better-jira/no-hardcoded-jira-type-name": "error",
     "better-jira/no-raw-popover-on-open-change": "error",
     "better-jira/no-raw-write-fetch": "error",

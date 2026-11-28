@@ -1,6 +1,6 @@
 /* oxlint-disable react/refs -- Imperative editor/menu snapshots use refs and explicitly trigger renders when their visible state changes. */
 import { useHotkeys, useHotkey } from "@tanstack/react-hotkeys";
-import { adfToText } from "./adf";
+import { adfToText } from "@/client/state/document-text";
 import { discardLateMedia, documentHasMedia, lateMediaDiscarded } from "@/shared/document";
 import { Button } from "@/client/components/button";
 import { Toolbar } from "@/client/components/toolbar";

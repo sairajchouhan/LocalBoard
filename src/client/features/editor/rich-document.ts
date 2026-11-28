@@ -1,4 +1,4 @@
-import { adfToText } from "./document-text";
+import { adfToText } from "@/client/state/document-text";
 import { mediaCaretDocument } from "./media-caret";
 import { preservedLabel } from "./editor-shape";
 import { Schema, type MarkSpec, type Node as EditorNode, type NodeSpec } from "prosemirror-model";

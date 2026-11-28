@@ -9,7 +9,6 @@ import { SmartLink, smartLinkWrapper } from "./smart-link";
 import { UserMention } from "./user-mention";
 import { DocumentLinkCards } from "./document-link-cards";
 import { preservedLabel } from "./editor-shape";
-export { adfToText } from "./document-text";
 
 /** Renders Jira's ADF (Atlassian Document Format) with the editor's DOM and classes, so `.rich-doc` styles both the
  *  same (BJ-176). Unknown nodes fall through to their children. */

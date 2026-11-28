@@ -16,7 +16,7 @@ import {
  * under them, moves them when Jira assigns a created issue its key, and hands what must survive a reload to the saved
  * data. Callers never see the ledger: they ask questions (`isLocalIssue`, `hasLocalJiraChanges`) or say what happened.
  */
-import { adfToText } from "@/client/features/editor/adf";
+import { adfToText } from "./document-text";
 import { visibleCommentTotal } from "@/shared/comment-thread";
 import { normalizeDocument } from "@/shared/document";
 import { rollbackActivity, recordActivity } from "@/client/features/issue/issue-activity";

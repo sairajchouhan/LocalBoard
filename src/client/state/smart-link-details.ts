@@ -1,11 +1,16 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { QueryObserver } from "@tanstack/query-core";
-import { queryClient } from "@/client/state/query-client";
+import { queryClient } from "./query-client";
 import type { SmartLinkDetails } from "@/shared/smart-link";
 
-type Key = readonly ["smart-link", string];
+const detailsKey = (url: string) => ["smart-link", url] as const;
+type Key = ReturnType<typeof detailsKey>;
+
+export const cachedSmartLinkDetails = (url: string) =>
+  queryClient.getQueryData<SmartLinkDetails | null>(detailsKey(url));
+
 const detailsQuery = (url: string, enabled: boolean) => ({
-  queryKey: ["smart-link", url] as Key,
+  queryKey: detailsKey(url),
   queryFn: async (): Promise<SmartLinkDetails | null> => {
     const response = await fetch(`/api/smart-link?url=${encodeURIComponent(url)}`);
     return response.ok ? response.json() : null;

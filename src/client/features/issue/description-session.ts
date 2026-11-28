@@ -1,4 +1,4 @@
-import { adfToText } from "@/client/features/editor/document-text";
+import { adfToText } from "@/client/state/document-text";
 import { createActor, type ActorOptions, type AnyActorLogic } from "xstate";
 import { normalizeDocument, sameDocument, type AdfDocument } from "@/shared/document";
 import { autosaveMachine, inspector } from "@/client/state/machines";

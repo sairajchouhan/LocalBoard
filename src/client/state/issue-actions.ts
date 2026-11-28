@@ -30,7 +30,7 @@ import { createAssignee, startAssignee } from "@/shared/auto-assign";
 import { savedAutomations } from "./browser-preferences";
 import { viewSettings } from "@/client/features/views/view-settings";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
-import { adfToText } from "@/client/features/editor/adf";
+import { adfToText } from "./document-text";
 import { type Grouping } from "@/shared/view-model";
 import { documentHasMedia, normalizeDocument, sameDocument, textToAdf, type AdfDocument } from "@/shared/document";
 import { reminderTime } from "@/client/features/reminders/reminder-display";

@@ -5,7 +5,7 @@ import { EmptyState } from "@/client/components/empty-state";
 import { typedResourceURL } from "@/shared/issue-resource";
 import { alreadyLinked } from "@/shared/relations";
 import { useStoredState, writeStored } from "@/client/state/stored-state";
-import { adfToText } from "@/client/features/editor/adf";
+import { adfToText } from "@/client/state/document-text";
 import { showNotification, uploadFailed } from "@/client/state/app-notifications";
 import { Text } from "@/client/components/text";
 import { IssuePeek } from "./issue-peek";

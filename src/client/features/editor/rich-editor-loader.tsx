@@ -1,6 +1,7 @@
 import { createElement, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { normalizeDocument } from "@/shared/document";
-import { Adf, adfToText, withTaskToggled } from "./adf";
+import { Adf, withTaskToggled } from "./adf";
+import { adfToText } from "@/client/state/document-text";
 import { EditorActions, EditorArea, EditorFrame } from "./editor-frame";
 import { editorShaped, type AdfNode } from "./editor-shape";
 import type { EditorEngineProps, RichEditorProps } from "./rich-editor";

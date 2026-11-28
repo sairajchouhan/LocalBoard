@@ -2,7 +2,7 @@
  * A comment Jira refused goes back to its writer, so the text is never lost (R2-comments-D4): an open composer for that
  * thread takes it back; otherwise it waits in the issue's stored comment draft, after anything typed since.
  */
-import { adfToText } from "@/client/features/editor/adf";
+import { adfToText } from "@/client/state/document-text";
 import { documentHasMedia, normalizeDocument, type AdfDocument } from "@/shared/document";
 import { get } from "@/client/state/store";
 

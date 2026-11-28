@@ -3,7 +3,7 @@ import { subIssueParent } from "@/shared/epics";
 import { get, ME, issueBoard } from "@/client/state/store";
 import { childrenByParent } from "./sub-issue-model";
 import { discardLateMedia, documentHasMedia, normalizeDocument, type AdfDocument } from "@/shared/document";
-import { adfToText } from "@/client/features/editor/adf";
+import { adfToText } from "@/client/state/document-text";
 import { statusType } from "@/shared/inbox-model";
 import { createAssignee, type AutoAssignPreferences } from "@/shared/auto-assign";
 import { savedAutomations } from "@/client/state/browser-preferences";

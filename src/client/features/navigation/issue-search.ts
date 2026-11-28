@@ -1,4 +1,4 @@
-import { adfToText } from "@/client/features/editor/document-text";
+import { adfToText } from "@/client/state/document-text";
 import { type Issue } from "@/shared/issue-model";
 import { matchRank } from "@/shared/search-rank";
 import type { IssueResource } from "@/shared/issue-resource";

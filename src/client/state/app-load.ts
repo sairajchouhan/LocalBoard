@@ -13,6 +13,7 @@ import {
   resumeSync,
   unsentWrites,
 } from "./jira-sync";
+import { issuesDeletedInJira } from "./deleted-issues";
 import { fetchJson, loadFull, onServerEvent, preloadFound, preloadFull, startPoll } from "./server-data";
 import { queryClient } from "./query-client";
 import {
@@ -143,7 +144,11 @@ async function loadApplication() {
   const issues = new Map(remote.map((i) => [i.key, i])),
     full = new Map<string, Full>();
   resetLocalEdits();
-  restartSync(local, remote, issues, full, client.writable === true, { restoreSelection, reopenComposer });
+  restartSync(local, remote, issues, full, client.writable === true, {
+    restoreSelection,
+    reopenComposer,
+    issuesDeleted: issuesDeletedInJira,
+  });
   // Undo covers this tab's own edits only, as Linear's per-client history does; a reload keeps them (R2-inbox-D3).
   const history = loadHistory(local);
   set({
@@ -181,7 +186,7 @@ async function loadApplication() {
     // A chunk gone after a rebuild reloads only once leaving would lose nothing (Linear's `reloadAfterPendingWrites`).
     chunkReload.whenSettled(writesSettled);
   }
-  startPoll();
+  startPoll(issuesDeletedInJira);
   if (get().writable)
     void retryImport(() => import("@/client/features/issue/draft-uploads")).then(({ keepDraftUploadsClean }) =>
       keepDraftUploadsClean(namespace, () => JSON.stringify(savedChanges()), {

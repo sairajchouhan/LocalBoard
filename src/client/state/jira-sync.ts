@@ -168,6 +168,10 @@ export function send(changes: [string, Side, Side][]) {
     }
   writes.flush();
 }
+function applyJiraResult(...args: Parameters<typeof adoptJira>) {
+  const deleted = adoptJira(...args);
+  if (deleted !== undefined) loaded.effects?.issuesDeleted([deleted]);
+}
 /** Applies Jira's answer to a write: new keys and comment ids, Jira's copy (or a rollback), and what to tell the user. */
 function answered({ key: sent, ops, result, created, refused, describes }: Answer) {
   if (created.has(sent)) {
@@ -212,12 +216,12 @@ function answered({ key: sent, ops, result, created, refused, describes }: Answe
     for (const op of ops)
       if (op.op === "comment" && !created.has(op.ref))
         returnRejectedComment({ key: result.key ?? sent, parentId: op.parentId, body: op.body });
-  adoptJira(result.key ?? sent, result, !!result.error, created, describes);
+  applyJiraResult(result.key ?? sent, result, !!result.error, created, describes);
   for (const other of result.others ?? [])
-    adoptJira(other.key, { issue: other, error: result.error }, false, created);
-  for (const gone of result.gone ?? []) adoptJira(gone, { issue: null }, false, created);
+    applyJiraResult(other.key, { issue: other, error: result.error }, false, created);
+  for (const gone of result.gone ?? []) applyJiraResult(gone, { issue: null }, false, created);
   if (refused) {
-    loaded.createRecovery?.restoreSelection(sent);
+    loaded.effects?.restoreSelection(sent);
     discard(sent);
   }
   const key = result.key ?? sent;
@@ -248,7 +252,7 @@ function discard(key: string, reopen = true) {
   // The composer comes back with what was typed, so a create Jira refuses loses nothing (R2-comments-D3), as Linear's
   // opens again on a failed submit (`restoreFailedSubmission`). Over another dialog, it comes back once that one closes.
   if (reopen && issue)
-    loaded.createRecovery?.reopenComposer({
+    loaded.effects?.reopenComposer({
       title: issue.summary,
       descriptionDoc: description,
       attachments: issue.attachments,
@@ -301,7 +305,8 @@ export const unsentWrites = () => writes.unsent();
 /** Drops the writes queued for `key` (Jira already has the version shown). */
 export const cancelWrites = (key: string) => writes.cancel(key);
 
-type CreateRecovery = {
+type SyncEffects = {
+  issuesDeleted: (keys: string[]) => void;
   restoreSelection: (key: string) => void;
   reopenComposer: (draft: IssueDraft) => void;
 };
@@ -309,7 +314,7 @@ let loaded: {
   remote: Issue[];
   inJira: Map<string, Issue>;
   writable: boolean;
-  createRecovery?: CreateRecovery;
+  effects?: SyncEffects;
 } = {
   remote: [],
   inJira: new Map(),
@@ -328,10 +333,10 @@ export function restartSync(
   issues: Map<string, Issue>,
   full: Map<string, Full>,
   writable: boolean,
-  createRecovery: CreateRecovery,
+  effects: SyncEffects,
 ) {
   writes.reset();
-  loaded = { remote, inJira: new Map(remote.map((i) => [i.key, i])), writable, createRecovery };
+  loaded = { remote, inJira: new Map(remote.map((i) => [i.key, i])), writable, effects };
   install(local.changes, issues, full);
   writes.restoreKeys(local.keys);
 }

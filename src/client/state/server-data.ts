@@ -12,7 +12,6 @@ import { createHistoryWarmer } from "./issue-history-query";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { mergeFull, mergeProperties, needsFull, writesAnswered } from "./local-edits";
 import { navigate } from "@/client/features/navigation/app-navigation";
-import { issuesDeletedInJira } from "./deleted-issues";
 import { get, set, subscribe } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
@@ -27,13 +26,15 @@ const poll = new QueryObserver(queryClient, {
   refetchIntervalInBackground: true,
   refetchOnWindowFocus: true,
 });
-let polling: (() => void) | undefined;
-export function startPoll() {
-  if (polling) void poll.refetch();
+let notifyDeleted: ((keys: string[]) => void) | undefined;
+/** Starts the tab's poll and installs the app's deleted-issue handler. */
+export function startPoll(issuesDeleted: (keys: string[]) => void) {
+  if (notifyDeleted) void poll.refetch();
   else {
+    notifyDeleted = issuesDeleted;
     queryClient.mount();
     // A failed poll means the server itself is gone; the next good one clears the warning.
-    polling = poll.subscribe((result) => {
+    poll.subscribe((result) => {
       const problem = syncProblem(undefined, true);
       if (result.isError && problem !== get().syncProblem) set({ syncProblem: problem });
     });
@@ -158,7 +159,7 @@ async function fetchProperties(): Promise<{ pending: number }> {
   if (firstSync !== get().firstSync) set({ firstSync });
   if (syncingChanged) set({ syncingBoards: nextSyncing });
   const { issues, deleted, stale } = mergeProperties(data.entries);
-  issuesDeletedInJira(deleted);
+  notifyDeleted?.(deleted);
   set({ propertySync: data.progress, ...(issues ? { issues } : {}) });
   for (const key of stale)
     // The focused description takes Jira's newer text too: it asks before replacing what is being typed.

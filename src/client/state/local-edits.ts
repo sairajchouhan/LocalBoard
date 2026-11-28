@@ -27,7 +27,6 @@ import type { WriteResult } from "./outbox";
 import { get, ME, set } from "./store";
 import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, touch, writeTab } from "./jira-sync";
 import { queueSave } from "./local-database";
-import { issuesDeletedInJira } from "./deleted-issues";
 
 const now = () => new Date().toISOString();
 /** Issue fields (`Issue`) and record fields (`Full.fields`) edited here and not yet Jira's, per issue. */
@@ -341,14 +340,15 @@ const answeredWrites = new Map<string, number>();
 export const writesAnswered = (key: string) => answeredWrites.get(key) ?? 0;
 
 /** Takes Jira's copy of what Jira owns, once no later write for the issue waits. `force` rolls a failed write back; a refused
- *  write whose answer has no copy settles at once (`settleRefusal`) and rolls back with the next copy. */
+ *  write whose answer has no copy settles at once (`settleRefusal`) and rolls back with the next copy. Returns the key
+ *  when this answer removes an issue from the store. */
 export function adoptJira(
   key: string,
   result: WriteResult,
   force: boolean,
   created = new Map<string, string>(),
   describes = false,
-) {
+): string | undefined {
   if (result.issue === undefined) {
     if (!result.error) answeredWrites.set(key, writesAnswered(key) + 1);
     if (force && result.error) settleRefusal(key, result.error, describes);
@@ -370,7 +370,7 @@ export function adoptJira(
       const issues = new Map(state.issues);
       issues.delete(key);
       set({ issues });
-      issuesDeletedInJira([key]);
+      return key;
     }
     return;
   }

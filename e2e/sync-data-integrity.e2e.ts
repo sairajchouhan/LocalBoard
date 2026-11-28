@@ -9,7 +9,7 @@ const prioritize = (priority: string): JiraWrite["ops"] => [{ op: "fields", fiel
 
 const row = (page: Page, key: string, title: string, column = "Todo") =>
   page.getByRole("grid", { name: column }).getByRole("row", { name: `${key} ${title}`, exact: true });
-const issueTitle = (page: Page) => page.getByRole("textbox", { name: "Issue title" });
+const issueTitle = (page: Page) => page.getByRole("textbox", { name: "Issue title", exact: true });
 const saveStatus = (page: Page) => page.getByRole("status", { name: "Jira save status" });
 const priorityButton = (page: Page, priority: string) => page.getByRole("button", { name: priority, exact: true });
 
@@ -904,6 +904,34 @@ test("63 an open issue deleted in Jira closes, says why, drops its sub-issue dra
   await expect(row(page, "TEST-4", "Browser fixture 4")).toBeVisible();
   await expect(row(page, "TEST-2", "Browser fixture 2")).toHaveCount(0);
   expect((await app.jiraIssue("TEST-2")).issue).toBeNull();
+});
+
+test("a write reply for an issue deleted in Jira closes it and drops its sub-issue draft", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraEdits: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  await page.getByRole("button", { name: "Add sub-issues" }).click();
+  await page.getByRole("textbox", { name: "Sub-issue title" }).fill("Child never made");
+
+  // The write reply learns about this deletion first, even if Jira's change event triggers a poll.
+  await page.route("**/api/properties", (route) => route.fulfill({ json: { entries: [], progress: { pending: 0 } } }));
+  await page.route(
+    "**/api/issues/TEST-2/ops",
+    async (route) => {
+      await app.changeInJira({ key: "TEST-2", delete: true });
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await retitle(page, "Edited as Jira removed it");
+
+  await expect(page.getByRole("alertdialog", { name: "TEST-2 was deleted in Jira" })).toContainText(
+    "It is no longer on your boards. Its unsaved sub-issue draft was discarded.",
+  );
+  await expect(issueTitle(page)).toHaveCount(0);
+  await expect(page).not.toHaveURL(/TEST-2/);
+  await expect(row(page, "TEST-2", "Edited as Jira removed it")).toHaveCount(0);
+  expect((await app.jiraIssue("TEST-2")).issue).toBeNull();
+  expect(await app.jiraWrites()).toEqual([{ key: "TEST-2", ops: rename("Edited as Jira removed it") }]);
 });
 
 test("57 a new issue's composer file stays visible while uploading after Create and survives a reload mid-upload", async ({

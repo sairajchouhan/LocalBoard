@@ -7,6 +7,7 @@ import { defaultPreferences, parsePreferences, type Display, type Preferences } 
 import { migratePageFilters, parsePageFilters, type PageFilters } from "@/shared/page-filters";
 import { AUTO_ASSIGN_DEFAULTS, parseAutoAssign, type AutoAssignPreferences } from "@/shared/auto-assign";
 import type { View } from "./store";
+import { decodeStored, readStorage } from "@/client/lib/browser-storage";
 
 /** Whether the sidebar is hidden ("hidden" or "shown"), unscoped: index.html's head script reads it before first paint. */
 export const SIDEBAR_STATE_KEY = "better-jira:sidebar";
@@ -21,19 +22,9 @@ const VIEWS = "better-jira:views:v1",
   OWNER = "better-jira:preferences-owner";
 let namespace = "";
 const scoped = (key: string) => (namespace ? `${key}:${namespace}` : key);
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(scoped(key));
-  } catch {
-    return null;
-  }
-}
-function readJson<T>(key: string, fallback: T, parse: (value: any) => T): T {
-  try {
-    return parse(JSON.parse(read(key) ?? "null") ?? fallback);
-  } catch {
-    return fallback;
-  }
+const read = (key: string) => readStorage(scoped(key));
+function readJson<T>(key: string, fallback: T, parse: (value: unknown) => T): T {
+  return decodeStored(read(key) ?? "null", (saved) => parse(saved ?? fallback), fallback);
 }
 
 /** Keys preferences by site and account from now on. The first account in this browser takes over the unscoped ones. */
@@ -58,11 +49,7 @@ export const savedBoard = () => Number(read("board"));
 export const savedOpenIn = (): View => (read("view") === "page" ? "page" : "side");
 /** Not per site: it is read before the site is known, so the first paint has the right layout. */
 export function savedSidebarHidden() {
-  try {
-    return localStorage.getItem(SIDEBAR) === "hidden";
-  } catch {
-    return false;
-  }
+  return readStorage(SIDEBAR) === "hidden";
 }
 /** Calls `fn` with the hidden state another tab gave the sidebar. */
 export function onSidebarHiddenChange(fn: (hidden: boolean) => void) {
@@ -73,7 +60,7 @@ export function onSidebarHiddenChange(fn: (hidden: boolean) => void) {
 }
 const storedViewPreferences = (): Record<number, Preferences> =>
   readJson(VIEWS, {}, (saved) =>
-    Object.fromEntries(Object.entries(saved).map(([id, p]) => [id, parsePreferences(p)])),
+    Object.fromEntries(Object.entries(Object(saved)).map(([id, p]) => [id, parsePreferences(p)])),
   );
 /** Each board's view preferences. A filter is never one of them: each page keeps its own (`savedPageFilters`). */
 export const savedViewPreferences = (): Record<number, Preferences> =>
@@ -84,11 +71,7 @@ export const savedViewPreferences = (): Record<number, Preferences> =>
 export function savedPageFilters(): PageFilters {
   const stored = read(FILTERS);
   if (stored === null) return migratePageFilters(storedViewPreferences());
-  try {
-    return parsePageFilters(JSON.parse(stored));
-  } catch {
-    return {};
-  }
+  return decodeStored(stored, parsePageFilters, {});
 }
 /** Each board's default display ("Save as default"). */
 export const savedDefaults = (): Record<number, Display> =>

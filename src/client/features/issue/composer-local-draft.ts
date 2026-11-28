@@ -3,7 +3,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { type Issue, type IssueDraft } from "@/shared/issue-model";
 import { documentHasMedia, normalizeDocument, type AdfDocument } from "@/shared/document";
 import { adfToText } from "@/client/state/document-text";
-import { onStoredChange, readStored, writeStored } from "@/client/state/stored-state";
+import { onStoredChange, writeStored } from "@/client/state/stored-state";
+import { readStored } from "@/client/lib/browser-storage";
 import { switchBoard } from "./composer-draft";
 
 /**

@@ -1,3 +1,4 @@
+import { readStored } from "@/client/lib/browser-storage";
 /**
  * A comment Jira refused goes back to its writer, so the text is never lost (R2-comments-D4): an open composer for that
  * thread takes it back; otherwise it waits in the issue's stored comment draft, after anything typed since.
@@ -19,10 +20,7 @@ export const commentDraftKey = (issueKey: string) =>
 
 /** Puts a refused comment back into the saved draft at `draftKey`, after anything typed since, and returns it. */
 export function restoreRejectedDraft(draftKey: string, body: AdfDocument): AdfDocument {
-  let draft = normalizeDocument("");
-  try {
-    draft = normalizeDocument(JSON.parse(localStorage.getItem(draftKey) ?? '""'));
-  } catch {}
+  const draft = readStored(draftKey, normalizeDocument, normalizeDocument(""));
   const merged =
     adfToText(draft).trim() || documentHasMedia(draft)
       ? { ...draft, content: [...(draft.content ?? []), ...(body.content ?? [])] }

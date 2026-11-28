@@ -9,7 +9,8 @@ import { queryClient } from "@/client/state/query-client";
 import { navigate, router, showAnchorSoon, ui } from "@/client/features/navigation/app-navigation";
 import { createInboxStore, type Category, type DeleteConfirmation, type Feed } from "@/client/state/inbox-store";
 import type { InfiniteData } from "@tanstack/query-core";
-import { readStored, writeStored } from "@/client/state/stored-state";
+import { writeStored } from "@/client/state/stored-state";
+import { readStored } from "@/client/lib/browser-storage";
 import { NoAnswer, Unreachable } from "@/client/state/jira-media";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
 

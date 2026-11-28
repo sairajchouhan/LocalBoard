@@ -1,3 +1,4 @@
+import type { FilterGroup } from "@/shared/view-model";
 import { type Board } from "@/shared/issue-model";
 import { latestNotification, hasConfirmation } from "./app-notifications";
 import { toasts } from "@/client/components/toast-queue";
@@ -2809,5 +2810,36 @@ test("every issue is an issue: a drop into a Parent group follows Jira's hierarc
   } finally {
     set({ writable: false, options });
     globalThis.fetch = realFetch;
+  }
+});
+
+test("saved page filters migrate legacy board filters only while the page key is missing", async () => {
+  const { automationsKey, scopePreferences, savedPageFilters } = await import("./browser-preferences");
+  const previousScope = automationsKey().slice("better-jira:automations:v1:".length);
+  const scope = "storage-compatibility";
+  const viewsKey = `better-jira:views:v1:${scope}`;
+  const pageKey = `better-jira:page-filters:v1:${scope}`;
+  const ownerKey = "better-jira:preferences-owner";
+  const previousOwner = localStorage.getItem(ownerKey);
+  const filter: FilterGroup = { id: "group", join: "and", children: [{ id: "rule", field: "priority", op: "is", values: ["High"] }] };
+  scopePreferences(scope);
+  try {
+    localStorage.setItem(viewsKey, JSON.stringify({ 77: { scope: "active", filters: filter } }));
+    expect(savedPageFilters()).toEqual({ "board/77/active": filter });
+
+    localStorage.setItem(pageKey, "null");
+    expect(savedPageFilters()).toEqual({});
+
+    localStorage.setItem(pageKey, "broken");
+    expect(savedPageFilters()).toEqual({});
+
+    localStorage.setItem(pageKey, JSON.stringify({ "board/77/all": filter }));
+    expect(savedPageFilters()).toEqual({ "board/77/all": filter });
+  } finally {
+    localStorage.removeItem(pageKey);
+    localStorage.removeItem(viewsKey);
+    scopePreferences(previousScope);
+    if (previousOwner === null) localStorage.removeItem(ownerKey);
+    else localStorage.setItem(ownerKey, previousOwner);
   }
 });

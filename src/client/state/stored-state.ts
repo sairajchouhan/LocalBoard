@@ -2,16 +2,7 @@
  *  (namespace and version included) so existing stored values keep working. */
 import { useEffect, useEffectEvent, useState } from "react";
 import { set } from "./store";
-
-/** The stored value run through `parse`, or `fallback` when it is missing, unreadable or rejected by `parse`. */
-export function readStored<T>(key: string, parse: (raw: unknown) => T, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw === null ? fallback : parse(JSON.parse(raw));
-  } catch {
-    return fallback;
-  }
-}
+import { readStored } from "@/client/lib/browser-storage";
 
 /** Stores `value`, or removes the key for `undefined`. A failed write says `failure` in the status bar when given. */
 export function writeStored(key: string, value: unknown, failure?: string): boolean {

@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { get, useStore } from "@/client/state/store";
-import { readStored, writeStored } from "@/client/state/stored-state";
+import { writeStored } from "@/client/state/stored-state";
+import { readStored } from "@/client/lib/browser-storage";
 
 /** Linear's recency registry: issues opened and searches run in this browser, newest first, per Jira account. */
 type Kind = "issues" | "searches";

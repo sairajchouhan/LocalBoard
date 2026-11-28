@@ -44,7 +44,7 @@
   },
   "overrides": [
     {
-      "files": ["src/shared/**/*.ts"],
+      "files": ["src/shared/**/*.ts", "src/client/routes/**/*.{ts,tsx}"],
       "rules": { "import/no-cycle": "error" }
     }
   ],

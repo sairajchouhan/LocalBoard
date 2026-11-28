@@ -1014,7 +1014,7 @@ export function InboxList() {
 }
 
 /** Linear's notification actions in the open issue's header, while the inbox is open. */
-export function InboxIssueActions() {
+function InboxIssueActions() {
   const row = useSelectedRow();
   // Linear leads with the subscription toggle when the notification has an issue (BJ-47); null when it isn't mirrored.
   const subscribed = useStore((s) => {
@@ -1058,7 +1058,15 @@ export function InboxScreen() {
   return (
     <>
       <InboxList />
-      {open ? <InboxIssuePane key={firstKey(open.key)} issue={open} /> : <InboxPane />}
+      {open ? (
+        <InboxIssuePane
+          key={firstKey(open.key)}
+          issue={open}
+          notificationActions={<InboxIssueActions />}
+        />
+      ) : (
+        <InboxPane />
+      )}
     </>
   );
 }

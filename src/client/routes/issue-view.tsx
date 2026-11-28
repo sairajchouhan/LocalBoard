@@ -64,7 +64,6 @@ import { hotkeyOf, runShortcut } from "@/client/features/navigation/shortcuts";
 import { shortcutTitle } from "@/client/components/keycap";
 import { post, useCommand, focusNode } from "@/client/features/navigation/commands";
 import { focusComposer } from "@/client/features/navigation/composer-reveal";
-import { InboxIssueActions } from "./inbox";
 import { inboxShown } from "@/client/features/navigation/navigation";
 import { useCommentsSeen, useIssueVisit } from "@/client/features/inbox/issue-visit";
 import { SplitPanel } from "@/client/features/issue/split-panel";
@@ -144,10 +143,16 @@ export const IssueSidePanel = memo(function IssueSidePanel({ issue }: { issue: I
  *  page (`Hh`), and ends with the notification's actions (`InboxActionControls`); no stepper, no layout switch, no close button
  *  (Escape closes it). The issue starts the body: `IssueInboxView` mounts no notification group. The properties show by width
  *  alone: the pane has no toggle (`]` does nothing there), so a board's hidden sidebar doesn't hide them here. */
-export const InboxIssuePane = memo(function InboxIssuePane({ issue }: { issue: Issue }) {
+export const InboxIssuePane = memo(function InboxIssuePane({
+  issue,
+  notificationActions,
+}: {
+  issue: Issue;
+  notificationActions: ReactNode;
+}) {
   return (
     <aside className={`${SIDE} min-w-0 flex-1`} data-mode="side">
-      <IssueHeader issue={issue} trailing={<InboxIssueActions />}>
+      <IssueHeader issue={issue} trailing={notificationActions}>
         <PaneIssueTitle issue={issue} />
       </IssueHeader>
       <IssueBody issue={issue} />

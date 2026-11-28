@@ -37,6 +37,10 @@ test("52. the inbox lists notifications, and opening one marks it read in Jira",
   await expect(row(page, "Read", "TEST-1")).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 4");
+
+  await page.getByRole("button", { name: "Delete notification", exact: true }).click();
+  await expect(row(page, "Read", "TEST-1")).toHaveCount(0);
+  await expect(row(page, "Read", "TEST-4")).toBeVisible();
 });
 
 test("52. a notification marked unread offline stays unread, and Jira gets it once the browser is back online", async ({ page, app, fixtureUrl }) => {

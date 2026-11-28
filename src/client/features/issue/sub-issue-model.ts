@@ -1,6 +1,7 @@
 import { compareNatural, compareText } from "@/shared/compare";
 import { type Board, type Issue } from "@/shared/issue-model";
-import { issueStatus, priorityRank, statusBoard } from "@/shared/board-catalog";
+import { issueStatus, statusBoard } from "@/shared/board-catalog";
+import { priorityRank } from "@/shared/priority";
 import { isEpic, listedUnder, type TitleLineVariant } from "@/shared/epics";
 import {
   ORDERINGS,

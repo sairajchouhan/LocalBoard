@@ -12,6 +12,7 @@ import { useState, type HTMLAttributes, type ReactNode } from "react";
 import type { RunPlace, TimelineEvent } from "@/client/features/comments/comment-threads";
 import { collapseLabel, partition, type SummaryItem } from "./activity-collapse";
 import { statusById, statuses } from "@/shared/board-catalog";
+import { priorityRank } from "@/shared/priority";
 import { truncate } from "@/shared/view-model";
 import { Avatar } from "@/client/components/avatar";
 import { Icon, type IconName, PriorityIcon, RelationIcon, StatusIcon, TypeDot, hue } from "@/client/components/icons";
@@ -53,13 +54,10 @@ function EpicTarget({ value, word = false }: { value: unknown; word?: boolean })
 }
 
 /** Linear's priority order (`et`): 1 urgent … 4 low, 0 none. Jira's names collapse onto it like `PriorityIcon`. */
-export const priorityRank = (priority: unknown) => {
+const activityPriorityRank = (priority: unknown) => {
   const p = typeof priority === "string" ? priority : "";
   if (!p || /^no priority$/i.test(p)) return 0;
-  if (/highest|urgent|critical|showstopper|blocker/i.test(p)) return 1;
-  if (/high|major/i.test(p)) return 2;
-  if (/medium|normal/i.test(p)) return 3;
-  return 4;
+  return Math.min(4, priorityRank(p) + 1);
 };
 
 /** Linear's relation wording (`Hs`). Jira link types Linear has no relation for keep their own phrase ("clones"). */
@@ -172,8 +170,8 @@ export function describeActivity(event: PropertyActivity, issue: Issue, then = f
       return <LabelChange before={before as string[] | null} after={after as string[] | null} />;
     case "priority": {
       if (then) return after === null ? "removed priority" : `set to ${after}`;
-      const from = priorityRank(before),
-        to = priorityRank(after);
+      const from = activityPriorityRank(before),
+        to = activityPriorityRank(after);
       if (to === 0) return "removed priority";
       if (from === 0) return `set priority to ${after}`;
       return `${from < to ? "lowered" : "raised"} priority from ${before} to ${after}`;

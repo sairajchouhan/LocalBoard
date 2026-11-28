@@ -1,3 +1,4 @@
+import { priorityRank } from "@/shared/priority";
 import type { PullRequest } from "@/shared/pull-requests";
 import { dueQualifier } from "@/client/lib/due-date";
 import "./control-tokens.css";
@@ -79,8 +80,8 @@ export function StatusIcon({ status }: { status: { name: string; category: strin
 
 /** Linear's priority icons (16px, copied from its DOM); Jira's priority names collapse into its 5 levels. */
 export function PriorityIcon({ name }: { name?: string }) {
-  const p = name ?? "";
-  if (/highest|urgent|critical|showstopper|blocker/i.test(p))
+  const rank = priorityRank(name);
+  if (rank === 0)
     return (
       <svg width="14" height="14" viewBox="0 0 16 16" className="shrink-0">
         <rect x="1" y="1" width="14" height="14" rx="3" fill="#f2994a" />
@@ -92,13 +93,8 @@ export function PriorityIcon({ name }: { name?: string }) {
         />
       </svg>
     );
-  const level = /high|major/i.test(p)
-    ? 3
-    : /medium|normal/i.test(p)
-      ? 2
-      : /low|minor|trivial/i.test(p)
-        ? 1
-        : 0;
+  // Jira's Trivial draws the same bar as Low even though it sorts below Low.
+  const level = rank === 4 && /trivial/i.test(name ?? "") ? 1 : 4 - rank;
   return (
     <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" className="shrink-0">
       {level === 0

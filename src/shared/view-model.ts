@@ -2,7 +2,8 @@ import { compareNatural, compareText } from "@/shared/compare";
 import { type Board, type Issue, type IssueDraft } from "@/shared/issue-model";
 
 import { personIssues, type PersonTab } from "./people";
-import { priorityRank, statusById } from "./board-catalog";
+import { statusById } from "./board-catalog";
+import { priorityRank } from "./priority";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
 

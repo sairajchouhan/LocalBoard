@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { configuration, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
+import { configuration, DEFAULT_INSTANCE_PORT, instancePort, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
 
 /** The instance folder this server or setup runs on (e.g. `~/.config/better-jira/instances/default` or `instances/<name>`). */
 export function instanceHome(): string {
@@ -48,8 +48,7 @@ export function isConfigured(): boolean {
 }
 /** Port to bind even before setup is complete. */
 export function configuredPort(): number {
-  const port = Number(process.env.PORT || localSettings.port || 3000);
-  return Number.isSafeInteger(port) && port >= 1 && port <= 65535 ? port : 3000;
+  return instancePort(process.env.PORT, localSettings.port) ?? DEFAULT_INSTANCE_PORT;
 }
 /** Non-secret defaults shown to the browser setup wizard (never includes the API token). */
 export function instanceSetupDefaults() {

@@ -20,6 +20,18 @@ export type LocalSettings = {
 };
 type Environment = Record<string, string | undefined>;
 
+export const DEFAULT_INSTANCE_PORT = 3000;
+
+export function portNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= 65535
+    ? value
+    : undefined;
+}
+
+/** Port selected by the repo server. Startup can fall back while setup rejects an invalid selection. */
+export const instancePort = (envPort: string | undefined, savedPort?: number) =>
+  portNumber(Number(envPort || savedPort || DEFAULT_INSTANCE_PORT));
+
 export function siteURL(value: string): string {
   let url: URL;
   try {
@@ -71,9 +83,8 @@ export function configuration(env: Environment, local: LocalSettings = {}): Conf
       "No Jira boards are chosen yet. Run bun run setup <name> to pick your boards, or set JIRA_BOARDS in the instance's .env.",
     );
   const boards = boardIDs(combined),
-    port = Number(env.PORT || own.port || 3000);
-  if (!Number.isSafeInteger(port) || port < 1 || port > 65535)
-    throw new Error("PORT must be between 1 and 65535.");
+    port = instancePort(env.PORT, own.port);
+  if (port === undefined) throw new Error("PORT must be between 1 and 65535.");
   return { ...auth, boards, setupBoards, port };
 }
 /** The settings with `board` added for `site` alone (and cleared from `removedBoards` if it had been removed earlier). */

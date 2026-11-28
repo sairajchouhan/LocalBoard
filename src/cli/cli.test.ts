@@ -79,7 +79,11 @@ describe("CLI argument parsing", () => {
     });
     expect(parseCliArgs(["status"])).toMatchObject({ command: "status" });
     expect(parseCliArgs(["open"])).toMatchObject({ command: "open" });
+    expect(parseCliArgs(["--port=1"]).port).toBe(1);
+    expect(parseCliArgs(["-p", "65535"]).port).toBe(65535);
     expect(() => parseCliArgs(["--port", "99999"])).toThrow(/between 1 and 65535/);
+    expect(() => parseCliArgs(["--port=4.5"])).toThrow(/between 1 and 65535/);
+    expect(() => parseCliArgs(["-p"])).toThrow(/between 1 and 65535/);
     expect(() => parseCliArgs(["bogus"])).toThrow(/Unknown command/);
   });
 });

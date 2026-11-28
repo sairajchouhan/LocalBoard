@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { credentialsPath } from "@/server/instance-files";
+import { portNumber } from "@/server/config";
 
 const INSTANCE_NAME_RE = /^\w[\w.-]*$/;
 
@@ -108,9 +109,7 @@ export function loadCredentialsEnv(instanceDir: string, env: Record<string, stri
 export function readSavedPort(instanceDir: string): number | undefined {
   try {
     const data = JSON.parse(readFileSync(join(instanceDir, "settings.json"), "utf8")) as { port?: unknown };
-    return typeof data.port === "number" && Number.isSafeInteger(data.port) && data.port >= 1 && data.port <= 65535
-      ? data.port
-      : undefined;
+    return portNumber(data.port);
   } catch {
     return undefined;
   }

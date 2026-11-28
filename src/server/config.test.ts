@@ -36,3 +36,12 @@ describe("board add/remove persistence in LocalSettings", () => {
     expect(() => configuration({ ...ENV, JIRA_BOARDS: "10" }, local)).toThrow(/No Jira boards are chosen/);
   });
 });
+
+test("repo configuration uses the environment port, then a port saved for the same site", () => {
+  const local = { site: ENV.JIRA_URL, port: 3456 };
+  expect(configuration({ ...ENV, PORT: "65535" }, local).port).toBe(65535);
+  expect(configuration(ENV, local).port).toBe(3456);
+  expect(configuration({ ...ENV, JIRA_URL: "https://another.atlassian.net" }, local).port).toBe(3000);
+  expect(() => configuration({ ...ENV, PORT: "65536" }, local)).toThrow("PORT must be between 1 and 65535.");
+  expect(() => configuration({ ...ENV, PORT: "5.5" }, local)).toThrow("PORT must be between 1 and 65535.");
+});

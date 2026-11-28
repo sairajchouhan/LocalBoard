@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import pkg from "../../package.json";
 import { loadCredentialsEnv, readSavedPort, resolveInstancePaths } from "./env";
+import { portNumber } from "@/server/config";
 
 export const CLI_VERSION = pkg.version;
 export const DEFAULT_PORT = 4747;
@@ -49,20 +50,10 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
       instance = arg.slice("--instance=".length);
       continue;
     }
-    if (arg === "-p" || arg === "--port") {
-      const value = Number(argv[++i]);
-      if (!Number.isSafeInteger(value) || value < 1 || value > 65535) {
-        throw new Error("--port must be a number between 1 and 65535.");
-      }
-      port = value;
-      continue;
-    }
-    if (arg.startsWith("--port=")) {
-      const value = Number(arg.slice("--port=".length));
-      if (!Number.isSafeInteger(value) || value < 1 || value > 65535) {
-        throw new Error("--port must be a number between 1 and 65535.");
-      }
-      port = value;
+    if (arg === "-p" || arg === "--port" || arg.startsWith("--port=")) {
+      const raw = arg.startsWith("--port=") ? arg.slice("--port=".length) : argv[++i];
+      port = portNumber(Number(raw));
+      if (port === undefined) throw new Error("--port must be a number between 1 and 65535.");
       continue;
     }
     if (arg === "--home") {
@@ -110,10 +101,7 @@ Options:
 }
 
 function resolvePort(parsed: ParsedCli, instanceDir: string): number {
-  if (parsed.port) return parsed.port;
-  const envPort = Number(process.env.PORT);
-  if (Number.isSafeInteger(envPort) && envPort >= 1 && envPort <= 65535) return envPort;
-  return readSavedPort(instanceDir) ?? DEFAULT_PORT;
+  return parsed.port ?? portNumber(Number(process.env.PORT)) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
 }
 
 /** Probes `127.0.0.1:<port>/api/client` to tell running better-jira, setup mode, another process, and stopped apart. */

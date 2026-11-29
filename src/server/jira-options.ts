@@ -1,5 +1,5 @@
 import type { JiraOptions } from "@/shared/issue-model";
-import { jiraUser } from "@/shared/person-name";
+import { selectableJiraPeople, type JiraPerson } from "./jira-people";
 import type { jira as jiraRequest } from "./jira";
 
 const MAX_AGE_MS = 600_000;
@@ -19,7 +19,7 @@ export function createJiraOptions({
     const [priorities, users, labels, versions, types] = await Promise.all([
       jira<JiraOptions["priorities"]>("/rest/api/3/priority"),
       projects.length
-        ? jira<{ accountType?: string; active?: boolean }[]>(
+        ? jira<JiraPerson[]>(
             `/rest/api/3/user/assignable/multiProjectSearch?${new URLSearchParams({ projectKeys: projects.join(","), maxResults: "1000" })}`,
           )
         : [],
@@ -59,7 +59,7 @@ export function createJiraOptions({
     ]);
     return {
       priorities: priorities.map((p) => ({ id: p.id, name: p.name })),
-      users: users.filter((u) => u.accountType === "atlassian" && u.active !== false).map(jiraUser),
+      users: selectableJiraPeople(users),
       labels,
       versions: Object.fromEntries(versions),
       types: Object.fromEntries(types),

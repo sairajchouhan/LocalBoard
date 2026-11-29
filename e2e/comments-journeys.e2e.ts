@@ -52,6 +52,21 @@ test("38. a comment posted from the box reaches Jira and survives a reload", asy
   await expect(page.getByText("Shipping this tomorrow")).toHaveCount(1);
 });
 
+test("mention search keeps the open issue context and inserts the selected person", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  const result = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return url.pathname === "/api/users" && url.searchParams.get("query") === "Pri" &&
+      url.searchParams.get("issue") === "TEST-2";
+  });
+  await commentBox(page).click();
+  await page.keyboard.type("@Pri");
+  expect((await result).ok()).toBe(true);
+  await page.getByLabel("Mention people").getByText("Priya Raman", { exact: true }).click();
+  await expect(commentBox(page)).toContainText("Priya Raman");
+});
+
 test("39. editing my comment shows the new text and saves it to Jira", async ({ page, app }) => {
   await app.seed({ writable: true, jiraComments: true });
   await openIssue(page, "TEST-2", "Browser fixture 2");

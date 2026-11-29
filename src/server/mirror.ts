@@ -676,26 +676,6 @@ export const properties = (): PropertyPoll => ({
   sync: syncHealth(),
 });
 
-/** People to @mention: those Jira lets see the issue (user/viewissue/search), as its own mention picker offers. That search returns no one for an empty
- * query, so a bare "@" lists the issue's assignable people; without an issue (a new one), anyone on the site. Apps and deactivated accounts are left out. */
-export async function people(query: string, issue?: string) {
-  const params = new URLSearchParams({
-    query,
-    maxResults: "20",
-    ...(issue ? { issueKey: issue } : {}),
-  });
-  const search = (kind: string) => jira<any[]>(`/rest/api/3/user/${kind}?${params}`);
-  const found = issue
-    ? await search(query ? "viewissue/search" : "assignable/search").catch(() => {
-        params.delete("issueKey");
-        return search("search");
-      })
-    : await search("search");
-  return found
-    .filter((u) => u.accountType === "atlassian" && u.active !== false)
-    .map(jiraUser);
-}
-
 export const options = createJiraOptions({
   jira,
   projectKeys: () => [

@@ -9,6 +9,7 @@ import { remoteImage } from "./remote-image";
 import { applyOps, uploadAttachment, uploadFailure } from "./jira-writes";
 import { retryWriteResponse, writeJsonResponse } from "./write-response";
 import { jira, canWrite } from "./jira";
+import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
 import { jiraProblem } from "./jira-problem";
 import { tripLog } from "./trip-log";
@@ -192,7 +193,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
       const params = new URL(req.url).searchParams;
       try {
         return Response.json(
-          await mirror.people(params.get("query") ?? "", params.get("issue") || undefined),
+          await searchMentionPeople(jira, params.get("query") ?? "", params.get("issue") || undefined),
         );
       } catch {
         return Response.json({ error: "Could not search Jira people." }, { status: 503 });

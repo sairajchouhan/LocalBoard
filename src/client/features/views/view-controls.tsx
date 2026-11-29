@@ -1,3 +1,4 @@
+import { lazyLoadable } from "@/client/lib/lazy-loadable";
 import { loadable } from "@/client/lib/loadable";
 import { type Issue, type Board } from "@/shared/issue-model";
 import { showNotification } from "@/client/state/app-notifications";
@@ -8,7 +9,6 @@ import { canMergeOverlay } from "@/shared/saved-view-model";
 import { viewShortcutId } from "./view-shortcut";
 import { createToolbarView } from "./view-toolbar-actions";
 import {
-  lazy,
   Suspense,
   useMemo,
   useRef,
@@ -59,20 +59,11 @@ import {
   type Rule,
 } from "@/shared/view-model";
 
-type FilterMenuModule = typeof import("@/client/features/filters/filter-menu");
-let filterMenu: FilterMenuModule | undefined;
-// Fetched by the idle walk early, as Linear's filter panels are (`preloadOrder:30`); a loaded module resolves `lazy`
-// synchronously, so the first F skips the Suspense round trip (R2-D6).
-const filterMenuChunk = loadable("filter-menu", () => import("@/client/features/filters/filter-menu").then((m) => (filterMenu = m)), 30);
-const loadFilterMenu = filterMenuChunk.load;
-const FilterMenu = lazy(
-  () =>
-    (filterMenu
-      ? // A native promise resolves a tick later, so lazy would still suspend; React only calls `then`.
-        // oxlint-disable-next-line unicorn/no-thenable
-        { then: (done: (m: FilterMenuModule) => void) => done(filterMenu!) }
-      : loadFilterMenu()) as Promise<FilterMenuModule>,
-);
+// Fetched by the idle walk early, as Linear's filter panels are (`preloadOrder:30`); once loaded, new mounts render
+// directly without suspending (R2-D6) and offline failures reset cleanly on retry.
+const filterMenuChunk = loadable("filter-menu", () => import("@/client/features/filters/filter-menu"), 30);
+const loadFilterMenu = () => filterMenuChunk.load().catch(() => {});
+const FilterMenu = lazyLoadable(filterMenuChunk, (module) => module.default);
 
 type Placement = "bottom-left" | "bottom-right";
 const closeToolbar = () => ui.send({ type: "toolbar.close" });

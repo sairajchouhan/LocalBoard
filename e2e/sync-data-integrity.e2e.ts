@@ -202,6 +202,39 @@ test("57 a file put into a description offline is refused as Linear refuses it, 
   expect(await app.uploads()).toHaveLength(1);
 });
 
+test("57 an offline attachment attempt before media-renderer preloads does not poison online image rendering", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraEdits: true });
+  await app.changeInJira({ key: "TEST-2", description: "Steps to reproduce" });
+  // Hold media-renderer while online so the idle preload cannot finish before offline, then abort it once offline
+  // (when navigator.onLine is false so retryImport does not treat it as an online stale-chunk reload).
+  let offline = false;
+  let releaseHold!: () => void;
+  const hold = new Promise<void>((resolve) => (releaseHold = resolve));
+  await page.route("**/media-renderer-*.js", async (route) => {
+    if (!offline) await hold;
+    if (offline) await route.abort("internetdisconnected");
+    else await route.continue();
+  });
+
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  await expect(description(page)).toHaveText("Steps to reproduce");
+  await expect(description(page)).not.toHaveAttribute("aria-busy", "true");
+
+  await page.context().setOffline(true);
+  offline = true;
+  releaseHold();
+  await attachImage(page, "first");
+  await expect(uploadFailed(page)).toContainText("Cannot upload files while being offline.");
+  await expect(descriptionImage(page)).toHaveCount(0);
+
+  offline = false;
+  await page.context().setOffline(false);
+
+  await attachImage(page, "first");
+  await expect(descriptionImage(page)).toBeVisible();
+  await expect.poll(app.uploads, RESEND).toEqual([expect.objectContaining({ key: "TEST-2", name: "media-image.png" })]);
+});
+
 test("57 a file put into a comment offline is refused as Linear refuses it, and the comment keeps its text", async ({ page, app }) => {
   await app.seed({ writable: true, jiraComments: true });
   await openIssue(page, "TEST-2", "Browser fixture 2");

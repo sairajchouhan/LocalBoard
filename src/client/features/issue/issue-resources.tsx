@@ -9,7 +9,8 @@ import { Dialog, ConfirmDialog } from "@/client/components/dialog";
 import { Field, TextInput } from "@/client/components/field";
 import { Button, IconButton } from "@/client/components/button";
 import { SectionDisclosure } from "@/client/components/section-disclosure";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { lazyLoadable } from "@/client/lib/lazy-loadable";
 import { Icon } from "@/client/components/icons";
 import { SiteIcon } from "@/client/components/link-icon";
 
@@ -456,7 +457,7 @@ export function documentURL(issue: Issue, id: string) {
   return placeURL({ to: "issue", key: issue.key, document: id });
 }
 
-const Document = lazy(() => issueDocumentChunk.load().then((module) => ({ default: module.IssueDocument })));
+const Document = lazyLoadable(issueDocumentChunk, (module) => module.IssueDocument);
 export function IssueDocument(props: { issue: Issue; id: string }) {
   return (
     <Suspense fallback={<LoadingState>Loading document…</LoadingState>}>

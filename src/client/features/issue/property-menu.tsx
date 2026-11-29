@@ -1,5 +1,5 @@
 import { type Board, type Issue, type User } from "@/shared/issue-model";
-import { lazy, memo, Suspense, use, useEffect, useState } from "react";
+import { memo, Suspense, use, useEffect, useState } from "react";
 import { useStableCallback } from "@/client/lib/stable-callback";
 import { useBoardIssues } from "@/client/state/board-issues";
 import { Avatar } from "@/client/components/avatar";
@@ -19,9 +19,10 @@ import { LoadingState } from "@/client/components/empty-state";
 import { kept, useCommand } from "@/client/features/navigation/commands";
 import { DUE_DIALOG, duePresets, shortDate } from "@/client/lib/due-date";
 import { Dialog } from "@/client/components/dialog";
+import { lazyLoadable } from "@/client/lib/lazy-loadable";
 import { loadable } from "@/client/lib/loadable";
-const dueDialog = loadable("due-date-dialog", () => import("./date-input").then((m) => ({ default: m.DueDateDialog })), 100);
-const DueDateDialog = lazy(dueDialog.load);
+const dueDialog = loadable("due-date-dialog", () => import("./date-input"), 100);
+const DueDateDialog = lazyLoadable(dueDialog, (module) => module.DueDateDialog);
 /** The due menu's parser (chrono, its one heavy import), fetched by the idle walk so the first Shift+D doesn't pay for
  *  chrono (R3-issue-fields-D7), and kept once loaded so a later menu has it on its first render. */
 const dueParserChunk = loadable("due-parser", () => import("@/client/lib/due-parse").then((m) => m.parseDueDate), 100);

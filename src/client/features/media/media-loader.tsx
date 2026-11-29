@@ -1,14 +1,30 @@
 import { LoadingState } from "@/client/components/empty-state";
 import { Text } from "@/client/components/text";
 import { FileBlockLoading } from "./file-block";
-import { lazy, Suspense, useState } from "react";
+import { createElement, useEffect, useSyncExternalStore } from "react";
 import type { AdfNode } from "@/shared/document";
 import type { Attachment } from "@/shared/attachment-media";
 import { mediaContainerStyle, mediaDimensions } from "./media-layout";
 import { loadable } from "@/client/lib/loadable";
+
+let loaded: typeof import("./media-renderer").MediaRenderer | undefined;
+const listeners = new Set<() => void>();
 // Fetched by the idle walk after the editor, so media renders without "Loading attachment…" once it is in.
-const media = loadable("media-renderer", () => import("./media-renderer").then((m) => ({ default: m.MediaRenderer })), 100);
-const Renderer = lazy(media.load);
+// Loaded without `React.lazy`: a failed fetch while offline must neither crash a ProseMirror node view's React root
+// nor permanently poison a module-level `React.lazy` wrapper once the browser reconnects.
+const media = loadable(
+  "media-renderer",
+  () =>
+    import("./media-renderer").then((module) => {
+      loaded = module.MediaRenderer;
+      for (const listener of listeners) listener();
+      return module.MediaRenderer;
+    }),
+  100,
+);
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+const getLoaded = () => loaded;
+
 export type MediaProps = {
   node: AdfNode;
   issueKey?: string;
@@ -57,11 +73,13 @@ function LoadingMedia({ node, embedded }: MediaProps) {
   );
 }
 export function MediaView(props: MediaProps) {
-  // A loaded renderer mounts directly; chosen once, so a later load never remounts the media.
-  const [Component] = useState(() => media.loaded()?.default ?? Renderer);
-  return (
-    <Suspense fallback={<LoadingMedia {...props} />}>
-      <Component {...props} />
-    </Suspense>
-  );
+  const Component = useSyncExternalStore(subscribe, getLoaded, getLoaded);
+  useEffect(() => {
+    if (Component) return;
+    const load = () => void media.load().catch(() => {});
+    load();
+    addEventListener("online", load);
+    return () => removeEventListener("online", load);
+  }, [Component]);
+  return Component ? createElement(Component, props) : <LoadingMedia {...props} />;
 }

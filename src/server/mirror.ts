@@ -11,14 +11,14 @@ import { historyCache, readHistory } from "./issue-history";
 import { gitHubClient, gitHubConfiguration, gitHubToken } from "./github-pull-requests";
 import { createPullRequestMirror } from "./pull-request-mirror";
 import { createPropertyCache } from "./property-cache";
-import { attachmentGateway, jiraAttachmentReader } from "@/shared/attachment-media";
+import { createClientProfile } from "./client-profile";
+import { createMediaCaches } from "./media-caches";
 import { cachePath, saveAddedBoard, serverAuth } from "./server-config";
 import { threadParent } from "@/shared/jira-ops";
 import {
   issueProjection,
   SLIM_VERSION,
   type IssueProjection,
-  jiraUser,
   propertyEntries,
   remoteLinkData,
   watcherList,
@@ -26,9 +26,6 @@ import {
 import { serverConfiguration } from "./server-config";
 import { unseenChanged } from "./notifications";
 import { writeLedger } from "./write-ledger";
-import { avatarProxy, type AvatarCache } from "@/shared/avatar-proxy";
-import { faviconProxy } from "./favicon";
-import { smartLinkCache } from "./smart-link";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
@@ -66,40 +63,7 @@ const store = issueStore(db);
 const FIELDS = "5";
 db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
 const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
-db.run(
-  "CREATE TABLE IF NOT EXISTS issue_details (key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, data TEXT NOT NULL)",
-);
-
-db.run("CREATE TABLE IF NOT EXISTS attachment_media (id TEXT PRIMARY KEY, media_id TEXT NOT NULL)");
 export const ledger = writeLedger(db);
-db.run(
-  "CREATE TABLE IF NOT EXISTS avatars (url TEXT PRIMARY KEY, type TEXT NOT NULL, body BLOB NOT NULL, at INTEGER NOT NULL)",
-);
-/** Avatar images (and smart links' site icons), at most 512KB each; the newest 2,000 are kept. */
-const imageCache: AvatarCache = {
-    get: (url) =>
-      db
-        .query<{ type: string; body: Uint8Array; at: number }, [string]>(
-          "SELECT type, body, at FROM avatars WHERE url = ?",
-        )
-        .get(url) ?? undefined,
-    set: (url, type, body) => {
-      db.query("INSERT OR REPLACE INTO avatars VALUES (?, ?, ?, ?)").run(
-        url,
-        type,
-        body,
-        Date.now(),
-      );
-      db.run(
-        "DELETE FROM avatars WHERE url NOT IN (SELECT url FROM avatars ORDER BY at DESC LIMIT 2000)",
-      );
-    },
-};
-export const avatar = avatarProxy({ site: configuration.site, auth: serverAuth(), cache: imageCache });
-/** Smart links' site icons (BJ-16), beside the avatars. */
-export const favicon = faviconProxy({ cache: imageCache });
-/** Smart links' issue and page titles on the configured site (BJ-16). */
-export const smartLinkDetails = smartLinkCache(db, configuration.site, jira);
 
 const getMeta = (k: string) =>
   db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
@@ -586,38 +550,18 @@ export async function refresh(
     full: full && JSON.parse(full),
   };
 }
-export const media = attachmentGateway({
+export const { avatar, favicon, media, smartLinkDetails } = createMediaCaches({
+  db,
+  site: configuration.site,
+  auth: serverAuth(),
   readIssue: details.readParsed,
-  read: jiraAttachmentReader(serverAuth()),
-  lookup: (id) =>
-    db
-      .query<{ media_id: string }, [string]>("SELECT media_id FROM attachment_media WHERE id = ?")
-      .get(id)?.media_id,
-  remember: (id, mediaId) => {
-    db.query("INSERT OR REPLACE INTO attachment_media VALUES (?,?)").run(id, mediaId);
-  },
+  jira,
 });
-let profileRequest: Promise<{ id: string; name: string; avatar?: string }> | undefined;
-async function profile() {
-  try {
-    const user = await jira("/rest/api/3/myself");
-    const profile = jiraUser(user);
-    if (!profile.id) throw new Error("Jira did not return an account ID");
-    setMeta("profile", JSON.stringify(profile));
-    return profile;
-  } catch (error) {
-    const cached = getMeta("profile");
-    if (cached) return JSON.parse(cached);
-    throw error;
-  }
-}
-export async function clientInfo() {
-  const user = await (profileRequest ??= profile().catch((error) => {
-    profileRequest = undefined;
-    throw error;
-  }));
-  return { site: configuration.site, user, namespace: `${configuration.site}/${user.id}` };
-}
+export const clientInfo = createClientProfile({
+  site: configuration.site,
+  jira,
+  meta: { get: getMeta, set: setMeta },
+});
 
 export const viewDefaults = () =>
   Object.fromEntries(

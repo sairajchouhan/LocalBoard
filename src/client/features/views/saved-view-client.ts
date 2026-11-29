@@ -5,7 +5,6 @@ type ViewState = {
   write: (views: SavedView[]) => void;
 };
 
-/** Persistence owns HTTP, migration and optimistic write ordering; navigation stays with the caller. */
 export function savedViewClient(
   state: ViewState,
   legacyKey: () => string,

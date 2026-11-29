@@ -1,4 +1,3 @@
-/** Saved-view actions keep the open route, browser favorites, and saved filters in step. */
 import { get, set, useStore } from "@/client/state/store";
 import { navigate, openAllIssues, clearOverlay } from "@/client/features/navigation/app-navigation";
 import { savedViewData } from "./saved-view-data";

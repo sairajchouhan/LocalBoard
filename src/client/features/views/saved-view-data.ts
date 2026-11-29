@@ -4,7 +4,6 @@ import type { SavedView, ViewDraft } from "@/shared/saved-view-model";
 import { savedViewClient } from "./saved-view-client";
 import { effectiveSettings } from "./view-preferences";
 
-/** Shows why a view could not be saved. */
 export const viewError = (e: unknown) =>
   set({ perf: e instanceof Error ? e.message : "Could not save view" });
 export const savedViewData = savedViewClient(

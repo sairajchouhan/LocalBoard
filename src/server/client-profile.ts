@@ -1,7 +1,6 @@
 import type { User } from "@/shared/issue-model";
 import { jiraUser } from "@/shared/person-name";
 
-/** Single-flight `/rest/api/3/myself` loader with offline SQLite `meta("profile")` fallback. */
 export function createClientProfile({
   site,
   jira,

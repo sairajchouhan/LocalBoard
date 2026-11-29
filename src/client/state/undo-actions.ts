@@ -11,11 +11,9 @@ import { finishHistoryStep, stopGroupingEdits, takeHistoryStep } from "./undo-hi
 
 function restore(edit: LocalEdit, snapshots: Snapshot[]) {
   stopGroupingEdits();
-  // Jira gets this edit's inverse alone, so comments, labels, files or links others added since are never removed.
   const [from, to] =
     snapshots === edit.before ? [edit.after, edit.before] : [edit.before, edit.after];
   const current = edit.keys.map(snapshot);
-  // With Jira writes, undo reverts only the fields this edit changed, so it never overwrites newer Jira values.
   if (get().writable)
     snapshots = edit.keys.map((key, index) => {
       const target = snapshots[index]!,
@@ -55,12 +53,10 @@ function restore(edit: LocalEdit, snapshots: Snapshot[]) {
         if (name.startsWith(prefix)) localStorage.removeItem(name);
     } catch {}
   touch(...edit.keys);
-  // Undo and redo are edits too: a Restore reading Jira's version meanwhile must not discard them (sync review 7).
   for (const key of edit.keys) countEdit(key);
   restoreSnapshots(edit.keys, snapshots);
   ui.send({ type: "overlay.close" });
   send(edit.keys.map((key, index) => [key, from[index]!, to[index]!]));
-  // The write's answer brings Jira's copy; a refresh before it lands would show the undone value again (R1-D16).
   for (const key of edit.keys)
     if (get().issues.has(key) && !isLocalIssue(key) && !hasPendingWrite(key)) markStale(key);
   const { selected, issues } = get();

@@ -3,7 +3,6 @@ import type { LocalEdit, LocalState } from "./local-data";
 import { queueSave } from "./local-database";
 import { set } from "./store";
 
-/** This tab's history, grouped into undoable edits and kept across reloads. */
 const undo: LocalEdit[] = [],
   redo: LocalEdit[] = [];
 /** This tab across reloads (sessionStorage is per tab), so its undo history survives a reload and never reaches another tab.

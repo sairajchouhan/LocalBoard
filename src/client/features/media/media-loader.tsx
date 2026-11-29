@@ -10,8 +10,6 @@ import { loadable } from "@/client/lib/loadable";
 let loaded: typeof import("./media-renderer").MediaRenderer | undefined;
 const listeners = new Set<() => void>();
 // Fetched by the idle walk after the editor, so media renders without "Loading attachment…" once it is in.
-// Loaded without `React.lazy`: a failed fetch while offline must neither crash a ProseMirror node view's React root
-// nor permanently poison a module-level `React.lazy` wrapper once the browser reconnects.
 const media = loadable(
   "media-renderer",
   () =>

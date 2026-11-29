@@ -1,4 +1,3 @@
-/** Orders Jira priority names from most urgent to least urgent. Unknown and absent names sort last. */
 export const priorityRank = (p?: string) =>
   /highest|critical|showstopper|blocker|urgent/i.test(p ?? "")
     ? 0

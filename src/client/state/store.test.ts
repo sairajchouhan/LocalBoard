@@ -2912,3 +2912,79 @@ test("mergeFull preserves null descriptionBase across refreshes and counts comme
     set({ issues: prevIssues, full: prevFull });
   }
 });
+
+test("writable undo reverts only the field changed by that edit, keeping newer remote Jira fields intact", async () => {
+  const { get, set } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { undoEdit } = await import("./undo-actions");
+  const { forgetIssue } = await import("./local-edits");
+  const key = "UNDO-1";
+  const base = { ...[...get().issues.values()][0]!, key, priority: "Low", labels: ["alpha"] };
+  const prevIssues = get().issues;
+  const realFetch = globalThis.fetch;
+  const gate = Promise.withResolvers<Response>();
+  globalThis.fetch = (async () => gate.promise) as unknown as typeof fetch;
+  set({ issues: new Map(prevIssues).set(key, base), writable: true });
+  try {
+    actions.patch(key, { priority: "High" });
+    // Remote Jira added a label before the user undoes the priority change.
+    set({
+      issues: new Map(get().issues).set(key, {
+        ...get().issues.get(key)!,
+        labels: ["alpha", "remote-added"],
+      }),
+    });
+    undoEdit();
+    expect(get().issues.get(key)?.priority).toBe("Low");
+    expect(get().issues.get(key)?.labels).toEqual(["alpha", "remote-added"]);
+    gate.resolve(Response.json({ created: {}, others: [], issue: null }));
+    for (let i = 0; i < 50 && get().pendingWrites; i++) await Bun.sleep(10);
+  } finally {
+    forgetIssue(key);
+    set({ issues: prevIssues, writable: false });
+    globalThis.fetch = realFetch;
+  }
+});
+
+test("historyOptions.placeholderData keeps only the same issue's history across stamp updates", async () => {
+  const { historyOptions } = await import("./issue-history-query");
+  const sample = [{ id: "h-1", at: "2026-11-20T10:00:00Z", actor: null, items: [] }];
+  const opts = historyOptions("APP-1", "2026-11-20T11:00:00Z");
+  expect(opts.placeholderData(sample, { queryKey: ["history", "APP-1", "2026-11-20T10:00:00Z"] } as never)).toEqual(sample);
+  expect(opts.placeholderData(sample, { queryKey: ["history", "APP-2", "2026-11-20T10:00:00Z"] } as never)).toBeUndefined();
+});
+
+test("reopenComposer shelves an existing local draft before opening the refused create draft", async () => {
+  const { get, set } = await import("./store");
+  const { ui } = await import("@/client/features/navigation/app-navigation");
+  const { reopenComposer } = await import("@/client/features/issue/refused-create");
+  const { localDraftKey, parseSavedDrafts, savedDraftsKey, writeLocalDraft } = await import(
+    "@/client/features/issue/composer-local-draft"
+  );
+  const { readStored } = await import("@/client/lib/browser-storage");
+  const { normalizeDocument } = await import("@/shared/document");
+  const prevNs = get().namespace;
+  const ns = prevNs || "test-ns";
+  set({ namespace: ns });
+  ui.send({ type: "overlay.close" });
+  writeLocalDraft(ns, {
+    fields: { title: "Earlier in-progress draft" },
+    title: "Earlier in-progress draft",
+    description: normalizeDocument(""),
+    labels: [],
+    attachments: [],
+    more: false,
+  });
+  try {
+    reopenComposer({ title: "Refused create" });
+    expect(get().overlay).toBe("create");
+    expect(get().draft.title).toBe("Refused create");
+    const shelved = readStored(savedDraftsKey(ns), parseSavedDrafts, []);
+    expect(shelved.some((d) => d.title === "Earlier in-progress draft")).toBe(true);
+  } finally {
+    localStorage.removeItem(localDraftKey(ns));
+    localStorage.removeItem(savedDraftsKey(ns));
+    ui.send({ type: "overlay.close" });
+    set({ namespace: prevNs });
+  }
+});

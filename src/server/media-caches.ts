@@ -6,7 +6,6 @@ import { smartLinkCache } from "./smart-link";
 
 const MAX_CACHED_IMAGES = 2000;
 
-/** SQLite-backed avatar/favicon image cache, attachment media gateway, and smart-link metadata cache. */
 export function createMediaCaches({
   db,
   site,

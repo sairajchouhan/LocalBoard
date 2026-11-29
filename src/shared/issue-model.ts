@@ -256,13 +256,11 @@ export type Board = {
   /** The Jira project the board is located in (its configuration's `location`), so an empty board can still create. */
   project?: { key: string; name: string } | null;
 };
-/** Raw Jira account record carried on issue details (`creator`, `reporter`, comment `author`). */
 export type JiraAccount = {
   accountId?: string;
   displayName?: string;
   avatarUrls?: Record<string, string | undefined>;
 };
-/** Raw Jira attachment entry carried on issue details (`fields.attachment`). */
 export type JiraAttachment = {
   id: string | number;
   filename?: string;
@@ -280,9 +278,7 @@ export type IssueComment = {
   updated?: string;
   author?: { accountId: string; displayName: string; avatarUrls?: Record<string, string | undefined> };
 };
-/** Jira description value as returned by API v3 (`AdfDocument | null`) or older snapshots (`string`). */
 export type FullDescription = AdfDocument | string | null;
-/** Paginated Jira comment list attached to an issue detail record. */
 export type FullCommentPage = {
   comments?: IssueComment[];
   total?: number;
@@ -298,7 +294,6 @@ export type FullKnownFields = {
   creator?: JiraAccount | null;
   reporter?: JiraAccount | null;
 };
-/** Issue detail fields: the stable app-owned subset plus extra Jira vendor fields passed through untouched. */
 export type FullFields = FullKnownFields & { [key: string]: unknown };
 export const FULL_EDITABLE_FIELDS = ["description", "comment"] as const satisfies readonly (keyof FullKnownFields)[];
 export type FullEditableField = (typeof FULL_EDITABLE_FIELDS)[number];
@@ -319,7 +314,6 @@ export function pickFullFields(
   for (const field of fields) copyFullField(out, source, field);
   return out;
 }
-/** Full issue detail record returned by `/api/issues/:key` and persisted in local changes/undo. */
 export type Full = {
   key: string;
   fields: FullFields;

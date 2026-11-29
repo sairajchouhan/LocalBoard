@@ -25,7 +25,6 @@ export type IssueAttachmentFallback = {
   fields?: { attachment?: JiraAttachment[] };
 };
 
-/** Resolves the browser's upload payload from Jira's upload result, reading the issue only when a replay omitted metadata. */
 export async function completeUploadedAttachment({
   key,
   file,
@@ -60,7 +59,6 @@ export async function completeUploadedAttachment({
       size: attachment.size,
       url: `/api/issues/${encodeURIComponent(key)}/attachments/${attachment.id}`,
       mediaId,
-      // Matched after a lost answer, not answered by Jira: never deleted as an orphan.
       ...(made.found ? { found: true } : {}),
     },
     collection: `jira-${issueId}`,
@@ -136,7 +134,6 @@ export type RuntimeRoutesDeps<Index> = {
   smartLinkDetails: (url: string) => Promise<unknown>;
 };
 
-/** Builds the configured HTTP route table, separating HTTP access, parsing, and status mapping from mirror singletons. */
 export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
   const writable = <R extends Request>(handler: (req: R) => Response | Promise<Response>) =>
     localWritableOnly(deps.canWrite, handler);
@@ -188,7 +185,6 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         }
       }),
     },
-    // Server-sent events: one "changed" message whenever the mirror took in something new from Jira.
     "/api/events": localOnly((req: Request) => {
       deps.disableTimeout(req);
       const issue = new URL(req.url).searchParams.get("issue") || undefined,
@@ -270,7 +266,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
               ok: true,
               groups: await deps.inbox.writing(() => deps.inbox.readAll(except)),
             });
-          } else if (body.action === "seen") await deps.inbox.clearUnseen(); // the bell count only: rows and read state stay
+          } else if (body.action === "seen") await deps.inbox.clearUnseen();
           else return Response.json({ error: "Invalid request" }, { status: 400 });
           return Response.json({ ok: true });
         } catch (e) {
@@ -388,7 +384,6 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     },
     "/api/issues/:key/attachments": {
       POST: writable(async (req: BunRequest<"/api/issues/:key/attachments">) => {
-        // A body that isn't a file never reached Jira: a refusal, not one to send again.
         const form = await req.formData().catch(() => undefined),
           file = form?.get("file"),
           client = form?.get("client");

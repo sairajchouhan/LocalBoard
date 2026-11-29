@@ -53,7 +53,6 @@ export function createPullRequestMirror({
     );
   };
 
-  /** Re-projects the stored issues' pull request count, state and number. Returns whether any changed. */
   function reprojectPullRequests(rows: { key: string; slim: string; full: string }[]) {
     const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
     let changed = false;

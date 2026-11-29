@@ -3,7 +3,6 @@ function originMatches(headers: Headers, url: URL): boolean {
   return !origin || origin === url.origin;
 }
 
-/** A browser's Origin must match the request. Local clients may omit it. */
 export function isSameOriginRequest(req: Request): boolean {
   return originMatches(req.headers, new URL(req.url));
 }

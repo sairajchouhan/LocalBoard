@@ -11,8 +11,6 @@ export function restoreSelection(key: string) {
   if (selection && doc) actions.description(selection.source, selection.restore(normalizeDocument(doc)));
 }
 
-/** Opens the composer with `draft` now, or once no dialog is open. A draft kept from an earlier composer goes to the drafts
- *  list first, so neither is lost. */
 export function reopenComposer(draft: IssueDraft) {
   if (!get().overlay) {
     shelveLocalDraft(get().namespace);

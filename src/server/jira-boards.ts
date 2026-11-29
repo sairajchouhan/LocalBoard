@@ -71,7 +71,6 @@ export async function listJiraBoards(
   return { boards: sortAvailableBoards([...byId.values()]), partial };
 }
 
-/** Bounded board listing policy shared by browser surfaces (setup wizard and Add space). */
 export function listBrowserJiraBoards(
   read: JiraRead,
   options: { name?: string } = {},
@@ -83,7 +82,6 @@ export function listBrowserJiraBoards(
   });
 }
 
-/** Caches the browser's available Jira boards with live `added` markers and bounded server search fallback. */
 export function createJiraBoardCatalog({
   read,
   configuredBoards,

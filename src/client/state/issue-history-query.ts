@@ -17,7 +17,6 @@ export const historyOptions = (key: string, stamp: string | undefined) => ({
   // read is not asked again by the next subscriber; only a new `updated` (a new query) reads again.
   retry: 3,
   retryOnMount: false,
-  // Jira's record moved (a new `updated`): read again, keeping this issue's old history on screen meanwhile; never another issue's.
   placeholderData: (previous: HistoryEntry[] | undefined, query?: Query<HistoryEntry[], Error, HistoryEntry[], HistoryKey>) =>
     query?.queryKey[1] === key ? previous : undefined,
   staleTime: Infinity,

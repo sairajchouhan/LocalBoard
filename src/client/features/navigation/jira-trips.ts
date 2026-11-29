@@ -65,7 +65,6 @@ async function send(): Promise<void> {
 
 let readScreen = () => "unknown";
 
-/** Bind the live route ID when the app router is constructed. */
 export function bindJiraTripScreen(read: () => string) {
   readScreen = read;
 }

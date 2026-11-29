@@ -96,7 +96,6 @@ const writes = createOutbox(
 // A queued write waiting on an unreachable server goes as soon as the browser is back online, not at its next 5 s try (R3-chrome-D2).
 if (typeof addEventListener === "function") addEventListener("online", () => writes.retryNow());
 
-/** Issue writes and tab takeover are composed by the sync coordinator. */
 export function connectBrowserOutbox(effects: IssueWriteEffects) {
   issueEffects = effects;
   return {
@@ -109,7 +108,6 @@ export function connectBrowserOutbox(effects: IssueWriteEffects) {
   };
 }
 
-// Shared queue queries and tab ownership use the same instance that sends the writes.
 export const {
   currentKey,
   firstKey,

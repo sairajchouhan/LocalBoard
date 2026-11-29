@@ -140,7 +140,6 @@ export async function cleanDraftUploads(
       } catch {
         continue;
       }
-      // Matched by name and size after a lost answer, so possibly the user's own file: kept, never deleted.
       if (found) {
         kept.push(id!);
         if (slotted) remember(key, local);

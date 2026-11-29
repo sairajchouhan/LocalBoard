@@ -822,3 +822,59 @@ test("cleanDraftUploads ignores corrupt draft JSON entries and preserves files h
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prev });
   }
 });
+
+test("cleanDraftUploads never deletes an attachment matched with found: true after a lost answer", async () => {
+  const { cleanDraftUploads, SETTLE_MS } = await import("@/client/features/issue/draft-uploads");
+  const prev = globalThis.localStorage;
+  const entries = new Map<string, string>([
+    [
+      "better-jira:draft-uploads:ns",
+      JSON.stringify([{ id: "local-found-1", key: "TEST-1", name: "found.png", size: 10, at: 0, local: "local-found-1" }]),
+    ],
+    [
+      "better-jira:upload:TEST-1:local-found-1",
+      JSON.stringify({
+        attachment: { id: "88", name: "found.png", type: "image/png", size: 10, url: "/a", mediaId: "m-88", found: true },
+        collection: "jira-1",
+      }),
+    ],
+  ]);
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      get length() {
+        return entries.size;
+      },
+      key: (i: number) => [...entries.keys()][i] ?? null,
+      getItem: (k: string) => entries.get(k) ?? null,
+      setItem: (k: string, v: string) => void entries.set(k, v),
+      removeItem: (k: string) => void entries.delete(k),
+    },
+  });
+  const removed: string[] = [];
+  try {
+    const result = await cleanDraftUploads(
+      "ns",
+      "",
+      {
+        full: async () => ({
+          key: "TEST-1",
+          fields: {
+            description: null,
+            comment: { comments: [], total: 0 },
+            attachment: [{ id: "88", filename: "found.png", mimeType: "image/png", size: 10, mediaId: "m-88" }],
+          },
+        }),
+        remove: async (_key, id) => {
+          removed.push(id);
+        },
+        uploaded: async () => undefined,
+      },
+      SETTLE_MS + 1,
+    );
+    expect(removed).toEqual([]);
+    expect(result.kept).toEqual(["88"]);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prev });
+  }
+});

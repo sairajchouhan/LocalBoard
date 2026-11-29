@@ -31,7 +31,6 @@ type MirrorEffects = {
   selectFallbackBoard: (id: number) => void;
 };
 let mirrorEffects: MirrorEffects | undefined;
-/** Starts the tab's poll and installs the app effects triggered by mirror refreshes. */
 export function startPoll(effects: MirrorEffects) {
   if (mirrorEffects) void poll.refetch();
   else {

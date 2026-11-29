@@ -4,7 +4,6 @@ import type { jira as jiraRequest } from "./jira";
 
 export type JiraPerson = { accountType?: string; active?: boolean };
 
-/** Only active human accounts appear in Jira property and mention pickers. */
 export function selectableJiraPeople(rows: readonly JiraPerson[]): User[] {
   return rows.filter((row) => row.accountType === "atlassian" && row.active !== false).map(jiraUser);
 }

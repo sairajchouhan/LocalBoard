@@ -23,7 +23,6 @@ export type SetupRoutesDeps<Index> = {
   log?: (message: string) => void;
 };
 
-/** Builds the unconfigured setup-mode HTTP route table, independent of `Bun.serve` and the configured mirror. */
 export function createSetupRoutes<Index>(deps: SetupRoutesDeps<Index>) {
   let completing = false;
   const setupPayload = () => ({

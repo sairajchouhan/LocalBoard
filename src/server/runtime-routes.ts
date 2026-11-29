@@ -2,7 +2,7 @@ import type { BunRequest } from "bun";
 import type { AvailableBoardsResult } from "@/shared/available-board";
 import type { InboxFeed, InboxGroupPage } from "@/shared/inbox-model";
 import type { JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
-import { localOnly } from "@/shared/local-request";
+import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
 import type { PropertyPoll } from "@/shared/property-poll";
 import { parsePreferences } from "@/shared/view-model";
@@ -141,7 +141,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
   const writable = <R extends Request>(handler: (req: R) => Response | Promise<Response>) =>
     localWritableOnly(deps.canWrite, handler);
 
-  return {
+  return localApiRoutes({
     "/*": deps.index,
     "/api/views": localOnly(async (req: Request) =>
       deps.views.handle(req, (await deps.clientInfo()).namespace),
@@ -452,5 +452,5 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         }
       },
     ),
-  };
+  });
 }

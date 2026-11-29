@@ -22,6 +22,7 @@ import {
   onHighlighter,
   type CodeToken,
 } from "./code-languages";
+import { readStored } from "@/client/lib/browser-storage";
 import { copyText } from "@/client/lib/clipboard";
 
 /** The display options, a view preference of this browser. Linear keeps line numbers as a user setting (on by default)
@@ -29,13 +30,15 @@ import { copyText } from "@/client/lib/clipboard";
 export type CodeDisplay = { lineWrap: boolean; lineNumbers: boolean };
 const DISPLAY_KEY = "better-jira:code-display:v1",
   displayListeners = new Set<() => void>();
-let display: CodeDisplay = (() => {
-  try {
-    return { lineWrap: false, lineNumbers: true, ...JSON.parse(localStorage.getItem(DISPLAY_KEY) ?? "{}") };
-  } catch {
-    return { lineWrap: false, lineNumbers: true };
-  }
-})();
+let display: CodeDisplay = readStored(
+  DISPLAY_KEY,
+  (value) => ({
+    lineWrap: false,
+    lineNumbers: true,
+    ...(value && typeof value === "object" ? (value as Partial<CodeDisplay>) : {}),
+  }),
+  { lineWrap: false, lineNumbers: true },
+);
 export const codeDisplay = {
   get: () => display,
   set(patch: Partial<CodeDisplay>) {

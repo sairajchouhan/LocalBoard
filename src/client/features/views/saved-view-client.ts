@@ -44,9 +44,11 @@ export function savedViewClient(
     return viewRequest<SavedView[]>();
   }
   const viewWrites = new Map<string, Promise<unknown>>();
+  let writeVersion = 0;
   async function update(id: string, patch: Partial<ViewDraft>): Promise<string> {
     const old = state.read().find((v) => v.id === id);
     if (!old) throw new Error("View not found");
+    writeVersion++;
     const optimistic = { ...old, ...patch, id };
     state.write(state.read().map((v) => (v.id === id ? optimistic : v)));
     const request = (viewWrites.get(id) ?? Promise.resolve())
@@ -61,23 +63,33 @@ export function savedViewClient(
       state.write(state.read().map((v) => (v === optimistic ? old : v)));
       throw e;
     } finally {
+      writeVersion++;
       if (viewWrites.get(id) === request) viewWrites.delete(id);
     }
   }
 
   async function refresh(): Promise<SavedView[] | undefined> {
+    const at = writeVersion;
     const views = await load();
-    // A focus read must not replace a display edit still being saved.
-    if (viewWrites.size) return;
+    if (viewWrites.size || at !== writeVersion) return;
     return views;
   }
   async function create(draft: ViewDraft): Promise<SavedView> {
     const { sourceId: _source, ...definition } = draft;
-    const view = await viewRequest<SavedView>("", "POST", definition);
-    return view;
+    writeVersion++;
+    try {
+      return await viewRequest<SavedView>("", "POST", definition);
+    } finally {
+      writeVersion++;
+    }
   }
   async function remove(id: string): Promise<void> {
-    await viewRequest(`/${encodeURIComponent(id)}`, "DELETE");
+    writeVersion++;
+    try {
+      await viewRequest(`/${encodeURIComponent(id)}`, "DELETE");
+    } finally {
+      writeVersion++;
+    }
   }
   return { load, refresh, create, update, remove };
 }

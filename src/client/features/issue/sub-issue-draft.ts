@@ -6,6 +6,7 @@ import { discardLateMedia, documentHasMedia, normalizeDocument, type AdfDocument
 import { adfToText } from "@/client/state/document-text";
 import { statusType } from "@/shared/inbox-model";
 import { createAssignee, type AutoAssignPreferences } from "@/shared/auto-assign";
+import { readStored } from "@/client/lib/browser-storage";
 import { savedAutomations } from "@/client/state/browser-preferences";
 import { defaultChildType, defaultIssueType } from "@/shared/issue-properties";
 
@@ -161,55 +162,58 @@ export const emptySubIssueDraft = (properties: IssueDraft): SubIssueDraft => ({
   properties,
 });
 export function readSubIssueDraft(key: string, initial: IssueDraft): SubIssueDraft {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (!value || typeof value.title !== "string") return emptySubIssueDraft(initial);
-    const properties: IssueDraft = { ...initial },
-      saved = value.properties;
-    if (saved && typeof saved === "object") {
-      if (typeof saved.status === "string") properties.status = saved.status;
-      if (typeof saved.priority === "string") properties.priority = saved.priority;
-      if (saved.due === null || (typeof saved.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(saved.due))) properties.due = saved.due;
-      if (
-        saved.assignee === null ||
-        (saved.assignee &&
-          typeof saved.assignee.id === "string" &&
-          typeof saved.assignee.name === "string")
-      )
-        properties.assignee = saved.assignee;
-      if (
-        Array.isArray(saved.labels) &&
-        saved.labels.every((label: unknown) => typeof label === "string")
-      )
-        properties.labels = saved.labels;
-    }
-    const files = Array.isArray(value.files)
-      ? value.files
-          .filter(
-            (file: any) =>
-              file &&
-              typeof file.id === "string" &&
-              typeof file.name === "string" &&
-              typeof file.type === "string" &&
-              Number.isFinite(file.size),
-          )
-          .map((file: any) => ({
-            id: file.id,
-            name: file.name,
-            type: file.type,
-            size: file.size,
-            url: "",
-          }))
-      : [];
-    return {
-      title: value.title,
-      description: normalizeDocument(value.description),
-      files,
-      properties,
-    };
-  } catch {
-    return emptySubIssueDraft(initial);
-  }
+  return readStored(
+    key,
+    (raw) => {
+      const value = raw as Record<string, any> | null;
+      if (!value || typeof value.title !== "string") return emptySubIssueDraft(initial);
+      const properties: IssueDraft = { ...initial },
+        saved = value.properties;
+      if (saved && typeof saved === "object") {
+        if (typeof saved.status === "string") properties.status = saved.status;
+        if (typeof saved.priority === "string") properties.priority = saved.priority;
+        if (saved.due === null || (typeof saved.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(saved.due)))
+          properties.due = saved.due;
+        if (
+          saved.assignee === null ||
+          (saved.assignee &&
+            typeof saved.assignee.id === "string" &&
+            typeof saved.assignee.name === "string")
+        )
+          properties.assignee = saved.assignee;
+        if (
+          Array.isArray(saved.labels) &&
+          saved.labels.every((label: unknown) => typeof label === "string")
+        )
+          properties.labels = saved.labels;
+      }
+      const files = Array.isArray(value.files)
+        ? value.files
+            .filter(
+              (file: any) =>
+                file &&
+                typeof file.id === "string" &&
+                typeof file.name === "string" &&
+                typeof file.type === "string" &&
+                Number.isFinite(file.size),
+            )
+            .map((file: any) => ({
+              id: file.id,
+              name: file.name,
+              type: file.type,
+              size: file.size,
+              url: "",
+            }))
+        : [];
+      return {
+        title: value.title,
+        description: normalizeDocument(value.description),
+        files,
+        properties,
+      };
+    },
+    emptySubIssueDraft(initial),
+  );
 }
 export function saveSubIssueDraft(key: string, value: SubIssueDraft) {
   const hasContent =

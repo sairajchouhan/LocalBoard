@@ -17,6 +17,7 @@ import { onSidebarHiddenChange, savedBoard, savedOpenIn, savedSidebarHidden } fr
 import { historyWarmer, keptIssue, loadFull } from "@/client/state/server-data";
 import { smartLink } from "@/shared/smart-link";
 import { createAppRouter, locationOf, preloadIssueScreens, routeURL } from "@/client/routes/tree";
+import { readSessionStored } from "@/client/lib/browser-storage";
 import { createHoverIntent, type Point } from "./hover-intent";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 
@@ -176,11 +177,11 @@ function go(event: NavigationEvent) {
 const drafts = {
   key: (path: string) => `view-editor:${get().namespace}:${path}`,
   read(path: string): ViewDraft | null {
-    try {
-      return JSON.parse(sessionStorage.getItem(drafts.key(path)) ?? "null");
-    } catch {
-      return null; // Start a fresh draft.
-    }
+    return readSessionStored<ViewDraft | null>(
+      drafts.key(path),
+      (value) => (value && typeof value === "object" ? (value as ViewDraft) : null),
+      null,
+    );
   },
   keep(path: string, draft: ViewDraft) {
     try {

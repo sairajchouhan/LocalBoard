@@ -1,6 +1,7 @@
 import type { Op } from "@/shared/jira-ops";
 import { issueAttachments, type Attachment } from "@/shared/attachment-media";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
+import { readStored } from "@/client/lib/browser-storage";
 import { localFile, localFileURL, retainJiraFile } from "./local-database";
 
 /** `found`: matched after a lost answer rather than answered by Jira (see uploadAttachment). */
@@ -10,14 +11,11 @@ const slot = (key: string, id: string) => `better-jira:upload:${key}:${id}`;
 function known(key: string, id: string): Uploaded | undefined {
   const name = slot(key, id);
   if (mappings.has(name)) return mappings.get(name);
-  try {
-    const raw = localStorage.getItem(name);
-    if (raw) {
-      const value = JSON.parse(raw);
-      mappings.set(name, value);
-      return value;
-    }
-  } catch {}
+  const value = readStored<Uploaded | undefined>(name, (parsed) => (parsed ? (parsed as Uploaded) : undefined), undefined);
+  if (value) {
+    mappings.set(name, value);
+    return value;
+  }
 }
 export function remember(key: string, id: string, value?: Uploaded) {
   const name = slot(key, id);

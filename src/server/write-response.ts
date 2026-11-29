@@ -1,4 +1,4 @@
-import { localOnly } from "@/shared/local-request";
+import { localOnly, type LocalHandler } from "@/shared/local-request";
 import { RETRY_STATUS, type RetryBody } from "@/shared/write-transport";
 
 export function writesDisabledResponse(): Response {
@@ -8,7 +8,7 @@ export function writesDisabledResponse(): Response {
 export function localWritableOnly<R extends Request>(
   canWrite: () => boolean,
   handler: (req: R) => Response | Promise<Response>,
-): (req: R) => Response | Promise<Response> {
+): LocalHandler<R> {
   return localOnly((req: R) => (canWrite() ? handler(req) : writesDisabledResponse()));
 }
 

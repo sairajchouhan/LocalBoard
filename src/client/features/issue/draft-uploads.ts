@@ -1,4 +1,5 @@
 import type { Full } from "@/shared/issue-model";
+import { readStored } from "@/client/lib/browser-storage";
 import { storedMediaIds } from "./issue-attachments";
 import { remember, UploadRefused, type Uploaded } from "@/client/state/jira-media";
 
@@ -22,12 +23,7 @@ export const SETTLE_MS = 2 * 60_000;
 export const PENDING_MAX_MS = 24 * 3600_000;
 const store = (namespace: string) => `better-jira:draft-uploads:${namespace}`;
 export function readDraftUploads(namespace: string): DraftUpload[] {
-  try {
-    const list = JSON.parse(localStorage.getItem(store(namespace)) ?? "[]");
-    return Array.isArray(list) ? list : [];
-  } catch {
-    return [];
-  }
+  return readStored(store(namespace), (list) => (Array.isArray(list) ? (list as DraftUpload[]) : []), []);
 }
 function edit(namespace: string, fn: (list: DraftUpload[]) => DraftUpload[]) {
   try {
@@ -68,9 +64,7 @@ export async function trackDraftUpload(
 
 const slot = (entry: DraftUpload) => `better-jira:upload:${entry.key}:${entry.local}`;
 function uploaded(entry: DraftUpload): Uploaded | undefined {
-  try {
-    return JSON.parse(localStorage.getItem(slot(entry)) ?? "null") ?? undefined;
-  } catch {}
+  return readStored<Uploaded | undefined>(slot(entry), (value) => (value ? (value as Uploaded) : undefined), undefined);
 }
 
 type Jira = {
@@ -96,12 +90,11 @@ export async function cleanDraftUploads(
   const due = readDraftUploads(namespace).filter((entry) => now - entry.at >= SETTLE_MS);
   if (!due.length) return { kept: [] as string[] };
   const held = new Set<string>();
-  // Drafts are stored as JSON strings of documents; read their media nodes.
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const name = localStorage.key(i);
       if (name?.includes("-draft:"))
-        storedMediaIds(JSON.parse(localStorage.getItem(name) ?? "null"), held);
+        storedMediaIds(readStored(name, (value) => value, null), held);
     }
   } catch {}
   const done: string[] = [],

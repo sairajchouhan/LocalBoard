@@ -25,6 +25,7 @@ import { get, ME, set, useStore, usePeople } from "@/client/state/store";
 import { firstKey } from "@/client/state/browser-outbox";
 import { actions, keepIssueFiles, uploadIssueFile } from "@/client/state/issue-actions";
 import { flushLocalChanges } from "@/client/state/local-database";
+import { readStored } from "@/client/lib/browser-storage";
 import { navigate } from "@/client/features/navigation/app-navigation";
 import { toggleFavorite } from "@/client/features/navigation/favorites";
 import type { DocumentRevision, IssueResource } from "@/shared/issue-resource";
@@ -94,14 +95,17 @@ function DocumentProvider({
   children: ReactNode;
 }) {
   const draftKey = `better-jira:resource-draft:${get().namespace}:${issue.key}:${resource.id}`;
-  const read = (): Draft => {
-    try {
-      const value = JSON.parse(localStorage.getItem(draftKey) ?? "null");
-      if (value && typeof value.title === "string")
-        return { title: value.title, body: normalizeDocument(value.body) };
-    } catch {}
-    return { title: resource.title, body: normalizeDocument(resource.body) };
-  };
+  const read = (): Draft =>
+    readStored(
+      draftKey,
+      (raw) => {
+        const value = raw as { title?: unknown; body?: unknown } | null;
+        return value && typeof value.title === "string"
+          ? { title: value.title, body: normalizeDocument(value.body) }
+          : { title: resource.title, body: normalizeDocument(resource.body) };
+      },
+      { title: resource.title, body: normalizeDocument(resource.body) },
+    );
   const [draft, setDraft] = useState(read),
     pending = useRef(draft),
     session = useRef(crypto.randomUUID()),

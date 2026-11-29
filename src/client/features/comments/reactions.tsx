@@ -4,6 +4,7 @@ import { MenuSurface } from "@/client/components/menu-surface";
 import { Text } from "@/client/components/text";
 import { get } from "@/client/state/store";
 import { NO_AUTOFILL } from "@/client/components/field";
+import { readStored } from "@/client/lib/browser-storage";
 import { emojiGridDelegate, pickerKey } from "./emoji-grid";
 
 // Linear's picker (RAJ-52): "Frequently used" first, then categories. ponytail: a curated set, not the full Unicode catalogue; add a dataset if search misses matter.
@@ -168,16 +169,16 @@ export function ReactionPicker({
 }) {
   const storageKey = `better-jira:reactions:${get().namespace}`;
   const [query, setQuery] = useState("");
-  const [recent] = useState<string[]>(() => {
-    try {
-      const value = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-      return Array.isArray(value)
-        ? value.filter((v) => typeof v === "string" && isSingleEmoji(v)).slice(0, 18)
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const [recent] = useState<string[]>(() =>
+    readStored(
+      storageKey,
+      (value) =>
+        Array.isArray(value)
+          ? value.filter((v): v is string => typeof v === "string" && isSingleEmoji(v)).slice(0, 18)
+          : [],
+      [],
+    ),
+  );
   const select = (emoji: string) => {
     try {
       localStorage.setItem(

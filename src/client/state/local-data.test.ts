@@ -758,3 +758,67 @@ test("older Full snapshots with legacy string descriptions, partial comment page
   expect(merged[0]?.full?.fields.customfield_10016).toEqual({ preserved: true });
   expect(merged[0]?.full?.fields.comment?.comments?.[0]?.id).toBe("c-1");
 });
+
+test("cleanDraftUploads ignores corrupt draft JSON entries and preserves files held by other drafts", async () => {
+  const { cleanDraftUploads, SETTLE_MS } = await import("@/client/features/issue/draft-uploads");
+  const prev = globalThis.localStorage;
+  const entries = new Map<string, string>([
+    ["better-jira:comment-draft:corrupt", "{not valid json"],
+    [
+      "better-jira:comment-draft:valid",
+      JSON.stringify({
+        type: "doc",
+        version: 1,
+        content: [{ type: "mediaSingle", content: [{ type: "media", attrs: { id: "local-held-1", type: "file" } }] }],
+      }),
+    ],
+    [
+      "better-jira:draft-uploads:ns",
+      JSON.stringify([{ id: "local-held-1", key: "TEST-1", name: "shot.png", size: 10, at: 0, local: "local-held-1" }]),
+    ],
+    [
+      "better-jira:upload:TEST-1:local-held-1",
+      JSON.stringify({
+        attachment: { id: "77", name: "shot.png", type: "image/png", size: 10, url: "/a", mediaId: "m-77" },
+        collection: "jira-1",
+      }),
+    ],
+  ]);
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      get length() {
+        return entries.size;
+      },
+      key: (i: number) => [...entries.keys()][i] ?? null,
+      getItem: (k: string) => entries.get(k) ?? null,
+      setItem: (k: string, v: string) => void entries.set(k, v),
+      removeItem: (k: string) => void entries.delete(k),
+    },
+  });
+  const removed: string[] = [];
+  try {
+    await cleanDraftUploads(
+      "ns",
+      "",
+      {
+        full: async () => ({
+          key: "TEST-1",
+          fields: {
+            description: null,
+            comment: { comments: [], total: 0 },
+            attachment: [{ id: "77", filename: "shot.png", mimeType: "image/png", size: 10, mediaId: "m-77" }],
+          },
+        }),
+        remove: async (_key, id) => {
+          removed.push(id);
+        },
+        uploaded: async () => undefined,
+      },
+      SETTLE_MS + 1,
+    );
+    expect(removed).toEqual([]);
+  } finally {
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: prev });
+  }
+});

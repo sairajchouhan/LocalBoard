@@ -1,4 +1,4 @@
-import { localOnly } from "@/shared/local-request";
+import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { LocalSettings } from "./config";
 import { TOKEN_PAGE } from "./jira-problem";
 import type { instanceSetupDefaults } from "./server-config";
@@ -34,7 +34,7 @@ export function createSetupRoutes<Index>(deps: SetupRoutesDeps<Index>) {
   const resolveToken = (given: unknown) =>
     typeof given === "string" && given.trim() ? given.trim() : (deps.envToken()?.trim() ?? "");
 
-  return {
+  return localApiRoutes({
     "/*": deps.index,
     "/api/client": localOnly(() => Response.json(setupPayload())),
     "/api/setup/status": localOnly(() => Response.json(setupPayload())),
@@ -125,5 +125,5 @@ export function createSetupRoutes<Index>(deps: SetupRoutesDeps<Index>) {
         }
       }),
     },
-  };
+  });
 }

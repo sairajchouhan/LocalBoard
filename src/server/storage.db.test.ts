@@ -9,6 +9,8 @@ import { viewRepository } from "./view-repository";
 import { DETAIL_CACHE_VERSION, detailCache } from "./detail-cache";
 import { HISTORY_CACHE_VERSION, historyCache } from "./issue-history";
 import { defaultPreferences } from "@/shared/view-model";
+import type { SavedView } from "@/shared/saved-view-model";
+import { savedViewClient } from "@/client/features/views/saved-view-client";
 
 const tempDirs: string[] = [];
 function tempDbPath(name: string): string {
@@ -199,6 +201,64 @@ describe("viewRepository (real SQLite)", () => {
     );
     expect(delRes.status).toBe(204);
     expect(repo.list("ns-1").map((v) => v.id)).toEqual(["legacy-1"]);
+    db.close();
+  });
+
+  test("savedViewClient refresh started before a completed update never returns stale views", async () => {
+    const db = new Database(tempDbPath("views-race"), { create: true, strict: true });
+    const repo = viewRepository(db);
+    const prefs = defaultPreferences();
+    let views: SavedView[] = [];
+    const storage = new Map<string, string>();
+    const holdRefresh = Promise.withResolvers<void>();
+    let holdNextGet = false;
+
+    const client = savedViewClient(
+      { read: () => views, write: (next) => void (views = next) },
+      () => "legacy:ns-1",
+      { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => void storage.set(k, v) },
+      async (input, init) => {
+        const path = String(input);
+        const method = init?.method ?? "GET";
+        const id = path.startsWith("/api/views/") ? decodeURIComponent(path.slice("/api/views/".length)) : undefined;
+        const req = new Request(`http://127.0.0.1:3002${path}`, {
+          ...init,
+          headers: { origin: "http://127.0.0.1:3002", ...(init?.headers as Record<string, string>) },
+        });
+        const response = await repo.handle(req, "ns-1", id);
+        if (method === "GET" && holdNextGet) {
+          holdNextGet = false;
+          await holdRefresh.promise;
+        }
+        return response;
+      },
+    );
+
+    const created = await client.create({
+      name: "Original",
+      description: "",
+      icon: "filter",
+      color: "gray",
+      kind: "custom",
+      board: 1,
+      filters: prefs.filters,
+      display: prefs.display,
+      scope: prefs.scope,
+      hidden: {},
+      collapsed: {},
+      order: {},
+      mine: false,
+    });
+    views = [created];
+
+    holdNextGet = true;
+    const staleRefresh = client.refresh();
+    await client.update(created.id, { name: "Renamed" });
+    holdRefresh.resolve();
+
+    expect(await staleRefresh).toBeUndefined();
+    expect(views[0]?.name).toBe("Renamed");
+    expect((await client.refresh())?.[0]?.name).toBe("Renamed");
     db.close();
   });
 });

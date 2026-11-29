@@ -5,6 +5,7 @@ import { commentAnchor, type InboxItem } from "@/shared/inbox-model";
 import { newPushes, noteIds, pushContent, type Push } from "@/shared/inbox-push";
 import { ME, get, issueBoardId } from "@/client/state/store";
 import { showNotification } from "@/client/state/app-notifications";
+import { readStored } from "@/client/lib/browser-storage";
 import { navigate, showAnchorSoon } from "@/client/features/navigation/app-navigation";
 import { inbox, itemsOf, selectRow, useFeed } from "./inbox";
 
@@ -51,12 +52,11 @@ function show(push: Push) {
 const CLAIMS = () => `better-jira:inbox-pushed:v1:${get().namespace}`;
 /** The notifications no other tab has shown yet, now claimed for this one. */
 function claim(ids: string[]) {
-  let claimed: string[] = [];
-  try {
-    claimed = JSON.parse(localStorage.getItem(CLAIMS()) ?? "[]");
-  } catch {
-    /* unreadable claims read as none */
-  }
+  const claimed = readStored(
+    CLAIMS(),
+    (value) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []),
+    [],
+  );
   const fresh = ids.filter((id) => !claimed.includes(id));
   try {
     localStorage.setItem(CLAIMS(), JSON.stringify([...claimed, ...fresh].slice(-500)));

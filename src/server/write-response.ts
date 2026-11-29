@@ -1,4 +1,16 @@
+import { localOnly } from "@/shared/local-request";
 import { RETRY_STATUS, type RetryBody } from "@/shared/write-transport";
+
+export function writesDisabledResponse(): Response {
+  return Response.json({ error: "Jira writes are disabled for this site." }, { status: 403 });
+}
+
+export function localWritableOnly<R extends Request>(
+  canWrite: () => boolean,
+  handler: (req: R) => Response | Promise<Response>,
+): (req: R) => Response | Promise<Response> {
+  return localOnly((req: R) => (canWrite() ? handler(req) : writesDisabledResponse()));
+}
 
 export function retryWriteResponse(error = "Jira didn't answer."): Response {
   const body: RetryBody = { error, retry: true };

@@ -1,0 +1,456 @@
+import type { BunRequest } from "bun";
+import type { AvailableBoardsResult } from "@/shared/available-board";
+import type { InboxFeed, InboxGroupPage } from "@/shared/inbox-model";
+import type { JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
+import { localOnly } from "@/shared/local-request";
+import type { Op } from "@/shared/jira-ops";
+import type { PropertyPoll } from "@/shared/property-poll";
+import { parsePreferences } from "@/shared/view-model";
+import { jiraProblem } from "./jira-problem";
+import type { JiraAttachment as UploadedJiraAttachment } from "./jira-writes";
+import { localWritableOnly, retryWriteResponse, writeJsonResponse } from "./write-response";
+
+const json = (body: string) =>
+  new Response(body, { headers: { "Content-Type": "application/json" } });
+
+export type UploadedAttachmentResult = {
+  id: string;
+  found: boolean;
+  attachment?: UploadedJiraAttachment;
+  issueId?: string;
+};
+
+export type IssueAttachmentFallback = {
+  id?: string | number;
+  fields?: { attachment?: JiraAttachment[] };
+};
+
+/** Resolves the browser's upload payload from Jira's upload result, reading the issue only when a replay omitted metadata. */
+export async function completeUploadedAttachment({
+  key,
+  file,
+  made,
+  identify,
+  readIssueAttachments,
+}: {
+  key: string;
+  file: Pick<File, "name" | "type" | "size">;
+  made: UploadedAttachmentResult;
+  identify: (id: string) => Promise<string | undefined>;
+  readIssueAttachments: (key: string) => Promise<IssueAttachmentFallback>;
+}) {
+  const [mediaId, issue] = await Promise.all([
+    identify(made.id),
+    made.attachment && made.issueId ? undefined : readIssueAttachments(key),
+  ]);
+  const issueId = made.issueId ?? (issue?.id !== undefined ? String(issue.id) : undefined);
+  if (!issueId) throw new Error(`Jira did not return an issue ID for ${key}.`);
+  const attachment = made.attachment ??
+    issue?.fields?.attachment?.find((a) => String(a.id) === made.id) ?? {
+      id: made.id,
+      filename: file.name,
+      mimeType: file.type,
+      size: file.size,
+    };
+  return {
+    attachment: {
+      id: String(attachment.id),
+      name: attachment.filename,
+      type: attachment.mimeType,
+      size: attachment.size,
+      url: `/api/issues/${encodeURIComponent(key)}/attachments/${attachment.id}`,
+      mediaId,
+      // Matched after a lost answer, not answered by Jira: never deleted as an orphan.
+      ...(made.found ? { found: true } : {}),
+    },
+    collection: `jira-${issueId}`,
+  };
+}
+
+export type RuntimeRoutesDeps<Index> = {
+  index: Index;
+  site: () => string;
+  canWrite: () => boolean;
+  disableTimeout: (req: Request) => void;
+  availableBoards: (options: { name?: string; refresh?: boolean }) => Promise<AvailableBoardsResult>;
+  searchMentionPeople: (query: string, issue?: string) => Promise<User[]>;
+  fetchPreview: (url: string) => Promise<unknown>;
+  remoteImage: (url: string) => Promise<Response>;
+  tripLog: (req: Request) => Promise<Response>;
+  views: {
+    handle: (req: Request, namespace: string, id?: string) => Response | Promise<Response>;
+  };
+  boards: {
+    list: () => unknown;
+    add: (input: string) => Promise<unknown>;
+    remove: (id: number) => Promise<void>;
+    has: (id: number) => boolean;
+    viewDefaults: () => unknown;
+    saveViewDefault: (id: number, display: object) => void;
+  };
+  events: {
+    watch: (client: {
+      issue?: string;
+      send: (kind?: "changed" | "inbox" | "boards" | "views") => void;
+    }) => () => void;
+  };
+  clientInfo: () => Promise<{ site: string; user: User; namespace: string }>;
+  syncHealth: () => unknown;
+  inbox: {
+    keptFirstPage: (kind?: "direct" | "watching") => InboxFeed | undefined;
+    feed: (kind?: "direct" | "watching", after?: string) => Promise<InboxFeed>;
+    firstPage: (kind?: "direct" | "watching") => Promise<InboxFeed>;
+    group: (id: string, after?: string) => Promise<InboxGroupPage>;
+    writing: <T>(run: () => Promise<T>) => Promise<T>;
+    mark: (groups: string[], read: boolean) => Promise<void>;
+    readAll: (except: string[]) => Promise<string[]>;
+    clearUnseen: () => Promise<void>;
+    isNoAnswer: (error: unknown) => boolean;
+  };
+  issues: {
+    list: () => string;
+    detail: (key: string) => Promise<string | undefined>;
+    pullRequests: (key: string) => Promise<unknown>;
+    history: (key: string) => Promise<string | undefined>;
+    properties: () => PropertyPoll;
+    options: () => Promise<JiraOptions>;
+    applyOps: (
+      key: string,
+      ops: Op[],
+      board?: number,
+      settle?: boolean,
+      resend?: boolean,
+    ) => Promise<{ error?: string; retry?: boolean }>;
+    uploadAttachment: (key: string, file: File, client?: string) => Promise<UploadedAttachmentResult>;
+    uploadFailure: (error: unknown) => { error: string; retry?: true };
+    readIssueAttachments: (key: string) => Promise<IssueAttachmentFallback>;
+    uploadRecord: (client: string) => { key?: string | null; found?: boolean } | undefined;
+    media: {
+      identify: (id: string) => Promise<string | undefined>;
+      resolve: (key: string, mediaId: string) => Promise<unknown>;
+      content: (req: Request, key: string, id: string) => Promise<Response>;
+    };
+  };
+  avatar: (req: Request) => Promise<Response>;
+  favicon: (req: Request) => Promise<Response>;
+  smartLinkDetails: (url: string) => Promise<unknown>;
+};
+
+/** Builds the configured HTTP route table, separating HTTP access, parsing, and status mapping from mirror singletons. */
+export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
+  const writable = <R extends Request>(handler: (req: R) => Response | Promise<Response>) =>
+    localWritableOnly(deps.canWrite, handler);
+
+  return {
+    "/*": deps.index,
+    "/api/views": localOnly(async (req: Request) =>
+      deps.views.handle(req, (await deps.clientInfo()).namespace),
+    ),
+    "/api/views/:id": localOnly(async (req: BunRequest<"/api/views/:id">) =>
+      deps.views.handle(req, (await deps.clientInfo()).namespace, req.params.id),
+    ),
+    "/api/boards": {
+      GET: localOnly(() => Response.json(deps.boards.list())),
+      POST: localOnly(async (req: Request) => {
+        try {
+          const { board } = (await req.json().catch(() => ({}))) as { board?: unknown };
+          return Response.json(await deps.boards.add(typeof board === "string" ? board : ""));
+        } catch (e) {
+          return Response.json(
+            { error: e instanceof Error ? e.message : "Could not add the board." },
+            { status: 422 },
+          );
+        }
+      }),
+    },
+    "/api/boards/available": {
+      GET: localOnly(async (req: Request) => {
+        try {
+          const url = new URL(req.url);
+          const name = url.searchParams.get("name")?.trim() || undefined;
+          const refresh = url.searchParams.get("refresh") === "1";
+          return Response.json(await deps.availableBoards({ name, refresh }));
+        } catch (e) {
+          return Response.json({ error: jiraProblem(e, deps.site()) }, { status: 503 });
+        }
+      }),
+    },
+    "/api/boards/:id": {
+      DELETE: localOnly(async (req: BunRequest<"/api/boards/:id">) => {
+        try {
+          await deps.boards.remove(Number(req.params.id));
+          return new Response(null, { status: 204 });
+        } catch (e) {
+          return Response.json(
+            { error: e instanceof Error ? e.message : "Could not remove the board." },
+            { status: 422 },
+          );
+        }
+      }),
+    },
+    // Server-sent events: one "changed" message whenever the mirror took in something new from Jira.
+    "/api/events": localOnly((req: Request) => {
+      deps.disableTimeout(req);
+      const issue = new URL(req.url).searchParams.get("issue") || undefined,
+        bytes = new TextEncoder();
+      let stop = () => {};
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            stream.enqueue(bytes.encode(": open\n\n"));
+            stop = deps.events.watch({
+              issue,
+              send: (kind = "changed") => {
+                try {
+                  stream.enqueue(bytes.encode(`data: ${kind}\n\n`));
+                } catch {
+                  stop();
+                }
+              },
+            });
+            req.signal.addEventListener("abort", () => stop());
+          },
+          cancel: () => stop(),
+        }),
+        { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" } },
+      );
+    }),
+    "/api/client": localOnly(async () => {
+      try {
+        return Response.json({
+          ...(await deps.clientInfo()),
+          writable: deps.canWrite(),
+        });
+      } catch (e) {
+        return Response.json({ error: jiraProblem(e, deps.site()) }, { status: 503 });
+      }
+    }),
+    "/api/sync": localOnly(() => Response.json(deps.syncHealth())),
+    "/api/inbox": {
+      GET: localOnly(async (req: Request) => {
+        const params = new URL(req.url).searchParams,
+          category = params.get("category");
+        try {
+          const after = params.get("after") || undefined,
+            kind = category === "direct" || category === "watching" ? category : undefined;
+          // `kept`: the server's last first page, for a browser with none of its own to show while Jira's is read (R4-inbox-D5).
+          if (params.has("kept")) {
+            const page = deps.inbox.keptFirstPage(kind);
+            return page
+              ? Response.json({ ...page, writable: deps.canWrite() })
+              : new Response(null, { status: 204 });
+          }
+          // The badge counts every unread row, not just the loaded pages; without the list it falls back to them.
+          const page = after ? await deps.inbox.feed(kind, after) : await deps.inbox.firstPage(kind);
+          return Response.json({ ...page, writable: deps.canWrite() });
+        } catch (e) {
+          console.error("[inbox]", String(e).slice(0, 300));
+          return Response.json({ error: "Could not read Jira notifications." }, { status: 503 });
+        }
+      }),
+      POST: writable(async (req: Request) => {
+        let body: { action?: unknown; groups?: unknown; except?: unknown };
+        try {
+          body = (await req.json()) as { action?: unknown; groups?: unknown; except?: unknown };
+        } catch {
+          return Response.json({ error: "Invalid request" }, { status: 400 });
+        }
+        const groups = Array.isArray(body.groups)
+          ? body.groups.filter((g): g is string => typeof g === "string").slice(0, 50)
+          : [];
+        try {
+          if ((body.action === "read" || body.action === "unread") && groups.length)
+            await deps.inbox.writing(() => deps.inbox.mark(groups, body.action === "read"));
+          else if (body.action === "read-all") {
+            // The groups it changed let ⌥U's undo reach rows that were never loaded.
+            const except = Array.isArray(body.except)
+              ? body.except.filter((h): h is string => typeof h === "string")
+              : [];
+            return Response.json({
+              ok: true,
+              groups: await deps.inbox.writing(() => deps.inbox.readAll(except)),
+            });
+          } else if (body.action === "seen") await deps.inbox.clearUnseen(); // the bell count only: rows and read state stay
+          else return Response.json({ error: "Invalid request" }, { status: 400 });
+          return Response.json({ ok: true });
+        } catch (e) {
+          console.error("[inbox]", String(e).slice(0, 300));
+          if (deps.inbox.isNoAnswer(e)) return retryWriteResponse();
+          return Response.json({ error: "Jira did not update the notification." }, { status: 502 });
+        }
+      }),
+    },
+    // A row's earlier notifications (Jira's "+3 updates from …"), five at a time.
+    "/api/inbox/group": localOnly(async (req: Request) => {
+      const params = new URL(req.url).searchParams,
+        id = params.get("id") ?? "";
+      if (!id.startsWith("ari:cloud:")) return Response.json({ error: "Invalid request" }, { status: 400 });
+      try {
+        return Response.json(await deps.inbox.group(id, params.get("after") || undefined));
+      } catch (e) {
+        console.error("[inbox]", String(e).slice(0, 300));
+        return Response.json({ error: "Could not read Jira notifications." }, { status: 503 });
+      }
+    }),
+    "/api/properties": localOnly(() => Response.json(deps.issues.properties())),
+    "/api/options": localOnly(async () => {
+      try {
+        return Response.json(await deps.issues.options());
+      } catch {
+        return Response.json({ error: "Could not read Jira's options." }, { status: 503 });
+      }
+    }),
+    "/api/users": localOnly(async (req: Request) => {
+      const params = new URL(req.url).searchParams;
+      try {
+        return Response.json(
+          await deps.searchMentionPeople(params.get("query") ?? "", params.get("issue") || undefined),
+        );
+      } catch {
+        return Response.json({ error: "Could not search Jira people." }, { status: 503 });
+      }
+    }),
+    "/api/view-defaults": localOnly(() => Response.json(deps.boards.viewDefaults())),
+    "/api/view-defaults/:board": {
+      PUT: localOnly(async (req: BunRequest<"/api/view-defaults/:board">) => {
+        const id = Number(req.params.board);
+        if (!deps.boards.has(id)) return new Response("Unknown board", { status: 404 });
+        try {
+          const display = parsePreferences({ display: await req.json() }).display;
+          deps.boards.saveViewDefault(id, display);
+          return Response.json(display);
+        } catch {
+          return Response.json({ error: "Invalid display settings" }, { status: 400 });
+        }
+      }),
+    },
+    "/api/trips": { POST: localOnly(deps.tripLog) },
+    "/api/remote-image": localOnly((req: Request) =>
+      deps.remoteImage(new URL(req.url).searchParams.get("url") ?? ""),
+    ),
+    "/api/issues": localOnly(() => json(deps.issues.list())),
+    "/api/avatar": { GET: localOnly(deps.avatar) },
+    "/api/favicon": { GET: localOnly(deps.favicon) },
+    "/api/smart-link": localOnly(async (req: Request) =>
+      Response.json(await deps.smartLinkDetails(new URL(req.url).searchParams.get("url") ?? "")),
+    ),
+    "/api/link-preview": localOnly(async (req: Request) =>
+      Response.json(await deps.fetchPreview(new URL(req.url).searchParams.get("url") ?? "")),
+    ),
+    "/api/issues/:key": localOnly(async (req: BunRequest<"/api/issues/:key">) => {
+      try {
+        const full = await deps.issues.detail(req.params.key);
+        return full ? json(full) : Response.json({ error: "not found" }, { status: 404 });
+      } catch {
+        return Response.json(
+          { error: "Could not read Jira issue details. Retry the request." },
+          { status: 503 },
+        );
+      }
+    }),
+    "/api/issues/:key/pull-requests": localOnly(async (req: BunRequest<"/api/issues/:key/pull-requests">) => {
+      try {
+        return Response.json(await deps.issues.pullRequests(req.params.key));
+      } catch {
+        return Response.json({ error: "Could not read the pull requests from Jira." }, { status: 503 });
+      }
+    }),
+    "/api/issues/:key/history": localOnly(async (req: BunRequest<"/api/issues/:key/history">) => {
+      try {
+        const history = await deps.issues.history(req.params.key);
+        return history ? json(history) : Response.json({ error: "not found" }, { status: 404 });
+      } catch {
+        return Response.json(
+          { error: "Could not read the Jira history. Retry the request." },
+          { status: 503 },
+        );
+      }
+    }),
+    "/api/issues/:key/ops": {
+      POST: writable(async (req: BunRequest<"/api/issues/:key/ops">) => {
+        let body: { ops: unknown; board?: unknown; settle?: unknown; resend?: unknown };
+        try {
+          body = (await req.json()) as typeof body;
+        } catch {
+          return Response.json({ error: "Invalid request" }, { status: 400 });
+        }
+        if (!Array.isArray(body.ops))
+          return Response.json({ error: "Invalid request" }, { status: 400 });
+        const result = await deps.issues.applyOps(
+          req.params.key,
+          body.ops as Op[],
+          typeof body.board === "number" ? body.board : undefined,
+          body.settle !== false,
+          body.resend === true,
+        );
+        return writeJsonResponse(result);
+      }),
+    },
+    "/api/issues/:key/attachments": {
+      POST: writable(async (req: BunRequest<"/api/issues/:key/attachments">) => {
+        // A body that isn't a file never reached Jira: a refusal, not one to send again.
+        const form = await req.formData().catch(() => undefined),
+          file = form?.get("file"),
+          client = form?.get("client");
+        if (!(file instanceof File)) return Response.json({ error: "Choose a file." }, { status: 400 });
+        try {
+          const made = await deps.issues.uploadAttachment(
+            req.params.key,
+            file,
+            typeof client === "string" && client ? client : undefined,
+          );
+          return Response.json(
+            await completeUploadedAttachment({
+              key: req.params.key,
+              file,
+              made,
+              identify: deps.issues.media.identify,
+              readIssueAttachments: deps.issues.readIssueAttachments,
+            }),
+          );
+        } catch (e) {
+          return writeJsonResponse(deps.issues.uploadFailure(e));
+        }
+      }),
+    },
+    // The attachment an upload made, by the app's id for it, so a cut-off draft upload is removed by id, never guessed (R2-comments-D5).
+    "/api/uploads/:client": localOnly((req: BunRequest<"/api/uploads/:client">) => {
+      // No id yet: the upload was sent and its answer hasn't come (or was lost).
+      const made = deps.issues.uploadRecord(req.params.client);
+      return made
+        ? Response.json(
+            made.key ? { id: made.key, ...(made.found ? { found: true } : {}) } : { pending: true },
+          )
+        : Response.json({ error: "No such upload" }, { status: 404 });
+    }),
+    "/api/issues/:key/media/:mediaId": localOnly(
+      async (req: BunRequest<"/api/issues/:key/media/:mediaId">) => {
+        if (req.method !== "GET")
+          return new Response("Method not allowed", { status: 405, headers: { Allow: "GET" } });
+        try {
+          const attachment = await deps.issues.media.resolve(req.params.key, req.params.mediaId);
+          return attachment
+            ? Response.json(attachment, { headers: { "Cache-Control": "private, no-store" } })
+            : Response.json({ error: "Media not found" }, { status: 404 });
+        } catch {
+          return Response.json(
+            { error: "Could not resolve media. Retry the request." },
+            { status: 503 },
+          );
+        }
+      },
+    ),
+    "/api/issues/:key/attachments/:id": localOnly(
+      async (req: BunRequest<"/api/issues/:key/attachments/:id">) => {
+        try {
+          return await deps.issues.media.content(req, req.params.key, req.params.id);
+        } catch {
+          return Response.json(
+            { error: "Could not load attachment. Retry the request." },
+            { status: 503 },
+          );
+        }
+      },
+    ),
+  };
+}

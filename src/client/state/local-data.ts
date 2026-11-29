@@ -1,4 +1,13 @@
-import { activityFields, getIssueField, isIssueField, type Full, type Issue, type IssueField } from "@/shared/issue-model";
+import {
+  activityFields,
+  getIssueField,
+  isFullEditableField,
+  isIssueField,
+  type Full,
+  type FullEditableField,
+  type Issue,
+  type IssueField,
+} from "@/shared/issue-model";
 import { validCommentStates } from "@/shared/comment-thread";
 import { resourceURL, validDocumentProperties, validLinkPreview } from "@/shared/issue-resource";
 
@@ -12,7 +21,7 @@ export type Snapshot = {
   issue?: Issue;
   full?: Full;
   issueFields?: IssueField[];
-  fullFields?: string[];
+  fullFields?: FullEditableField[];
 };
 /** `tab` is the tab that made the edit; only it can undo it (R2-inbox-D3). */
 export type LocalEdit = {
@@ -27,7 +36,7 @@ export type LocalChange = {
   issue: Issue | null;
   full?: Full;
   issueFields: IssueField[];
-  fullFields: string[];
+  fullFields: FullEditableField[];
   created: boolean;
   /** The tab that sends this change to Jira; a change whose tab has closed is replayed by the next tab to load. */
   tab?: string;
@@ -55,6 +64,8 @@ const strings = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((v) => typeof v === "string");
 const isIssueFieldList = (value: unknown): value is IssueField[] =>
   strings(value) && value.every(isIssueField);
+const isFullEditableFieldList = (value: unknown): value is FullEditableField[] =>
+  strings(value) && value.every(isFullEditableField);
 const user = (v: unknown) =>
   v === null || (object(v) && typeof v.id === "string" && typeof v.name === "string");
 const optionalArray = (value: unknown, valid: (v: any) => boolean) =>
@@ -174,8 +185,7 @@ const isSnapshot = (v: unknown, key: string): v is Snapshot =>
   (v.issue === undefined || isIssue(v.issue, key)) &&
   (v.full === undefined || isFull(v.full, key)) &&
   (v.issueFields === undefined || isIssueFieldList(v.issueFields)) &&
-  (v.fullFields === undefined ||
-    (strings(v.fullFields) && v.fullFields.every((f) => ["description", "comment"].includes(f))));
+  (v.fullFields === undefined || isFullEditableFieldList(v.fullFields));
 function isEdit(v: unknown): v is LocalEdit {
   return (
     object(v) &&
@@ -228,8 +238,7 @@ export function parseLocalState(saved: unknown): {
     (v.issue === null || isIssue(v.issue, v.key)) &&
     (v.full === undefined || isFull(v.full, v.key)) &&
     isIssueFieldList(v.issueFields) &&
-    strings(v.fullFields) &&
-    v.fullFields.every((f) => ["description", "comment"].includes(f)) &&
+    isFullEditableFieldList(v.fullFields) &&
     typeof v.created === "boolean" &&
     (v.tab === undefined || typeof v.tab === "string");
   const changes = Array.isArray(raw.changes) ? raw.changes.filter(valid) : [];
@@ -405,7 +414,7 @@ function build(
   const fields = (full: boolean) =>
     [...values.keys()].filter((f) => !f.startsWith("$") && f.startsWith("full:") === full);
   const issueFields = fields(false).filter(isIssueField),
-    fullFields = fields(true).map((f) => f.slice(5)),
+    fullFields = fields(true).map((f) => f.slice(5)).filter(isFullEditableField),
     created = !!values.get("$created");
   if (!issueFields.length && !fullFields.length && !created) return undefined;
   const issue: Issue = Object.assign(

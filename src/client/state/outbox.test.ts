@@ -287,8 +287,12 @@ test("a status change goes to Jira at once; the rest of a burst waits 400 ms aft
 
 test("a comment delete waits out the 8 s undo window, and undoing it inside the window sends nothing", async () => {
   const h = harness();
-  const comment = { id: "10001", body: "Hi", created: "2026-01-01" };
-  const full = (comments: object[]) => ({
+  const comment = {
+    id: "10001",
+    body: { type: "doc" as const, version: 1 as const, content: [{ type: "paragraph", content: [{ type: "text", text: "Hi" }] }] },
+    created: "2026-01-01",
+  };
+  const full = (comments: (typeof comment)[]) => ({
     key: "CD-1",
     fields: { comment: { comments, total: comments.length } },
   });
@@ -364,8 +368,8 @@ test("an issue created here takes Jira's key: writes queued under its app key fo
 test("a refused write comes back with Jira's copy, and the description edits queued after it are dropped with it", async () => {
   const held = gate();
   const doc = (text: string) => ({
-    type: "doc",
-    version: 1,
+    type: "doc" as const,
+    version: 1 as const,
     content: [{ type: "paragraph", content: [{ type: "text", text }] }],
   });
   const h = harness({

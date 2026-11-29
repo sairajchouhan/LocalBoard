@@ -1,3 +1,4 @@
+import type { Full } from "@/shared/issue-model";
 import { storedMediaIds } from "./issue-attachments";
 import { remember, UploadRefused, type Uploaded } from "@/client/state/jira-media";
 
@@ -73,7 +74,7 @@ function uploaded(entry: DraftUpload): Uploaded | undefined {
 }
 
 type Jira = {
-  full: (key: string) => Promise<any>;
+  full: (key: string) => Promise<Full | null | undefined>;
   remove: (key: string, attachment: string) => Promise<void>;
   /** What the server made for this upload (the entry's id): its attachment id, `pending` while the send has no answer
    * yet, or undefined if the server never got it. */
@@ -113,7 +114,7 @@ export async function cleanDraftUploads(
   });
   const byKey = Map.groupBy(free, (entry) => entry.key);
   for (const [key, entries] of byKey) {
-    let full: any;
+    let full: Full | null | undefined;
     try {
       full = await jira.full(key);
     } catch {
@@ -126,9 +127,9 @@ export async function cleanDraftUploads(
     }
     const shown = storedMediaIds([
       full.fields?.description,
-      ...(full.fields?.comment?.comments ?? []).map((c: any) => c.body),
+      ...(full.fields?.comment?.comments ?? []).map((c) => c.body),
     ]);
-    const files: any[] = full.fields?.attachment ?? [];
+    const files = full.fields?.attachment ?? [];
     for (const entry of entries) {
       const local = entry.local ?? entry.id;
       // Only the attachment this upload made, by id: from its slot, or, when the answer never arrived (a reload cut it

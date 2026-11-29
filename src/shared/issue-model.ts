@@ -256,18 +256,81 @@ export type Board = {
   /** The Jira project the board is located in (its configuration's `location`), so an empty board can still create. */
   project?: { key: string; name: string } | null;
 };
-/** Raw Jira issue: { key, fields: { description, comment, reporter, created, ... } } */
+/** Raw Jira account record carried on issue details (`creator`, `reporter`, comment `author`). */
+export type JiraAccount = {
+  accountId?: string;
+  displayName?: string;
+  avatarUrls?: Record<string, string | undefined>;
+};
+/** Raw Jira attachment entry carried on issue details (`fields.attachment`). */
+export type JiraAttachment = {
+  id: string | number;
+  filename?: string;
+  mimeType?: string;
+  size?: number;
+  mediaId?: string;
+  [key: string]: unknown;
+};
+export type IssueComment = {
+  id: string;
+  parentId?: string;
+  orphanedFrom?: string;
+  body: AdfDocument;
+  created: string;
+  updated?: string;
+  author?: { accountId: string; displayName: string; avatarUrls?: Record<string, string | undefined> };
+};
+/** Jira description value as returned by API v3 (`AdfDocument | null`) or older snapshots (`string`). */
+export type FullDescription = AdfDocument | string | null;
+/** Paginated Jira comment list attached to an issue detail record. */
+export type FullCommentPage = {
+  comments?: IssueComment[];
+  total?: number;
+  [key: string]: unknown;
+};
+/** Stable subset of Jira's `/rest/api/3/issue/:key` fields that the app reads, edits, or persists. */
+export type FullKnownFields = {
+  description?: FullDescription;
+  comment?: FullCommentPage;
+  attachment?: JiraAttachment[];
+  created?: string;
+  updated?: string;
+  creator?: JiraAccount | null;
+  reporter?: JiraAccount | null;
+};
+/** Issue detail fields: the stable app-owned subset plus extra Jira vendor fields passed through untouched. */
+export type FullFields = FullKnownFields & { [key: string]: unknown };
+export const FULL_EDITABLE_FIELDS = ["description", "comment"] as const satisfies readonly (keyof FullKnownFields)[];
+export type FullEditableField = (typeof FULL_EDITABLE_FIELDS)[number];
+const FULL_EDITABLE_FIELD_SET = new Set<string>(FULL_EDITABLE_FIELDS);
+export const isFullEditableField = (name: string): name is FullEditableField => FULL_EDITABLE_FIELD_SET.has(name);
+export function copyFullField<K extends FullEditableField>(
+  target: FullFields,
+  source: FullFields,
+  field: K,
+): void {
+  target[field] = source[field];
+}
+export function pickFullFields(
+  source: FullFields,
+  fields: Iterable<FullEditableField>,
+): Partial<Pick<FullFields, FullEditableField>> {
+  const out: Partial<Pick<FullFields, FullEditableField>> = {};
+  for (const field of fields) copyFullField(out, source, field);
+  return out;
+}
+/** Full issue detail record returned by `/api/issues/:key` and persisted in local changes/undo. */
 export type Full = {
   key: string;
-  fields: any;
+  fields: FullFields;
   /** Jira remote links, read with the full record. */ remotelinks?: {
     url: string;
     title: string;
   }[];
   /** Jira's description the unsent local one started from, kept so a replay after reload can still refuse to overwrite a newer Jira text (R2-D2). */
-  descriptionBase?: AdfDocument;
+  descriptionBase?: FullDescription;
   /** A description Jira refused (someone else's newer text, or invalid content), with Jira's reason; kept until the person picks a version or edits again. */
-  descriptionRejected?: AdfDocument;
+  descriptionRejected?: FullDescription;
   descriptionError?: string;
 };
 export type IssueDraft = Partial<

@@ -198,7 +198,7 @@ export function issueCopy(
       const base = `# ${escape(title)}\n\n${description}`;
       if (kind === "issue as Markdown") return base;
       const comments = (full?.fields.comment?.comments ?? [])
-        .map((c: any) => `${escape(c.author?.displayName ?? "Unknown")}: ${adfToMarkdown(c.body)}`)
+        .map((c) => `${escape(c.author?.displayName ?? "Unknown")}: ${adfToMarkdown(c.body)}`)
         .join("\n\n");
       return `${base}\n\nStatus: ${status}\nAssignee: ${issue.assignee?.name ?? "Unassigned"}\nPriority: ${issue.priority ?? "None"}\nLabels: ${issue.labels.join(", ")}\n${issue.due ? `Due date: ${issue.due}\n` : ""}\n${comments}`;
     }

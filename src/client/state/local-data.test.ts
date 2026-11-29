@@ -1,5 +1,5 @@
 import { type Issue, type Full } from "@/shared/issue-model";
-import { textToAdf } from "@/shared/document";
+import { textToAdf, type AdfDocument } from "@/shared/document";
 import { expect, test } from "bun:test";
 import { IDBFactory } from "fake-indexeddb";
 import {
@@ -24,24 +24,26 @@ const issue: Issue = {
   updated: "2026-11-06T10:00:00Z",
   resolved: null,
 };
+const richDescription: AdfDocument = {
+  type: "doc",
+  version: 1,
+  content: [
+    {
+      type: "paragraph",
+      content: [{ type: "text", text: "Rich text", marks: [{ type: "strong" }] }],
+    },
+  ],
+};
 const full: Full = {
   key: issue.key,
   fields: {
-    description: {
-      type: "doc",
-      version: 1,
-      content: [
-        {
-          type: "paragraph",
-          content: [{ type: "text", text: "Rich text", marks: [{ type: "strong" }] }],
-        },
-      ],
-    },
+    description: richDescription,
     comment: {
       total: 1,
       comments: [
         {
           id: "local-2",
+          created: "2026-11-06T10:00:00Z",
           body: {
             type: "doc",
             version: 1,
@@ -547,7 +549,7 @@ test("thread overrides, reply parents and reminder delivery persist with undo sn
         resolved: true,
         subscribed: false,
         reactions: ["💙"],
-        body: full.fields.description,
+        body: richDescription,
       },
     },
     reminder: { at: "2026-11-10T10:00:00Z", delivered: true },
@@ -555,7 +557,7 @@ test("thread overrides, reply parents and reminder delivery persist with undo sn
   const reply = {
     id: "local-3",
     parentId: "jira-1",
-    body: full.fields.description,
+    body: richDescription,
     created: "2026-11-07T10:00:00Z",
   };
   const savedFull = {
@@ -589,7 +591,7 @@ test("thread overrides, reply parents and reminder delivery persist with undo sn
   const loaded = await db.load();
   expect(loaded.recovered).toBe(false);
   expect(loaded.state.changes[0]?.issue?.commentStates).toEqual(savedIssue.commentStates);
-  expect(loaded.state.changes[0]?.full?.fields.comment.comments[0].parentId).toBe("jira-1");
+  expect(loaded.state.changes[0]?.full?.fields.comment?.comments?.[0]?.parentId).toBe("jira-1");
   expect(loaded.state.undo[0]?.after[0]?.issue?.reminder).toEqual(savedIssue.reminder);
   db.close();
 });
@@ -712,4 +714,47 @@ test("Blocker 2: changes saved while local only are not in a writable load's sav
   expect(localDataName(account, true)).toBe(account);
   // Local only again: the play is still there.
   expect((await (await LocalDatabase.open(localDataName(account, false), factory)).load()).state.changes.map((c) => c.key)).toEqual(["TEST-5"]);
+});
+
+test("older Full snapshots with legacy string descriptions, partial comment pages, null bases, and vendor fields survive recovery and merge", () => {
+  const legacyFull = {
+    key: "TEST-9",
+    fields: {
+      description: "Legacy plain text description",
+      comment: {
+        comments: [{ id: "c-1", body: textToAdf("Older saved comment") }],
+      },
+      customfield_10016: { preserved: true },
+    },
+    descriptionBase: null,
+  };
+  const parsed = parseLocalState({
+    ...emptyLocalState(),
+    changes: [
+      {
+        key: "TEST-9",
+        issue: { ...issue, key: "TEST-9" },
+        full: legacyFull,
+        issueFields: ["description"],
+        fullFields: ["description"],
+        created: false,
+      },
+    ],
+  });
+  expect(parsed.recovered).toBe(false);
+  expect(parsed.state.changes[0]?.full?.fields.customfield_10016).toEqual({ preserved: true });
+  expect(parsed.state.changes[0]?.full?.descriptionBase).toBeNull();
+
+  const base = parsed.state.changes[0]!;
+  const updated: LocalChange = {
+    ...base,
+    full: {
+      ...base.full!,
+      fields: { ...base.full!.fields, description: textToAdf("Updated description") },
+    },
+  };
+  const merged = mergeChanges(new Map([[base.key, base]]), [updated], [base]);
+  expect(merged[0]?.full?.fields.description).toEqual(textToAdf("Updated description"));
+  expect(merged[0]?.full?.fields.customfield_10016).toEqual({ preserved: true });
+  expect(merged[0]?.full?.fields.comment?.comments?.[0]?.id).toBe("c-1");
 });

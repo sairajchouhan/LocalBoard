@@ -1,10 +1,16 @@
 import {
+  copyFullField,
   copyIssueField,
+  FULL_EDITABLE_FIELDS,
+  isFullEditableField,
   isIssueField,
   MIRRORED_ISSUE_FIELDS,
+  pickFullFields,
   pickIssueFields,
   type CommentState,
   type Full,
+  type FullEditableField,
+  type FullFields,
   type Issue,
   type IssueField,
 } from "@/shared/issue-model";
@@ -32,7 +38,7 @@ import { queueSave } from "./local-database";
 const now = () => new Date().toISOString();
 /** Issue fields (`Issue`) and record fields (`Full.fields`) edited here and not yet Jira's, per issue. */
 const localFields = new Map<string, Set<IssueField>>(),
-  fullFields = new Map<string, Set<string>>();
+  fullFields = new Map<string, Set<FullEditableField>>();
 /** Issues edited here (saved with the local data), and issues created here that Jira hasn't keyed yet. */
 const changedKeys = new Set<string>(),
   createdKeys = new Set<string>();
@@ -59,7 +65,10 @@ export function patchIssue(key: string, patch: Partial<Issue>) {
   }
 }
 /** Edits fields of the issue's full record (description, comments). */
-export function patchFields(key: string, fn: (fields: any) => object) {
+export function patchFields(
+  key: string,
+  fn: (fields: FullFields) => Partial<Pick<FullFields, FullEditableField>>,
+) {
   refusals.delete(key);
   const state = get(),
     f = state.full.get(key);
@@ -70,7 +79,10 @@ export function patchFields(key: string, fn: (fields: any) => object) {
         "description" in patch && !fullFields.get(key)?.has("description")
           ? { descriptionBase: f.fields.description }
           : {};
-    fullFields.set(key, new Set([...(fullFields.get(key) ?? []), ...Object.keys(patch)]));
+    fullFields.set(
+      key,
+      new Set([...(fullFields.get(key) ?? []), ...Object.keys(patch).filter(isFullEditableField)]),
+    );
     set({
       full: new Map(state.full).set(key, { ...f, ...base, fields: { ...f.fields, ...patch } }),
     });
@@ -230,12 +242,19 @@ export const markStale = (key: string) => void needsFullRefresh.add(key);
 
 /** Lays an issue's Jira record under the local field edits and shows it. */
 export function mergeFull(key: string, record: Full) {
-  let full: any = record;
+  let full: Full = record;
   // A comment whose delete waits out the undo window (an undone add) stays hidden until Jira drops it.
-  if (holdsCommentDeletes() && Array.isArray(full.fields?.comment?.comments))
-    full.fields.comment.comments = full.fields.comment.comments.filter(
-      (c: any) => !holdsCommentDelete(String(c.id)),
-    );
+  if (holdsCommentDeletes() && Array.isArray(full.fields.comment?.comments))
+    full = {
+      ...full,
+      fields: {
+        ...full.fields,
+        comment: {
+          ...full.fields.comment,
+          comments: full.fields.comment.comments.filter((c) => !holdsCommentDelete(String(c.id))),
+        },
+      },
+    };
   const state = get(),
     local = state.full.get(key);
   if (local)
@@ -243,7 +262,7 @@ export function mergeFull(key: string, record: Full) {
       if (field === "comment") {
         const comments = [
           ...(full.fields.comment?.comments ?? []),
-          ...(local.fields.comment?.comments ?? []).filter((c: any) =>
+          ...(local.fields.comment?.comments ?? []).filter((c) =>
             String(c.id).startsWith("local-"),
           ),
         ];
@@ -254,7 +273,11 @@ export function mergeFull(key: string, record: Full) {
             comment: { ...full.fields.comment, comments, total: comments.length },
           },
         };
-      } else full = { ...full, fields: { ...full.fields, [field]: local.fields[field] } };
+      } else {
+        const fields: FullFields = { ...full.fields };
+        copyFullField(fields, local.fields, field);
+        full = { ...full, fields };
+      }
     }
   // A refused description, and the base of one still unsent, outlive Jira's copy.
   if (local?.descriptionRejected)
@@ -263,7 +286,7 @@ export function mergeFull(key: string, record: Full) {
       descriptionRejected: local.descriptionRejected,
       descriptionError: local.descriptionError,
     };
-  if (local?.descriptionBase && fullFields.get(key)?.has("description"))
+  if (local?.descriptionBase !== undefined && fullFields.get(key)?.has("description"))
     full = { ...full, descriptionBase: local.descriptionBase };
   needsFullRefresh.delete(key);
   const issue = state.issues.get(key);
@@ -278,7 +301,7 @@ export function mergeFull(key: string, record: Full) {
         ...(full.fields.comment
           ? {
               comments: visibleCommentTotal(
-                full.fields.comment.total,
+                full.fields.comment.total ?? (full.fields.comment.comments ?? []).length,
                 full.fields.comment.comments ?? [],
                 issue.commentStates,
               ),
@@ -401,7 +424,7 @@ export function adoptJira(
   if (result.full?.remotelinks)
     next.resources = withJiraLinks(issue.resources, result.full.remotelinks, true);
   if (full && result.full) {
-    for (const field of ["description", "comment"]) fullFields.get(key)?.delete(field);
+    for (const field of FULL_EDITABLE_FIELDS) fullFields.get(key)?.delete(field);
     const comment = result.full.fields?.comment,
       description = result.full.fields?.description,
       mine = full.fields.description;
@@ -426,7 +449,11 @@ export function adoptJira(
       if (Object.keys(kept).length) states[created.get(id) ?? id] = kept;
     }
     next.commentStates = states;
-    next.comments = visibleCommentTotal(comment?.total ?? 0, comment?.comments ?? [], states);
+    next.comments = visibleCommentTotal(
+      comment?.total ?? (comment?.comments ?? []).length,
+      comment?.comments ?? [],
+      states,
+    );
   }
   patch.issues.set(key, next);
   set(patch);
@@ -446,11 +473,8 @@ export function renameIssue(from: string, to: string) {
     full = new Map<string, Full>();
   const editedIssue = (value: Issue, copy: Issue | undefined, fields?: Set<IssueField>): Issue =>
     copy && fields?.size ? { ...value, ...pickIssueFields(copy, fields) } : value;
-  const editedFull = (value: Full, copy: Full | undefined, fields?: Set<string>): Full => {
-    if (!copy || !fields?.size) return value;
-    const picked = Object.fromEntries([...fields].map((f) => [f, copy.fields[f]]));
-    return { ...value, fields: { ...value.fields, ...picked } };
-  };
+  const editedFull = (value: Full, copy: Full | undefined, fields?: Set<FullEditableField>): Full =>
+    copy && fields?.size ? { ...value, fields: { ...value.fields, ...pickFullFields(copy.fields, fields) } } : value;
   for (const [k, v] of state.issues)
     if (k !== to || !state.issues.has(from))
       issues.set(
@@ -566,7 +590,7 @@ export function installChanges(
       )
         patch.comments = visibleCommentTotal(
           base.comments +
-            (change.full?.fields.comment?.comments ?? []).filter((c: any) =>
+            (change.full?.fields.comment?.comments ?? []).filter((c) =>
               String(c.id).startsWith("local-"),
             ).length,
           change.full?.fields.comment?.comments ?? [],

@@ -1,7 +1,7 @@
 import { IssueHoverCard } from "@/client/features/issue/issue-hover-card";
 import { ActivityEntry, ActivityPropertyRow, LinkedTarget } from "@/client/features/issue/activity-entry";
 import { fullTime } from "@/client/features/issue/issue-dates";
-import { type Issue } from "@/shared/issue-model";
+import { type FullFields, type Issue } from "@/shared/issue-model";
 import { useLocation } from "@tanstack/react-router";
 import { Group } from "react-aria-components";
 import { pageURL } from "@/client/features/navigation/app-navigation";
@@ -824,7 +824,7 @@ function ActivityEventItem({
   );
 }
 
-function Activity({ issue, f }: { issue: Issue; f: any }) {
+function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
   const composerFiles = useDraftFiles(issue.key),
     draft = useCommentDraft(issue.key);
   const subscribersRef = useRef<HTMLButtonElement>(null),
@@ -892,7 +892,7 @@ function Activity({ issue, f }: { issue: Issue; f: any }) {
         external: !file,
       });
   };
-  const comments: any[] | undefined = f?.comment?.comments;
+  const comments = f?.comment?.comments;
   // An epic set through Jira's parent link reads as Linear's project change, worded with Epic (BJ-262).
   const activity = useMemo(
     () => epicChanges(mergeHistory(issue.activity ?? [], history), issue, (key) => get().issues.get(key)),

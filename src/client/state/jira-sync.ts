@@ -1,4 +1,5 @@
 import { getIssueField, type Full, type Issue, type IssueDraft } from "@/shared/issue-model";
+import { normalizeDocument } from "@/shared/document";
 /**
  * Sending local edits to Jira. Each edit's before/after (`send`) becomes ops that the outbox (outbox.ts) sends one job
  * at a time per issue; Jira's answer gives created issues and comments their Jira ids everywhere (`currentKey`,
@@ -167,7 +168,7 @@ function discard(key: string, reopen = true) {
   if (reopen && issue)
     loaded.effects?.reopenComposer({
       title: issue.summary,
-      descriptionDoc: description,
+      descriptionDoc: description ? normalizeDocument(description) : undefined,
       attachments: issue.attachments,
       resources: issue.resources,
       status: issue.status,
@@ -276,7 +277,7 @@ export function resumeSync(saved: LocalChange[]) {
                 comment: {
                   ...f.fields.comment,
                   comments: (f.fields.comment?.comments ?? []).filter(
-                    (c: any) => !String(c.id).startsWith("local-"),
+                    (c) => !String(c.id).startsWith("local-"),
                   ),
                 },
               },

@@ -1,9 +1,9 @@
-import { type Issue } from "@/shared/issue-model";
+import { type FullFields, type Issue } from "@/shared/issue-model";
 import { resourceMediaIds } from "@/shared/issue-resource";
 
 
 type Attachments = NonNullable<Issue["attachments"]>;
-type Fields = { description?: unknown; comment?: { comments?: { body?: unknown }[] } };
+type Fields = Pick<FullFields, "description" | "comment">;
 
 /**
  * An issue's attachments split in two: `embedded` ones the description, a comment or a document already shows inline,

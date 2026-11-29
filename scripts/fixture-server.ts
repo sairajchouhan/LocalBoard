@@ -1,4 +1,4 @@
-import type { Issue, JiraOptions } from "../src/shared/issue-model";
+import type { Full, Issue, JiraOptions } from "../src/shared/issue-model";
 import type { PropertyPoll } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
 import { viewRepository } from "../src/server/view-repository";
@@ -1001,7 +1001,7 @@ const naturalLayoutNodes = [
 ];
 /** The issue's full record as the server reads it: with the comments Jira kept, the files uploaded and not deleted, and its
  *  remote links. An issue made in the app or in Jira has only the description it was given. */
-function full(key: string): any {
+function full(key: string): Full {
   const record = jiraFull(key),
     kept = posted.get(key) ?? [],
     { total, comments } = record.fields.comment;

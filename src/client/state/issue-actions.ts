@@ -695,7 +695,7 @@ export const actions = {
           comment: {
             ...f.comment,
             comments: [...(f.comment?.comments ?? []), c],
-            total: (f.comment?.total ?? 0) + 1,
+            total: (f.comment?.total ?? f.comment?.comments?.length ?? 0) + 1,
           },
         }));
         patchIssue(key, { comments: (get().issues.get(key)?.comments ?? 0) + 1 });
@@ -708,7 +708,7 @@ export const actions = {
       full = get().full.get(key);
     if (!issue || !full) return;
     const comments = full.fields.comment?.comments ?? [];
-    if (!comments.some((c: any) => c.id === id)) return;
+    if (!comments.some((c) => c.id === id)) return;
     record(key, `update comment on ${key}`, () => {
       const commentStates = {
         ...issue.commentStates,
@@ -725,7 +725,7 @@ export const actions = {
     });
   },
   editComment(key: string, id: string, value: AdfDocument) {
-    const comment = get().full.get(key)?.fields.comment?.comments?.find((c: any) => c.id === id),
+    const comment = get().full.get(key)?.fields.comment?.comments?.find((c) => c.id === id),
       body = normalizeDocument(value);
     if (
       !comment ||
@@ -736,7 +736,7 @@ export const actions = {
     actions.commentState(key, id, { body, updated: now() });
   },
   deleteComment(key: string, id: string) {
-    const comment = get().full.get(key)?.fields.comment?.comments?.find((c: any) => c.id === id);
+    const comment = get().full.get(key)?.fields.comment?.comments?.find((c) => c.id === id);
     // Linear confirms first and shows no toast; local undo history still covers it.
     if (comment?.author?.accountId === ME.id) actions.commentState(key, id, { deleted: true });
   },

@@ -99,7 +99,9 @@ test("personal issue edits, comments, creation and deletion undo without losing 
     due: "2026-12-01",
   });
   expect(get().issues.get(key)?.resolved).toBeString();
-  expect(get().full.get(key)?.fields.description.content[0].content[0].text).toBe("Description");
+  expect(get().full.get(key)?.fields.description).toMatchObject({
+    content: [{ content: [{ text: "Description" }] }],
+  });
   actions.status(key, "todo");
   expect(get().issues.get(key)?.resolved).toBeNull();
   undoEdit();
@@ -107,17 +109,17 @@ test("personal issue edits, comments, creation and deletion undo without losing 
   redoEdit();
   expect(get().issues.get(key)?.status).toBe("todo");
   actions.comment(key, "A local comment");
-  expect(get().full.get(key)?.fields.comment.total).toBe(1);
+  expect(get().full.get(key)?.fields.comment?.total).toBe(1);
   undoEdit();
-  expect(get().full.get(key)?.fields.comment.total).toBe(0);
+  expect(get().full.get(key)?.fields.comment?.total).toBe(0);
   expect(get().issues.get(key)?.comments).toBe(0);
   redoEdit();
-  expect(get().full.get(key)?.fields.comment.total).toBe(1);
+  expect(get().full.get(key)?.fields.comment?.total).toBe(1);
   actions.remove(key);
   expect(get().issues.has(key)).toBe(false);
   undoEdit();
   expect(get().issues.get(key)?.summary).toBe("Personal test");
-  expect(get().full.get(key)?.fields.comment.total).toBe(1);
+  expect(get().full.get(key)?.fields.comment?.total).toBe(1);
   // Make a copy opens the composer prefilled; the copy exists only once it is saved.
   const count = get().issues.size;
   actions.duplicate(key);
@@ -132,7 +134,7 @@ test("personal issue edits, comments, creation and deletion undo without losing 
   expect(get().issues.get(copy)?.summary).toBe("Personal test (copy)");
   expect(get().issues.get(copy)).not.toHaveProperty("copy");
   expect(get().issues.get(copy)?.labels).toEqual(["test"]);
-  expect(get().full.get(copy)?.fields.comment.total).toBe(0);
+  expect(get().full.get(copy)?.fields.comment?.total).toBe(0);
   undoEdit();
   expect(get().issues.has(copy)).toBe(false);
   actions.patch(key, { priority: "Low" });
@@ -312,7 +314,11 @@ test("an issue page opened cold reads the issue's record alongside the app's loa
   const issues = [...get().issues.values()],
     boards = get().boards;
   const key = issues.find((issue) => !issue.key.includes("-NEW"))!.key;
-  const description = { type: "doc", version: 1, content: [{ type: "paragraph", content: [{ type: "text", text: "Preloaded" }] }] };
+  const description = {
+    type: "doc" as const,
+    version: 1 as const,
+    content: [{ type: "paragraph", content: [{ type: "text", text: "Preloaded" }] }],
+  };
   const requests: string[] = [];
   let reads = 0;
   const originalFetch = globalThis.fetch,
@@ -379,14 +385,14 @@ test("I7: local comments can be rich, edited and deleted, each step undoable; ot
   });
   expect(actions.comment(key, doc("  "))).toBe(false);
   expect(actions.comment(key, doc("First"))).toBe(true);
-  const id = get().full.get(key)!.fields.comment.comments[0].id;
+  const id = get().full.get(key)!.fields.comment!.comments![0]!.id;
   const { visibleComments } = await import("@/shared/comment-thread");
   const comments = () =>
     visibleComments(
-      get().full.get(key)!.fields.comment.comments,
+      get().full.get(key)!.fields.comment?.comments ?? [],
       get().issues.get(key)?.commentStates,
     );
-  expect(get().full.get(key)!.fields.comment.comments[0].body.content[0].content[0].marks).toEqual([
+  expect(get().full.get(key)!.fields.comment!.comments![0]!.body.content![0]!.content![0]!.marks).toEqual([
     { type: "strong" },
   ]);
   actions.editComment(key, id, doc("Edited"));
@@ -405,7 +411,10 @@ test("I7: local comments can be rich, edited and deleted, each step undoable; ot
       fields: {
         ...full.fields,
         comment: {
-          comments: [...full.fields.comment.comments, { id: "10001", body: doc("Jira") }],
+          comments: [
+            ...(full.fields.comment?.comments ?? []),
+            { id: "10001", created: "2026-11-06T10:00:00Z", body: doc("Jira") },
+          ],
           total: 2,
         },
       },
@@ -413,17 +422,17 @@ test("I7: local comments can be rich, edited and deleted, each step undoable; ot
   });
   actions.editComment(key, "10001", doc("Changed"));
   actions.deleteComment(key, "10001");
-  expect(get().full.get(key)!.fields.comment.comments.at(-1).body.content[0].content[0].text).toBe(
+  expect(get().full.get(key)!.fields.comment!.comments!.at(-1)!.body.content![0]!.content![0]!.text).toBe(
     "Jira",
   );
   expect(get().issues.get(key)?.commentStates?.["10001"]).toBeUndefined();
   expect(comments().some((c) => c.id === "10001")).toBe(true);
   expect(comments().find((c) => c.id === "10001")?.body).toEqual(doc("Jira"));
   expect(actions.comment(key, doc("Reply"), id)).toBe(true);
-  const replyId = get().full.get(key)!.fields.comment.comments.at(-1).id;
+  const replyId = get().full.get(key)!.fields.comment!.comments!.at(-1)!.id;
   // Jira threads are one level deep: a reply to a reply joins the root's thread.
   expect(actions.comment(key, doc("Reply to a reply"), replyId)).toBe(true);
-  expect(get().full.get(key)!.fields.comment.comments.at(-1).parentId).toBe(id);
+  expect(get().full.get(key)!.fields.comment!.comments!.at(-1)!.parentId).toBe(id);
   actions.deleteComment(key, id);
   expect(actions.comment(key, doc("Reply to deleted root"), id)).toBe(false);
   void ME;
@@ -2863,5 +2872,43 @@ test("a property poll clears omitted Jira fields and keeps browser edits", async
   } finally {
     forgetIssue(key);
     set({ issues: previous });
+  }
+});
+
+test("mergeFull preserves null descriptionBase across refreshes and counts comments when total is omitted", async () => {
+  const { get, set } = await import("./store");
+  const { forgetIssue, mergeFull, patchFields } = await import("./local-edits");
+  const { textToAdf } = await import("@/shared/document");
+  const key = "FULL-1";
+  const issue = writableIssue(key);
+  const { issues: prevIssues, full: prevFull } = get();
+  set({
+    issues: new Map([[key, issue]]),
+    full: new Map([[key, { key, fields: { description: null, comment: { comments: [] } } }]]),
+  });
+  try {
+    patchFields(key, () => ({ description: textToAdf("Added from empty") }));
+    expect(get().full.get(key)?.descriptionBase).toBeNull();
+
+    mergeFull(key, {
+      key,
+      fields: {
+        description: textToAdf("Server text"),
+        comment: {
+          comments: [
+            { id: "c-1", created: "2026-11-20T10:00:00Z", body: textToAdf("One") },
+          ],
+        },
+        customfield_10016: 5,
+      },
+    });
+    const merged = get().full.get(key);
+    expect(merged?.fields.description).toEqual(textToAdf("Added from empty"));
+    expect(merged?.descriptionBase).toBeNull();
+    expect(merged?.fields.customfield_10016).toBe(5);
+    expect(get().issues.get(key)?.comments).toBe(1);
+  } finally {
+    forgetIssue(key);
+    set({ issues: prevIssues, full: prevFull });
   }
 });

@@ -1,15 +1,5 @@
-import type { CommentState } from "./issue-model";
-import type { AdfDocument } from "./document";
-
-export type IssueComment = {
-  id: string;
-  parentId?: string;
-  orphanedFrom?: string;
-  body: AdfDocument;
-  created: string;
-  updated?: string;
-  author?: { accountId: string; displayName: string; avatarUrls?: Record<string, string> };
-};
+import type { CommentState, IssueComment } from "./issue-model";
+export type { IssueComment } from "./issue-model";
 export function visibleComments(
   comments: IssueComment[],
   states: Record<string, CommentState> = {},

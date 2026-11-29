@@ -1,4 +1,4 @@
-import { type Full, type Issue, type CommentState } from "@/shared/issue-model";
+import { type Full, type FullDescription, type Issue, type CommentState } from "@/shared/issue-model";
 import { descriptionBaseText, textToAdf, type AdfDocument } from "./document";
 import { inwardKind, outwardKind } from "./relations";
 import type { IssueComment } from "./comment-thread";
@@ -7,7 +7,7 @@ import { rankOp } from "./board-rank";
 /** `labels` sets the whole list (create); `labelEdits` adds and removes single labels so others' labels survive. */
 type Fields = {
   summary?: string;
-  description?: AdfDocument;
+  description?: FullDescription;
   /** The text the description edit started from; the server refuses the edit when Jira's text has changed since (someone else's edit). */
   descriptionBase?: string;
   priority?: string | null;
@@ -237,7 +237,7 @@ export function opsFor(before: Side, after: Side, issues: Map<string, Issue>): O
           ...fields,
           project: b.project?.key ?? null,
           status: b.status,
-          ...(description?.content?.length ? { description } : {}),
+          ...(typeof description === "object" && description?.content?.length ? { description } : {}),
         },
         ...(b.created ? { client: `${b.key}@${b.created}` } : {}),
       },

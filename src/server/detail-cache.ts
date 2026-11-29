@@ -1,8 +1,16 @@
 import type { Database } from "bun:sqlite";
+import type { Full, FullFields } from "@/shared/issue-model";
 export const DETAIL_CACHE_VERSION = "4";
 
+export type IssueDetailPatch = {
+  key?: string;
+  fields: FullFields;
+  remotelinks?: Full["remotelinks"];
+  [key: string]: unknown;
+};
+
 /** Rich issue details have their own schema version; Jira's updated timestamp cannot invalidate old projections. */
-export function detailCache(db: Database, load: (key: string) => Promise<any>) {
+export function detailCache(db: Database, load: (key: string) => Promise<IssueDetailPatch>) {
   db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
   db.run(
     "CREATE TABLE IF NOT EXISTS issue_details (key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, data TEXT NOT NULL)",
@@ -19,7 +27,7 @@ export function detailCache(db: Database, load: (key: string) => Promise<any>) {
     }
   })();
   const pending = new Map<string, Promise<string | undefined>>();
-  const parsed = new Map<string, { updated: string; value: any }>();
+  const parsed = new Map<string, { updated: string; value: Full }>();
   async function readDetails(key: string) {
     const base = db
       .query<{ full: string; slim: string }, [string]>("SELECT full,slim FROM issues WHERE key = ?")
@@ -55,7 +63,7 @@ export function detailCache(db: Database, load: (key: string) => Promise<any>) {
     pending.set(key, request);
     return request;
   }
-  async function readParsed(key: string): Promise<any | undefined> {
+  async function readParsed(key: string): Promise<Full | undefined> {
     const revision = db
       .query<{ updated: string }, [string]>(
         "SELECT json_extract(slim,'$.updated') AS updated FROM issues WHERE key = ?",

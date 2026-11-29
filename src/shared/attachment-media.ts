@@ -1,6 +1,7 @@
 import { inlineMediaTypes } from "./media-types";
 import { isLocalRequest } from "./local-request";
 import type { AdfNode } from "./document";
+import type { JiraAttachment } from "./issue-model";
 
 export type Attachment = {
   id: string;
@@ -14,7 +15,7 @@ export type Attachment = {
 export type AttachmentIssue = {
   key: string;
   fields: {
-    attachment?: any[];
+    attachment?: JiraAttachment[];
     description?: unknown;
     comment?: { comments?: { body?: unknown }[] };
   };

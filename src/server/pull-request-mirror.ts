@@ -1,0 +1,199 @@
+import type { Database } from "bun:sqlite";
+import type { IssueProjection } from "./issue-projection";
+import type { IssueStore } from "./issue-store";
+import type { jira as jiraRequest } from "./jira";
+import { linkedPullRequests, pullRequestNumbers, readPullRequests } from "./pull-requests";
+import { gitHubPullRequests, GitHubPaused, type GitHubOptions } from "./github-pull-requests";
+import {
+  mergePullRequests,
+  singlePullRequestNumber,
+  withGitHubPullRequests,
+  withPullRequestNumber,
+  type PullRequest,
+} from "@/shared/pull-requests";
+
+const GITHUB_POLL_MS = 30_000;
+
+type PullRequestMirrorOptions = {
+  db: Database;
+  store: Pick<IssueStore, "boardsOf" | "rowsOn" | "rowsByKeys">;
+  jira: typeof jiraRequest;
+  projectIssue: IssueProjection["slim"];
+  meta: Parameters<typeof linkedPullRequests>[0];
+  boardProbeMs: number;
+  githubOptions: GitHubOptions;
+  notify: () => void;
+};
+
+export function createPullRequestMirror({
+  db, store, jira, projectIssue, meta, boardProbeMs, githubOptions, notify,
+}: PullRequestMirrorOptions) {
+  /** Which issues have pull requests, by Jira's development index; the Development field each issue carries lags it. */
+  const linkedPrs = linkedPullRequests(meta);
+  /** The pull requests GitHub links to Jira keys (branch name, title, or description after a magic word), for organisations Jira's
+   *  GitHub app doesn't cover. */
+  const github = gitHubPullRequests(db, githubOptions);
+  /** The pull request URLs Jira's development panel lists, per issue, read where GitHub links the same issue, so a pull request both
+   *  link counts once. */
+  const jiraPrUrls = new Map<string, string[]>();
+  /** The number of each issue's one pull request by Jira's development detail, for its badge's first paint. */
+  const prNumbers = pullRequestNumbers(db);
+  /** An issue's pull requests by Jira alone: its Development field, with the development index's say on whether it has any. */
+  const jiraSlimOf = (raw: unknown, boards: number[]) => linkedPrs.apply(projectIssue(raw), boards);
+  /** An issue as the board and search read it: Jira's pull requests, with GitHub's added, and the one pull request's number
+   *  (GitHub's, else Jira's detail's) in the same row as the count, so one board update brings both. `boards` hold it (pull
+   *  request links are read per board). */
+  const slimOf = (raw: unknown, boards: number[]) => {
+    const slim = jiraSlimOf(raw, boards),
+      fromGitHub = github.forKey(slim.key);
+    return withPullRequestNumber(
+      withGitHubPullRequests(slim, fromGitHub, jiraPrUrls.get(slim.key)),
+      fromGitHub,
+      prNumbers.apply(slim.key, slim),
+    );
+  };
+
+  /** Re-projects the stored issues' pull request count, state and number. Returns whether any changed. */
+  function reprojectPullRequests(rows: { key: string; slim: string; full: string }[]) {
+    const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
+    let changed = false;
+    db.transaction(() => {
+      for (const row of rows) {
+        // From the stored Jira record, so an issue the index links again gets the field's own count and state back.
+        const slim = JSON.parse(row.slim),
+          next = slimOf(JSON.parse(row.full), store.boardsOf(row.key));
+        if (next.prCount === slim.prCount && next.prStatus === slim.prStatus && next.prNumber === slim.prNumber) continue;
+        update.run(
+          JSON.stringify({ ...slim, prCount: next.prCount, prStatus: next.prStatus, prNumber: next.prNumber }),
+          row.key,
+        );
+        changed = true;
+      }
+    })();
+    return changed;
+  }
+  const prsProbed = new Map<number, number>();
+  /** Re-reads which of the board's issues Jira's development index links pull requests to, on the probe's cadence, and re-projects
+   *  the issues whose answer changed. Linking a pull request leaves an issue's `updated` alone, so the sync never re-reads it, and
+   *  its Development field can say none. Returns whether any issue changed. */
+  async function syncLinkedPullRequests(board: number) {
+    if (Date.now() - (prsProbed.get(board) ?? 0) < boardProbeMs) return false;
+    prsProbed.set(board, Date.now());
+    const keys = await linkedPrs.refresh(jira, board);
+    const rows = store
+      .rowsOn(board)
+      .filter((row) => !keys || keys.includes(row.key));
+    return reprojectPullRequests(rows);
+  }
+
+  /** Jira panels read per GitHub poll for issues both sources link. */
+  const OVERLAP_READS = 5;
+  /** Reads Jira's pull request URLs for issues GitHub links that Jira links too, a few per poll, so their count is the union. */
+  async function readOverlaps() {
+    const keys = store.rowsByKeys(github.keys().filter((key) => !jiraPrUrls.has(key)))
+      .filter((row) => jiraSlimOf(JSON.parse(row.full), store.boardsOf(row.key)).prCount)
+      .slice(0, OVERLAP_READS);
+    for (const row of keys) jiraPrUrls.set(row.key, (await readPullRequests(jira, row.key)).map((pr) => pr.url));
+    return reprojectPullRequests(keys);
+  }
+
+  /** Jira development details read per poll for the number of an issue's one pull request. */
+  const NUMBER_READS = 5;
+  /** After a detail read fails, that issue waits this long, and every other one a minute (Jira refusing or rate limiting). */
+  const NUMBER_RETRY_MS = 10 * 60_000,
+    NUMBER_PAUSE_MS = 60_000;
+  /** With nothing due at the last look and no board change since, the issues are looked over again only this often. */
+  const NUMBER_IDLE_MS = 30_000;
+  const numberFailed = new Map<string, number>();
+  let numbersBusy = false,
+    numbersPaused = 0,
+    numbersIdleSince = 0;
+  /** Reads Jira's development detail for a few issues with one pull request whose number neither GitHub nor an earlier read gave
+   *  (or whose Jira count or state moved since), beside the board loop and never holding it up, then re-projects them and tells open
+   *  tabs. Until it lands the badge keeps the number's room (card-badges.tsx). Reads only. */
+  function readPullRequestNumbers(boardsChanged: boolean) {
+    const now = Date.now();
+    if (numbersBusy || now < numbersPaused || (!boardsChanged && now - numbersIdleSince < NUMBER_IDLE_MS)) return;
+    const due = db
+      .query<{ key: string; status: string | null }, []>(
+        "SELECT key, json_extract(slim, '$.prStatus') AS status FROM issues WHERE json_extract(slim, '$.prCount') = 1",
+      )
+      .all()
+      // GitHub names its own pull request's number; with none from GitHub the row's count and state are Jira's alone.
+      .filter(({ key }) => !github.forKey(key).length && now - (numberFailed.get(key) ?? 0) > NUMBER_RETRY_MS)
+      .map(({ key, status }) => ({ key, jira: { prCount: 1, prStatus: (status ?? undefined) as PullRequest["status"] | undefined } }))
+      .filter(({ key, jira }) => prNumbers.stale(key, jira))
+      .slice(0, NUMBER_READS);
+    if (!due.length) return void (numbersIdleSince = now);
+    numbersIdleSince = 0;
+    numbersBusy = true;
+    void (async () => {
+      for (const { key, jira: at } of due) {
+        try {
+          prNumbers.set(key, at, singlePullRequestNumber(await readPullRequests(jira, key)));
+        } catch (e) {
+          numberFailed.set(key, Date.now());
+          numbersPaused = Date.now() + NUMBER_PAUSE_MS;
+          console.error(`[prs] ${key}:`, String((e as Error)?.message ?? e).slice(0, 200));
+          break;
+        }
+      }
+      if (reprojectPullRequests(store.rowsByKeys(due.map((d) => d.key)))) notify();
+    })().finally(() => (numbersBusy = false));
+  }
+
+  let githubPolled = 0,
+    githubBusy = false,
+    /** The last poll's error, logged once until the source reads again (no token, or GitHub's rate limit spent). */
+    githubError = "";
+  /** Reads GitHub's changed pull requests every `GITHUB_POLL_MS`, beside the board loop and never holding it up (the first poll reads
+   *  the backfill window), then re-projects the issues whose pull requests changed and tells open tabs. */
+  function syncGitHub() {
+    if (githubBusy || Date.now() - githubPolled < GITHUB_POLL_MS) return;
+    githubBusy = true;
+    githubPolled = Date.now();
+    void github
+      .refresh()
+      .then(async (keys) => {
+        githubError = "";
+        if (keys.length) console.log(`[github] pull requests changed on ${keys.length} keys`);
+        const changed = reprojectPullRequests(store.rowsByKeys(keys));
+        if ((await readOverlaps()) || changed) notify();
+      })
+      .catch((e) => {
+        const message = e instanceof GitHubPaused ? "paused" : String(e?.message ?? e).slice(0, 200);
+        if (message !== githubError) console.error("[github]", e instanceof GitHubPaused ? e.message : message);
+        githubError = message;
+      })
+      .finally(() => (githubBusy = false));
+  }
+
+  /** The issue's pull requests from Jira's development panel and from GitHub, one per URL, read when a card's pull request badge
+   *  asks. Jira's list also settles the issue's count where both link the same pull request. When Jira can't answer, GitHub's stand. */
+  async function pullRequests(key: string) {
+    const fromGitHub = github.forKey(key);
+    // Jira's count and state as they were when the detail was asked for: the number read is stored for them.
+    const [row] = store.rowsByKeys([key]);
+    const at = row && jiraSlimOf(JSON.parse(row.full), store.boardsOf(key));
+    const fromJira = await readPullRequests(jira, key).catch((error) => {
+      if (!fromGitHub.length) throw error;
+      return undefined;
+    });
+    if (fromJira) {
+      if (fromGitHub.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
+      if (at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));
+      if (reprojectPullRequests(store.rowsByKeys([key]))) notify();
+    }
+    return mergePullRequests(fromJira ?? [], fromGitHub);
+  }
+
+  return {
+    project: slimOf,
+    refreshBoard: syncLinkedPullRequests,
+    read: pullRequests,
+    poll(boardsChanged: boolean) {
+      syncGitHub();
+      readPullRequestNumbers(boardsChanged);
+    },
+  };
+}

@@ -123,6 +123,14 @@ export function issueStore(db: Database) {
           "SELECT i.key, i.slim, i.full FROM issues i JOIN issue_boards m ON m.key = i.key WHERE m.board = ?",
         )
         .all(board),
+    rowsByKeys: (keys: string[]) =>
+      keys.length
+        ? db
+            .query<{ key: string; slim: string; full: string }, string[]>(
+              `SELECT key, slim, full FROM issues WHERE key IN (${keys.map(() => "?").join(",")})`,
+            )
+            .all(...keys)
+        : [],
     /** Every issue on the configured `boards`, and every issue kept on no board, as JSON with its `boards`. Issues only on other
      *  boards (removed from the sidebar, until the next start forgets them) are left out. */
     slims: (boards: readonly number[]) => listed<{ key: string; slim: string }>(boards, "i.key, i.slim").map((r) => r.slim),

@@ -7,15 +7,8 @@ import { boardFromInput, boardProject, withoutAddedBoard } from "./config";
 import type { Board } from "@/shared/issue-model";
 import { detailCache } from "./detail-cache";
 import { historyCache, readHistory } from "./issue-history";
-import { linkedPullRequests, pullRequestNumbers, readPullRequests } from "./pull-requests";
-import { gitHubClient, gitHubConfiguration, gitHubPullRequests, gitHubToken, GitHubPaused } from "./github-pull-requests";
-import {
-  mergePullRequests,
-  singlePullRequestNumber,
-  withGitHubPullRequests,
-  withPullRequestNumber,
-  type PullRequest,
-} from "@/shared/pull-requests";
+import { gitHubClient, gitHubConfiguration, gitHubToken } from "./github-pull-requests";
+import { createPullRequestMirror } from "./pull-request-mirror";
 import { createPropertyCache } from "./property-cache";
 import { attachmentGateway, jiraAttachmentReader } from "@/shared/attachment-media";
 import { cachePath, saveAddedBoard, serverAuth } from "./server-config";
@@ -59,7 +52,6 @@ const ACTIVE_POLL_MS = 5_000; // a tab is open and visible
 const IDLE_POLL_MS = 60_000; // no tab open: keep the mirror warm
 const OPEN_ISSUE_POLL_MS = 3_000;
 const PROBE_MS = 30_000; // the deleted-issue count check
-const GITHUB_POLL_MS = 30_000; // GitHub's pull requests: one search per poll once the backfill is read
 const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
 const PAGE = 100;
 const PARALLEL = 4;
@@ -114,33 +106,16 @@ const getMeta = (k: string) =>
   db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
 const setMeta = (k: string, v: string) =>
   db.query("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(k, v);
-/** Which issues have pull requests, by Jira's development index; the Development field each issue carries lags it. */
-const linkedPrs = linkedPullRequests({ get: getMeta, set: setMeta });
-/** The pull requests GitHub links to Jira keys (branch name, title, or description after a magic word), for organisations Jira's
- *  GitHub app doesn't cover. */
-const github = gitHubPullRequests(db, {
-  client: gitHubClient(() => gitHubToken()),
-  ...gitHubConfiguration(),
+const pullRequestMirror = createPullRequestMirror({
+  db,
+  store,
+  jira,
+  projectIssue: (raw) => projection.slim(raw),
+  meta: { get: getMeta, set: setMeta },
+  boardProbeMs: PROBE_MS,
+  githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
+  notify: () => notify(),
 });
-/** The pull request URLs Jira's development panel lists, per issue, read where GitHub links the same issue, so a pull request both
- *  link counts once. */
-const jiraPrUrls = new Map<string, string[]>();
-/** The number of each issue's one pull request by Jira's development detail, for its badge's first paint. */
-const prNumbers = pullRequestNumbers(db);
-/** An issue's pull requests by Jira alone: its Development field, with the development index's say on whether it has any. */
-const jiraSlimOf = (raw: any, boards: number[]) => linkedPrs.apply(projection.slim(raw), boards);
-/** An issue as the board and search read it: Jira's pull requests, with GitHub's added, and the one pull request's number
- *  (GitHub's, else Jira's detail's) in the same row as the count, so one board update brings both. `boards` hold it (pull
- *  request links are read per board). */
-const slimOf = (raw: any, boards: number[]) => {
-  const slim = jiraSlimOf(raw, boards),
-    fromGitHub = github.forKey(slim.key);
-  return withPullRequestNumber(
-    withGitHubPullRequests(slim, fromGitHub, jiraPrUrls.get(slim.key)),
-    fromGitHub,
-    prNumbers.apply(slim.key, slim),
-  );
-};
 const source = JSON.stringify({ site: configuration.site, email: configuration.email });
 if (getMeta("source") && getMeta("source") !== source)
   throw new Error(
@@ -162,7 +137,7 @@ const save = db.transaction((board: number, issues: any[], seen: number) => {
 /** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
  *  is kept on none. */
 const saveContent = (raw: any) =>
-  store.put({ key: raw.key, slim: slimOf(raw, store.boardsOf(raw.key)), full: raw });
+  store.put({ key: raw.key, slim: pullRequestMirror.project(raw, store.boardsOf(raw.key)), full: raw });
 
 /** Whether the mirror has the issue, reading it from Jira the first time something asks for it by key (kept-issues.ts). */
 const kept = keptIssues({
@@ -266,130 +241,6 @@ async function incrementalSync(board: number): Promise<string[]> {
   return keys;
 }
 
-/** Re-projects the stored issues' pull request count, state and number. Returns whether any changed. */
-function reprojectPullRequests(rows: { key: string; slim: string; full: string }[]) {
-  const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
-  let changed = false;
-  db.transaction(() => {
-    for (const row of rows) {
-      // From the stored Jira record, so an issue the index links again gets the field's own count and state back.
-      const slim = JSON.parse(row.slim),
-        next = slimOf(JSON.parse(row.full), store.boardsOf(row.key));
-      if (next.prCount === slim.prCount && next.prStatus === slim.prStatus && next.prNumber === slim.prNumber) continue;
-      update.run(
-        JSON.stringify({ ...slim, prCount: next.prCount, prStatus: next.prStatus, prNumber: next.prNumber }),
-        row.key,
-      );
-      changed = true;
-    }
-  })();
-  return changed;
-}
-const rowsOf = (keys: string[]) =>
-  keys.length
-    ? db
-        .query<{ key: string; slim: string; full: string }, string[]>(
-          `SELECT key, slim, full FROM issues WHERE key IN (${keys.map(() => "?").join(",")})`,
-        )
-        .all(...keys)
-    : [];
-
-const prsProbed = new Map<number, number>();
-/** Re-reads which of the board's issues Jira's development index links pull requests to, on the probe's cadence, and re-projects
- *  the issues whose answer changed. Linking a pull request leaves an issue's `updated` alone, so the sync never re-reads it, and
- *  its Development field can say none. Returns whether any issue changed. */
-async function syncLinkedPullRequests(board: number) {
-  if (Date.now() - (prsProbed.get(board) ?? 0) < PROBE_MS) return false;
-  prsProbed.set(board, Date.now());
-  const keys = await linkedPrs.refresh(jira, board);
-  const rows = store
-    .rowsOn(board)
-    .filter((row) => !keys || keys.includes(row.key));
-  return reprojectPullRequests(rows);
-}
-
-/** Jira panels read per GitHub poll for issues both sources link. */
-const OVERLAP_READS = 5;
-/** Reads Jira's pull request URLs for issues GitHub links that Jira links too, a few per poll, so their count is the union. */
-async function readOverlaps() {
-  const keys = rowsOf(github.keys().filter((key) => !jiraPrUrls.has(key)))
-    .filter((row) => jiraSlimOf(JSON.parse(row.full), store.boardsOf(row.key)).prCount)
-    .slice(0, OVERLAP_READS);
-  for (const row of keys) jiraPrUrls.set(row.key, (await readPullRequests(jira, row.key)).map((pr) => pr.url));
-  return reprojectPullRequests(keys);
-}
-
-/** Jira development details read per poll for the number of an issue's one pull request. */
-const NUMBER_READS = 5;
-/** After a detail read fails, that issue waits this long, and every other one a minute (Jira refusing or rate limiting). */
-const NUMBER_RETRY_MS = 10 * 60_000,
-  NUMBER_PAUSE_MS = 60_000;
-/** With nothing due at the last look and no board change since, the issues are looked over again only this often. */
-const NUMBER_IDLE_MS = 30_000;
-const numberFailed = new Map<string, number>();
-let numbersBusy = false,
-  numbersPaused = 0,
-  numbersIdleSince = 0;
-/** Reads Jira's development detail for a few issues with one pull request whose number neither GitHub nor an earlier read gave
- *  (or whose Jira count or state moved since), beside the board loop and never holding it up, then re-projects them and tells open
- *  tabs. Until it lands the badge keeps the number's room (card-badges.tsx). Reads only. */
-function readPullRequestNumbers(boardsChanged: boolean) {
-  const now = Date.now();
-  if (numbersBusy || now < numbersPaused || (!boardsChanged && now - numbersIdleSince < NUMBER_IDLE_MS)) return;
-  const due = db
-    .query<{ key: string; status: string | null }, []>(
-      "SELECT key, json_extract(slim, '$.prStatus') AS status FROM issues WHERE json_extract(slim, '$.prCount') = 1",
-    )
-    .all()
-    // GitHub names its own pull request's number; with none from GitHub the row's count and state are Jira's alone.
-    .filter(({ key }) => !github.forKey(key).length && now - (numberFailed.get(key) ?? 0) > NUMBER_RETRY_MS)
-    .map(({ key, status }) => ({ key, jira: { prCount: 1, prStatus: (status ?? undefined) as PullRequest["status"] | undefined } }))
-    .filter(({ key, jira }) => prNumbers.stale(key, jira))
-    .slice(0, NUMBER_READS);
-  if (!due.length) return void (numbersIdleSince = now);
-  numbersIdleSince = 0;
-  numbersBusy = true;
-  void (async () => {
-    for (const { key, jira: at } of due) {
-      try {
-        prNumbers.set(key, at, singlePullRequestNumber(await readPullRequests(jira, key)));
-      } catch (e) {
-        numberFailed.set(key, Date.now());
-        numbersPaused = Date.now() + NUMBER_PAUSE_MS;
-        console.error(`[prs] ${key}:`, String((e as Error)?.message ?? e).slice(0, 200));
-        break;
-      }
-    }
-    if (reprojectPullRequests(rowsOf(due.map((d) => d.key)))) notify();
-  })().finally(() => (numbersBusy = false));
-}
-
-let githubPolled = 0,
-  githubBusy = false,
-  /** The last poll's error, logged once until the source reads again (no token, or GitHub's rate limit spent). */
-  githubError = "";
-/** Reads GitHub's changed pull requests every `GITHUB_POLL_MS`, beside the board loop and never holding it up (the first poll reads
- *  the backfill window), then re-projects the issues whose pull requests changed and tells open tabs. */
-function syncGitHub() {
-  if (githubBusy || Date.now() - githubPolled < GITHUB_POLL_MS) return;
-  githubBusy = true;
-  githubPolled = Date.now();
-  void github
-    .refresh()
-    .then(async (keys) => {
-      githubError = "";
-      if (keys.length) console.log(`[github] pull requests changed on ${keys.length} keys`);
-      const changed = reprojectPullRequests(rowsOf(keys));
-      if ((await readOverlaps()) || changed) notify();
-    })
-    .catch((e) => {
-      const message = e instanceof GitHubPaused ? "paused" : String(e?.message ?? e).slice(0, 200);
-      if (message !== githubError) console.error("[github]", e instanceof GitHubPaused ? e.message : message);
-      githubError = message;
-    })
-    .finally(() => (githubBusy = false));
-}
-
 const probed = new Map<number, number>();
 /** Returns whether the mirror changed. */
 async function syncBoard(board: number) {
@@ -450,13 +301,12 @@ async function loop() {
           (changed) => (recordSync(b), changed),
           (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
         );
-        const prs = await syncLinkedPullRequests(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
+        const prs = await pullRequestMirror.refreshBoard(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
         return synced || prs;
       }),
     );
     if (changed.includes(true)) notify();
-    syncGitHub();
-    readPullRequestNumbers(changed.includes(true));
+    pullRequestMirror.poll(changed.includes(true));
     void unseenChanged().then(
       (moved) => moved && live.clients.size && notify("inbox"),
       (e) => console.error("[inbox]", String(e).slice(0, 200)),
@@ -521,7 +371,7 @@ export async function start() {
         .all();
       const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
       for (const row of rows)
-        update.run(JSON.stringify(slimOf(JSON.parse(row.full), store.boardsOf(row.key))), row.key);
+        update.run(JSON.stringify(pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key))), row.key);
       setMeta("slim-version", SLIM_VERSION);
     })();
   }
@@ -714,7 +564,7 @@ const children = keptChildren({
  *  children no board holds are read alongside, and open tabs hear when one arrives. */
 export const issue = async (key: string) => {
   if (!(await kept(key))) return undefined;
-  const [row] = rowsOf([key]);
+  const [row] = store.rowsByKeys([key]);
   void children(key, row && JSON.parse(row.slim).level).then(
     (saved) => saved && notify(),
     (e) => console.error(`[sync] children of ${key}:`, String(e).slice(0, 200)),
@@ -741,24 +591,7 @@ const histories = historyCache(
 );
 /** The issue's whole Jira changelog for its Activity, read apart from the details so it never holds up their first paint. */
 export const history = async (key: string) => ((await kept(key)) ? histories(key) : undefined);
-/** The issue's pull requests from Jira's development panel and from GitHub, one per URL, read when a card's pull request badge
- *  asks. Jira's list also settles the issue's count where both link the same pull request. When Jira can't answer, GitHub's stand. */
-export async function pullRequests(key: string) {
-  const fromGitHub = github.forKey(key);
-  // Jira's count and state as they were when the detail was asked for: the number read is stored for them.
-  const [row] = rowsOf([key]);
-  const at = row && jiraSlimOf(JSON.parse(row.full), store.boardsOf(key));
-  const fromJira = await readPullRequests(jira, key).catch((error) => {
-    if (!fromGitHub.length) throw error;
-    return undefined;
-  });
-  if (fromJira) {
-    if (fromGitHub.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
-    if (at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));
-    if (reprojectPullRequests(rowsOf([key]))) notify();
-  }
-  return mergePullRequests(fromJira ?? [], fromGitHub);
-}
+export const pullRequests = pullRequestMirror.read;
 /** Re-read one issue from Jira after a write, so reads and the next client poll see Jira's truth. Null when it no longer exists. */
 export async function refresh(
   key: string,
@@ -785,7 +618,7 @@ export async function refresh(
   saveContent(raw);
   db.query("DELETE FROM issue_details WHERE key = ?").run(raw.key);
   const [full, w] = await Promise.all([details.read(raw.key, true), watching]),
-    issue = { boards: BOARDS.filter((b) => held.includes(b)), ...slimOf(raw, held) };
+    issue = { boards: BOARDS.filter((b) => held.includes(b)), ...pullRequestMirror.project(raw, held) };
   const { watchers, watchersComplete } = watcherList(w);
   propertyCache.storeWatchers(key, { watchers, watchersComplete });
   notify(); // other tabs see the write

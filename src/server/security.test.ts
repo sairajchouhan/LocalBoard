@@ -4,6 +4,8 @@ import { canWrite, jira } from "./jira";
 import { isLocalRequest, localOnly } from "@/shared/local-request";
 import { remoteImage } from "./remote-image";
 import { viewRepository } from "./view-repository";
+import { normalizeSiteInput } from "./setup-service";
+import { isValidInstanceName } from "./instance-files";
 
 describe("security and safety boundaries", () => {
   test("canWrite blocks writes outside production, with JIRA_WRITES=off, or for non-configured sites", () => {
@@ -115,5 +117,21 @@ describe("security and safety boundaries", () => {
       const res = await remoteImage(bad);
       expect(res.status).toBe(400);
     }
+  });
+
+  test("normalizeSiteInput rejects embedded URL credentials and non-HTTPS schemes", () => {
+    expect(() => normalizeSiteInput("https://user:secret@team.atlassian.net")).toThrow(
+      "Jira site URL must not include credentials.",
+    );
+    expect(() => normalizeSiteInput("http://team.atlassian.net")).toThrow("Jira site URL must use https://.");
+    expect(() => normalizeSiteInput("javascript:alert(1)")).toThrow();
+  });
+
+  test("isValidInstanceName blocks path traversal and hidden directory names", () => {
+    for (const bad of ["", ".", "..", "../work", "a/b", "a\\b", ".hidden", "work space"]) {
+      expect(isValidInstanceName(bad)).toBe(false);
+    }
+    expect(isValidInstanceName("personal")).toBe(true);
+    expect(isValidInstanceName("team_1-dev")).toBe(true);
   });
 });

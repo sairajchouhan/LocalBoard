@@ -8,6 +8,8 @@ import { LEDGER_MAX_AGE_MS, writeLedger } from "./write-ledger";
 import { viewRepository } from "./view-repository";
 import { DETAIL_CACHE_VERSION, detailCache } from "./detail-cache";
 import { HISTORY_CACHE_VERSION, historyCache } from "./issue-history";
+import { createMediaCaches } from "./media-caches";
+import { createClientProfile } from "./client-profile";
 import { defaultPreferences } from "@/shared/view-model";
 import type { SavedView } from "@/shared/saved-view-model";
 import { savedViewClient } from "@/client/features/views/saved-view-client";
@@ -316,6 +318,98 @@ describe("detailCache and historyCache (real SQLite)", () => {
     expect(db.query<{ v: string }, []>("SELECT v FROM meta WHERE k = 'history-version'").get()?.v).toBe(
       HISTORY_CACHE_VERSION,
     );
+    db.close();
+  });
+});
+
+describe("mediaCaches and clientProfile (real SQLite persistence across reopen)", () => {
+  test("createMediaCaches prunes old avatars and resolves persisted attachment_media across reopen", async () => {
+    const path = tempDbPath("media-caches");
+    const mediaUuid = "11111111-2222-3333-4444-555555555555";
+    let now = 100;
+    const make = (db: Database) =>
+      createMediaCaches({
+        db,
+        site: "https://team.atlassian.net",
+        auth: { site: "https://team.atlassian.net", email: "a@b.com", token: "tok" },
+        readIssue: async () => ({
+          key: "TEST-1",
+          fields: {
+            description: {
+              type: "doc",
+              version: 1,
+              content: [{ type: "media", attrs: { id: mediaUuid, type: "file" } }],
+            },
+            attachment: [{ id: "10", filename: "shot.png", mimeType: "image/png", size: 4 }],
+          },
+        }),
+        jira: async () => Response.json({}).json(),
+        maxImages: 2,
+        now: () => now,
+      });
+
+    let db = new Database(path, { create: true, strict: true });
+    let caches = make(db);
+    caches.imageCache.set("https://team.atlassian.net/a.png", "image/png", new Uint8Array([1]));
+    now = 200;
+    caches.imageCache.set("https://team.atlassian.net/b.png", "image/png", new Uint8Array([2]));
+    now = 300;
+    caches.imageCache.set("https://team.atlassian.net/c.png", "image/png", new Uint8Array([3]));
+    db.query("INSERT INTO attachment_media VALUES (?, ?)").run("10", mediaUuid);
+    db.close();
+
+    db = new Database(path, { create: true, strict: true });
+    caches = make(db);
+    expect(caches.imageCache.get("https://team.atlassian.net/a.png")).toBeUndefined();
+    expect(caches.imageCache.get("https://team.atlassian.net/b.png")?.body).toEqual(new Uint8Array([2]));
+    expect(caches.imageCache.get("https://team.atlassian.net/c.png")?.body).toEqual(new Uint8Array([3]));
+    expect(await caches.media.identify("10")).toBe(mediaUuid);
+    expect(await caches.media.resolve("TEST-1", mediaUuid)).toMatchObject({
+      id: "10",
+      name: "shot.png",
+      mediaId: mediaUuid,
+    });
+    db.close();
+  });
+
+  test("createClientProfile persists profile in SQLite meta and falls back offline after reopen", async () => {
+    const path = tempDbPath("profile");
+    const metaFor = (db: Database) => {
+      db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+      return {
+        get: (k: string) => db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v,
+        set: (k: string, v: string) => void db.query("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(k, v),
+      };
+    };
+
+    let db = new Database(path, { create: true, strict: true });
+    let reads = 0;
+    const gate = Promise.withResolvers<unknown>();
+    const online = createClientProfile({
+      site: "https://team.atlassian.net",
+      meta: metaFor(db),
+      jira: async () => {
+        reads++;
+        return gate.promise;
+      },
+    });
+    const first = online();
+    const second = online();
+    expect(reads).toBe(1);
+    gate.resolve({ accountId: "acc-1", displayName: "Alex Rivera" });
+    const [a, b] = await Promise.all([first, second]);
+    expect(a).toEqual(b);
+    db.close();
+
+    db = new Database(path, { create: true, strict: true });
+    const offline = createClientProfile({
+      site: "https://team.atlassian.net",
+      meta: metaFor(db),
+      jira: async () => {
+        throw new Error("Offline");
+      },
+    });
+    expect(await offline()).toEqual(a);
     db.close();
   });
 });

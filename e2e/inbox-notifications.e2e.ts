@@ -138,6 +138,7 @@ test("53. mark all as read, then undo, and Jira receives both", async ({ page, a
   for (const key of ["TEST-2", "TEST-1", "TEST-3", "TEST-6", "OUT-9"]) await expect(row(page, "Read", key)).toBeVisible();
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox");
   await expect(page.locator('link[rel="icon"][data-unread-favicon]')).toHaveCount(0);
+  await expect(page.locator('link[rel="icon"]:not([data-unread-favicon])').first()).toBeAttached();
   await expect.poll(() => jiraUnread(fixtureUrl)).toEqual([]);
   expect(await inboxWrites(app)).toContainEqual({ action: "read-all" });
 

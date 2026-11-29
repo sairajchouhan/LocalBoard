@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
@@ -103,6 +103,26 @@ const MODELS: ModelRun[] = [
   },
 ];
 
+function findJava(): string {
+  const fromEnv = process.env.JAVA_HOME && join(process.env.JAVA_HOME, "bin/java");
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  try {
+    if (Bun.spawnSync(["java", "-version"], { stdout: "ignore", stderr: "ignore" }).exitCode === 0) return "java";
+  } catch {}
+  const miseRoot = join(process.env.HOME ?? "", ".local/share/mise/installs/java");
+  if (existsSync(miseRoot)) {
+    for (const entry of readdirSync(miseRoot).sort().reverse()) {
+      for (const rel of ["Contents/Home/bin/java", "bin/java"]) {
+        const candidate = join(miseRoot, entry, rel);
+        if (existsSync(candidate)) return candidate;
+      }
+    }
+  }
+  return "java";
+}
+
+const JAVA = findJava();
+
 function runTlc(jar: string, spec: string, config: string, workdir: string) {
   const localSpec = join(workdir, basename(spec));
   const localCfg = join(workdir, basename(config));
@@ -110,7 +130,7 @@ function runTlc(jar: string, spec: string, config: string, workdir: string) {
   if (config !== localCfg) copyFileSync(config, localCfg);
   const proc = Bun.spawnSync(
     [
-      "java",
+      JAVA,
       "-XX:+UseParallelGC",
       "-cp",
       jar,

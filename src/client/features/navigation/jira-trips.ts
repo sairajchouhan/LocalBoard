@@ -1,5 +1,6 @@
+import { readStored } from "@/client/lib/browser-storage";
 import { get } from "@/client/state/store";
-import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, type JiraMessage, type Trip } from "@/shared/jira-trips";
+import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, parseTrip, type JiraMessage, type Trip } from "@/shared/jira-trips";
 
 /**
  * Records each trip to the Jira site this app is connected to (shared/jira-trips.ts). Every link the browser follows is seen
@@ -13,13 +14,12 @@ const QUEUE = "better-jira:trips",
   RETRY_WAIT = 5000,
   KEPT = 1000;
 
-const read = (): Trip[] => {
-  try {
-    return JSON.parse(localStorage.getItem(QUEUE) ?? "[]");
-  } catch {
-    return [];
-  }
-};
+const read = (): Trip[] =>
+  readStored<Trip[]>(
+    QUEUE,
+    (value) => (Array.isArray(value) ? value.map(parseTrip).filter((trip): trip is Trip => trip !== null) : []),
+    [],
+  );
 const write = (trips: Trip[]) => {
   try {
     if (trips.length) localStorage.setItem(QUEUE, JSON.stringify(trips.slice(-KEPT)));

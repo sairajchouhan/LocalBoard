@@ -11,6 +11,7 @@ const result = await Bun.build({
   entrypoints,
   outdir,
   plugins: [tailwind],
+  reactCompiler: true,
   minify: true,
   splitting: true,
   target: "browser",
@@ -19,6 +20,11 @@ const result = await Bun.build({
     "process.env.NODE_ENV": JSON.stringify("production"),
   },
 });
+
+if (!result.success) {
+  for (const log of result.logs) console.error(log);
+  process.exit(1);
+}
 
 for (const output of result.outputs) {
   console.log(

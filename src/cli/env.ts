@@ -1,10 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { credentialsPath } from "@/server/instance-files";
+import { credentialsPath, isValidInstanceName } from "@/server/instance-files";
 import { portNumber } from "@/server/config";
-
-const INSTANCE_NAME_RE = /^\w[\w.-]*$/;
 
 /** Root folder for standalone CLI config (`~/.config/better-jira`, or `$XDG_CONFIG_HOME/better-jira`). */
 export function defaultConfigRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
@@ -42,7 +40,7 @@ export function resolveInstancePaths(options: {
 } = {}): InstancePaths {
   const env = options.env ?? process.env;
   const instance = options.instance?.trim() || "default";
-  if (!INSTANCE_NAME_RE.test(instance)) {
+  if (!isValidInstanceName(instance)) {
     throw new Error(`Invalid instance name "${instance}": use letters, digits, ".", "-" and "_".`);
   }
   const configRoot = options.configRoot ? resolve(options.configRoot) : defaultConfigRoot(homedir(), env);

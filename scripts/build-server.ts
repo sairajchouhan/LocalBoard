@@ -31,7 +31,8 @@ if (!result.success) {
 }
 // `publicPath` makes chunk imports "/dist/app/x.js": a URL for the browser, but an absolute file path for the
 // server. Point the server's own chunks (everything its entry reaches) back at their sibling files.
-const serverImport = new RegExp(`(from\\s*|import\\s*\\(?\\s*)"/${outdir}/([^"]+)"`, "g");
+const escapedOutdir = outdir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const serverImport = new RegExp(`(from\\s*|import\\s*\\(?\\s*)"/${escapedOutdir}/([^"]+)"`, "g");
 const seen = new Set<string>();
 for (const queue = [path.basename(entry).replace(/\.[^.]+$/, ".js")]; queue.length; ) {
   const name = queue.pop()!;

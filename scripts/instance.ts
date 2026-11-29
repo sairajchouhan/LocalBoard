@@ -7,7 +7,7 @@
  *  moves the build, so a second copy of an instance doesn't overwrite the one already running. */
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { credentialsPath } from "../src/server/instance-files";
+import { credentialsPath, repoInstanceHome } from "../src/server/instance-files";
 
 const COMMANDS = ["start", "dev", "setup"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -39,11 +39,12 @@ function fail(problem: string): never {
 
 if (!COMMANDS.includes(command as Command)) fail(`Unknown command "${command ?? ""}".`);
 if (!target) fail("Name the instance to run.");
-const home = target.includes("/")
-  ? path.resolve(target)
-  : /^\w[\w.-]*$/.test(target)
-    ? path.join(instances, target)
-    : fail(`"${target}" isn't an instance name: use letters, digits, ".", "-" and "_".`);
+let home: string;
+try {
+  home = repoInstanceHome(root, target);
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
+}
 if (command === "setup") mkdirSync(home, { recursive: true });
 else if (!isFolder(home)) fail(`There is no instance at ${path.relative(root, home) || home}.`);
 

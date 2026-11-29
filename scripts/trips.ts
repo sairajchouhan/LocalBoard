@@ -1,6 +1,7 @@
 /** `bun run trips <name|path>`: what sent this instance's user back to Jira (src/shared/jira-trips.ts), most frequent first.
  *  Reads the instance's trips.jsonl, which its server writes; a name is `instances/<name>`, anything with a `/` a folder. */
 import path from "node:path";
+import { repoInstanceHome } from "../src/server/instance-files";
 import { groupTrips } from "../src/shared/jira-trips";
 
 const target = process.argv[2];
@@ -8,7 +9,13 @@ if (!target) {
   console.error("Usage: bun run trips <name>, where <name> is a folder in instances/ or a path to one.");
   process.exit(1);
 }
-const home = target.includes("/") ? path.resolve(target) : path.join(import.meta.dir, "..", "instances", target);
+let home: string;
+try {
+  home = repoInstanceHome(path.resolve(import.meta.dir, ".."), target);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+}
 const file = Bun.file(path.join(home, "trips.jsonl"));
 const groups = groupTrips((await file.exists()) ? await file.text() : "");
 if (!groups.length) {

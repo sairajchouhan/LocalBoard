@@ -68,3 +68,47 @@ test("terminal setup check reports a timeout with the setup error type", async (
   await expect(check).rejects.toBeInstanceOf(SetupError);
   await expect(check).rejects.toThrow("fixture.atlassian.net didn't answer in time");
 });
+
+test("interactive terminal setup reads all board pages past the browser pagination cap", async () => {
+  const boardPages: string[] = [];
+  const messages: string[] = [];
+  const answers = [site, account.JIRA_EMAIL, "301", "no"];
+  let saved: { boards?: number[] } | undefined;
+
+  await runSetup(false, {}, {}, {
+    fetch: async (url) => {
+      const { pathname, searchParams } = new URL(url);
+      if (pathname === "/rest/api/3/myself")
+        return Response.json({ accountId: "fixture-account", displayName: "Test User" });
+      if (pathname === "/rest/agile/1.0/board") {
+        boardPages.push(`${pathname}?${searchParams.toString()}`);
+        const startAt = Number(searchParams.get("startAt"));
+        if (startAt < 300) {
+          return Response.json({
+            isLast: false,
+            values: Array.from({ length: 50 }, (_, i) => ({
+              id: startAt + i + 1,
+              name: `Board ${startAt + i + 1}`,
+              type: "kanban",
+            })),
+          });
+        }
+        return Response.json({ isLast: true, values: [{ id: 301, name: "Final Board", type: "kanban" }] });
+      }
+      if (pathname === "/rest/agile/1.0/board/301")
+        return Response.json({ name: "Final Board", location: { projectKey: "FIN" } });
+      if (pathname === "/rest/api/3/mypermissions") return Response.json({ permissions: {} });
+      return Response.json({});
+    },
+    ask: async () => answers.shift() ?? "",
+    secret: async () => account.JIRA_TOKEN,
+    log: (line) => messages.push(line),
+    save: async (_credentials, local) => {
+      saved = local;
+    },
+  });
+
+  expect(boardPages).toHaveLength(7);
+  expect(messages.join("\n")).toContain("Your account can see 301 boards.");
+  expect(saved?.boards).toEqual([301]);
+});

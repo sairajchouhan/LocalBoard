@@ -2,7 +2,13 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { connectJiraAccount, normalizeSiteInput, saveInstanceSetup, verifySetupBoards } from "./setup-service";
+import {
+  connectJiraAccount,
+  normalizeSiteInput,
+  saveInstanceSetup,
+  searchSetupBoards,
+  verifySetupBoards,
+} from "./setup-service";
 
 describe("normalizeSiteInput", () => {
   test("accepts bare hostnames, https origins, and pasted Jira board URLs", () => {
@@ -61,6 +67,46 @@ describe("connectJiraAccount", () => {
     await expect(
       connectJiraAccount({ site: "https://wrong.example.com", email: "a@b.com", token: "bad" }, notJira401),
     ).rejects.toThrow(/doesn't answer as a Jira Cloud site/);
+  });
+
+  test("shares the bounded browser pagination caps for initial connect and board search", async () => {
+    const boardPaths: string[] = [];
+    const fakeFetch = async (url: string) => {
+      const parsed = new URL(url);
+      if (parsed.pathname === "/rest/api/3/myself") {
+        return Response.json({ accountId: "acc-1", displayName: "Alex Rivera" });
+      }
+      if (parsed.pathname === "/rest/agile/1.0/board") {
+        boardPaths.push(`${parsed.pathname}${parsed.search}`);
+        const startAt = Number(parsed.searchParams.get("startAt"));
+        return Response.json({
+          isLast: false,
+          values: Array.from({ length: 50 }, (_, i) => ({
+            id: startAt + i + 1,
+            name: `Board ${startAt + i + 1}`,
+          })),
+        });
+      }
+      return new Response("Not found", { status: 404 });
+    };
+
+    const connected = await connectJiraAccount(
+      { site: "https://team.atlassian.net", email: "alex@team.com", token: "tok-123" },
+      fakeFetch,
+    );
+    expect(boardPaths).toHaveLength(6);
+    expect(connected.partial).toBe(true);
+    expect(connected.boards).toHaveLength(300);
+
+    boardPaths.length = 0;
+    const searched = await searchSetupBoards(
+      { site: "https://team.atlassian.net", email: "alex@team.com", token: "tok-123", name: "Platform" },
+      fakeFetch,
+    );
+    expect(boardPaths).toHaveLength(4);
+    expect(boardPaths.every((path) => path.includes("name=Platform"))).toBe(true);
+    expect(searched.partial).toBe(true);
+    expect(searched.boards).toHaveLength(200);
   });
 });
 

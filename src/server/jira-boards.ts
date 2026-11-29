@@ -1,4 +1,9 @@
-import { sortAvailableBoards, type AvailableBoard, type AvailableBoardsResult } from "@/shared/available-board";
+import {
+  filterAvailableBoards,
+  sortAvailableBoards,
+  type AvailableBoard,
+  type AvailableBoardsResult,
+} from "@/shared/available-board";
 
 export type JiraRead = (path: string) => Promise<unknown>;
 
@@ -20,6 +25,9 @@ type RawBoardPage = {
 };
 
 const PAGE_SIZE = 50;
+const BROWSER_BROWSE_MAX_PAGES = 6;
+const BROWSER_SEARCH_MAX_PAGES = 4;
+const CATALOG_TTL_MS = 60_000;
 
 /**
  * Lists boards visible to this Jira account via `/rest/agile/1.0/board`.
@@ -61,4 +69,68 @@ export async function listJiraBoards(
   }
 
   return { boards: sortAvailableBoards([...byId.values()]), partial };
+}
+
+/** Bounded board listing policy shared by browser surfaces (setup wizard and Add space). */
+export function listBrowserJiraBoards(
+  read: JiraRead,
+  options: { name?: string } = {},
+): Promise<AvailableBoardsResult> {
+  const name = options.name?.trim() || "";
+  return listJiraBoards(read, {
+    name,
+    maxPages: name ? BROWSER_SEARCH_MAX_PAGES : BROWSER_BROWSE_MAX_PAGES,
+  });
+}
+
+/** Caches the browser's available Jira boards with live `added` markers and bounded server search fallback. */
+export function createJiraBoardCatalog({
+  read,
+  configuredBoards,
+  ttlMs = CATALOG_TTL_MS,
+  now = Date.now,
+}: {
+  read: JiraRead;
+  configuredBoards: () => readonly number[];
+  ttlMs?: number;
+  now?: () => number;
+}) {
+  let cached: { fetchedAt: number; result: AvailableBoardsResult } | null = null;
+  let inFlight: Promise<AvailableBoardsResult> | null = null;
+
+  const markAdded = (result: AvailableBoardsResult): AvailableBoardsResult => {
+    const added = new Set(configuredBoards());
+    return {
+      partial: result.partial,
+      boards: result.boards.map((board) => ({ ...board, added: added.has(board.id) })),
+    };
+  };
+
+  return async function availableBoards(
+    options: { name?: string; refresh?: boolean } = {},
+  ): Promise<AvailableBoardsResult> {
+    const name = options.name?.trim() || "";
+    const fresh = !options.refresh && cached !== null && now() - cached.fetchedAt < ttlMs;
+    if (name) {
+      if (fresh && cached && !cached.result.partial) {
+        return markAdded({
+          boards: filterAvailableBoards(cached.result.boards, name),
+          partial: false,
+        });
+      }
+      return markAdded(await listBrowserJiraBoards(read, { name }));
+    }
+    if (fresh && cached) return markAdded(cached.result);
+    if (!inFlight) {
+      inFlight = listBrowserJiraBoards(read)
+        .then((result) => {
+          cached = { fetchedAt: now(), result };
+          return result;
+        })
+        .finally(() => {
+          inFlight = null;
+        });
+    }
+    return markAdded(await inFlight);
+  };
 }

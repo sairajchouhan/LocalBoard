@@ -32,8 +32,6 @@ import { smartLinkCache } from "./smart-link";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
-import { listJiraBoards } from "./jira-boards";
-import { filterAvailableBoards, type AvailableBoardsResult } from "@/shared/available-board";
 
 const configuration = serverConfiguration();
 // `bun --hot` re-runs this module on every edit; the loops and the open tabs live on globalThis so they survive it.
@@ -402,46 +400,6 @@ export const boards = () =>
     const board = JSON.parse(getMeta(`config:${b}`) ?? "null");
     return board ? { ...board, removable: BOARDS.length > 1 } : null;
   }).filter(Boolean);
-
-const AVAILABLE_BOARDS_TTL_MS = 60_000;
-const AVAILABLE_BOARDS_MAX_PAGES = 6;
-let availableCache: { fetchedAt: number; result: AvailableBoardsResult } | null = null;
-let availableInFlight: Promise<AvailableBoardsResult> | null = null;
-
-const markAdded = (result: AvailableBoardsResult): AvailableBoardsResult => ({
-  partial: result.partial,
-  boards: result.boards.map((b) => ({ ...b, added: BOARDS.includes(b.id) })),
-});
-
-/** Lists Jira boards visible to this account so the user can add any space directly inside the app. */
-export async function availableBoards(
-  options: { name?: string; refresh?: boolean } = {},
-): Promise<AvailableBoardsResult> {
-  const name = options.name?.trim() || "";
-  const fresh =
-    !options.refresh && availableCache !== null && Date.now() - availableCache.fetchedAt < AVAILABLE_BOARDS_TTL_MS;
-  if (name) {
-    if (fresh && availableCache && !availableCache.result.partial) {
-      return markAdded({
-        boards: filterAvailableBoards(availableCache.result.boards, name),
-        partial: false,
-      });
-    }
-    return markAdded(await listJiraBoards(jira, { name, maxPages: 4 }));
-  }
-  if (fresh && availableCache) return markAdded(availableCache.result);
-  if (!availableInFlight) {
-    availableInFlight = listJiraBoards(jira, { maxPages: AVAILABLE_BOARDS_MAX_PAGES })
-      .then((result) => {
-        availableCache = { fetchedAt: Date.now(), result };
-        return result;
-      })
-      .finally(() => {
-        availableInFlight = null;
-      });
-  }
-  return markAdded(await availableInFlight);
-}
 
 /** Adds a board from a pasted link or ID: checked against Jira (reads only), mirrored, then saved for this site and pushed to open tabs. */
 export async function addBoard(input: string) {

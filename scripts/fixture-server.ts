@@ -15,7 +15,7 @@ import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed } from "../src/shared/inbox
 import { markGroup } from "./fixture-inbox";
 import { boardOps } from "./fixture-ops";
 import { boardFromInput } from "../src/server/config";
-import { filterAvailableBoards } from "../src/shared/available-board";
+import { filterAvailableBoards, type AvailableBoardsResult } from "../src/shared/available-board";
 import { avatarProxy, memoryAvatarCache } from "../src/shared/avatar-proxy";
 import { DESCRIPTION_CONFLICT } from "../src/shared/jira-ops";
 import { descriptionBases, textToAdf } from "../src/shared/document";
@@ -1532,7 +1532,7 @@ async function handle(req: Request) {
       body = {
         boards: filterAvailableBoards(available, url.searchParams.get("name") ?? ""),
         partial: false,
-      };
+      } satisfies AvailableBoardsResult;
     }
   } else if (path === "/api/boards")
     body =

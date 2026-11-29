@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AvailableBoard, AvailableBoardsResult } from "@/shared/available-board";
 import { boardFromInput, boardIDs, siteURL, type LocalSettings } from "./config";
 import { JiraError } from "./jira";
-import { listJiraBoards } from "./jira-boards";
+import { listBrowserJiraBoards } from "./jira-boards";
 import { TOKEN_PAGE } from "./jira-problem";
 import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "./setup-reader";
 import { instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
@@ -66,7 +66,7 @@ export async function connectJiraAccount(
     throw new Error(`${new URL(site).host} answered without an account. Check that the email and token are for this site.`);
   }
 
-  const { boards, partial } = await listJiraBoards((path) => read(path), { maxPages: 6 });
+  const { boards, partial } = await listBrowserJiraBoards((path) => read(path));
   return {
     site,
     user: {
@@ -89,7 +89,7 @@ export async function searchSetupBoards(
   const token = input.token.trim();
   if (!email || !token) throw new Error("Connect your Jira account first.");
   const read = setupReader({ site, email, token }, fetchImpl);
-  return listJiraBoards((path) => read(path), { name: input.name, maxPages: 4 });
+  return listBrowserJiraBoards((path) => read(path), { name: input.name });
 }
 
 /** Parses and verifies every chosen board ID or pasted Jira board link against Jira before saving setup. */

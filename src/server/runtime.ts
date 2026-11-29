@@ -9,6 +9,7 @@ import { remoteImage } from "./remote-image";
 import { applyOps, uploadAttachment, uploadFailure } from "./jira-writes";
 import { retryWriteResponse, writeJsonResponse } from "./write-response";
 import { jira, canWrite } from "./jira";
+import { createJiraBoardCatalog } from "./jira-boards";
 import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
 import { jiraProblem } from "./jira-problem";
@@ -23,6 +24,10 @@ export async function startRuntime(getServer: () => Server<undefined>) {
   await mirror.start();
   // The inbox's first page is read now, so the first browser to open it has rows at once (R4-inbox-D5).
   inbox.refreshKept();
+  const availableBoards = createJiraBoardCatalog({
+    read: jira,
+    configuredBoards: () => mirror.BOARDS,
+  });
 
   return {
     "/*": index,
@@ -50,7 +55,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
           const url = new URL(req.url);
           const name = url.searchParams.get("name")?.trim() || undefined;
           const refresh = url.searchParams.get("refresh") === "1";
-          return Response.json(await mirror.availableBoards({ name, refresh }));
+          return Response.json(await availableBoards({ name, refresh }));
         } catch (e) {
           return Response.json(
             { error: jiraProblem(e, serverConfiguration().site) },

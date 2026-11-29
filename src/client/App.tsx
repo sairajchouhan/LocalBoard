@@ -1,5 +1,5 @@
 import "./index.css";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { router, ui } from "@/client/features/navigation/app-navigation";
 import { AppRouterProvider } from "@/client/features/navigation/app-link";
@@ -7,7 +7,8 @@ import { ReminderPicker, ReminderDelivery } from "@/client/features/reminders/re
 import { InboxPushDelivery } from "@/client/features/inbox/desktop-notifications";
 import { get, useStore } from "@/client/state/store";
 import { chunkReload } from "@/client/lib/chunk-reload";
-import { preloadAtIdle } from "@/client/lib/loadable";
+import { loadable, preloadAtIdle } from "@/client/lib/loadable";
+import { lazyLoadable } from "@/client/lib/lazy-loadable";
 import { load, reloadAfterSetup } from "@/client/state/app-load";
 import { SetupWizard } from "@/client/features/setup/setup-wizard";
 import {
@@ -51,7 +52,10 @@ function Hotkeys() {
 const Devtools =
   process.env.NODE_ENV === "production"
     ? () => null
-    : lazy(() => import("@tanstack/react-router-devtools").then((m) => ({ default: m.TanStackRouterDevtools })));
+    : lazyLoadable(
+        loadable("router-devtools", () => import("@tanstack/react-router-devtools"), "skip"),
+        (m) => m.TanStackRouterDevtools,
+      );
 
 /** Waits for the boards, then for the router to show the address, so the first paint is the address's screen. Until then
  *  the boot shell (index.html #loading) stays over the page. A load that can't finish hands over to the boot screen, which

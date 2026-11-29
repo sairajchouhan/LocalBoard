@@ -12,6 +12,8 @@
     "better-jira/no-hardcoded-jira-type-name": "error",
     "better-jira/no-raw-popover-on-open-change": "error",
     "better-jira/no-raw-write-fetch": "error",
+    "better-jira/no-raw-react-lazy": "error",
+    "better-jira/no-raw-json-parse-storage": "error",
     "better-jira/no-prod-as-any": "error",
     "react/react-in-jsx-scope": "off",
     "react/refs": "warn",

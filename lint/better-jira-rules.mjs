@@ -2,7 +2,36 @@ import { dirname, posix } from "node:path";
 
 const isTestFile = (filename) => /\.(test|e2e|real)\.[cm]?[jt]sx?$/.test(filename);
 const isSrcFile = (filename) => filename.includes("/src/") || filename.startsWith("src/");
+const isClientFile = (filename) => filename.includes("/src/client/") || filename.startsWith("src/client/");
 const isWriteTransportFile = (filename) => filename.endsWith("/src/shared/write-transport.ts") || filename === "src/shared/write-transport.ts";
+const isLazyLoadableFile = (filename) => filename.endsWith("/src/client/lib/lazy-loadable.ts") || filename === "src/client/lib/lazy-loadable.ts";
+const isBrowserStorageFile = (filename) => filename.endsWith("/src/client/lib/browser-storage.ts") || filename === "src/client/lib/browser-storage.ts";
+
+function isStorageGetItem(node) {
+  if (!node) return false;
+  if (node.type === "CallExpression") {
+    const callee = node.callee;
+    if (callee?.type === "MemberExpression" && !callee.computed && callee.property?.type === "Identifier" && callee.property.name === "getItem") {
+      const obj = callee.object;
+      if (obj?.type === "Identifier" && (obj.name === "localStorage" || obj.name === "sessionStorage")) return true;
+      if (
+        obj?.type === "MemberExpression" &&
+        !obj.computed &&
+        obj.property?.type === "Identifier" &&
+        (obj.property.name === "localStorage" || obj.property.name === "sessionStorage")
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (node.type === "LogicalExpression") return isStorageGetItem(node.left) || isStorageGetItem(node.right);
+  if (node.type === "ConditionalExpression") return isStorageGetItem(node.consequent) || isStorageGetItem(node.alternate);
+  if (node.type === "ChainExpression" || node.type === "TSAsExpression" || node.type === "TSNonNullExpression" || node.type === "ParenthesizedExpression") {
+    return isStorageGetItem(node.expression);
+  }
+  return false;
+}
 
 const HARDCODED_JIRA_TYPES = new Set(["Subtask", "Sub-task", "subtask", "sub-task", "Epic"]);
 const TYPE_IDENTIFIERS = new Set(["type", "issueType", "issuetype", "parentType", "name"]);
@@ -153,6 +182,72 @@ export default {
                 node,
                 message:
                   "Do not call fetch() directly for Jira or inbox writes. Use sendWriteRequest() or fetchWriteEndpoint() from src/shared/write-transport.ts so Unreachable and 503 NoAnswer responses are retried instead of rolled back as refused.",
+              });
+            }
+          },
+        };
+      },
+    },
+    "no-raw-react-lazy": {
+      create(context) {
+        const filename = context.filename.replaceAll("\\", "/");
+        if (isTestFile(filename) || !isClientFile(filename) || isLazyLoadableFile(filename)) return {};
+        const lazyLocals = new Set();
+        const reactNamespaces = new Set(["React"]);
+        return {
+          ImportDeclaration(node) {
+            if (stringLiteralValue(node.source) !== "react") return;
+            for (const spec of node.specifiers ?? []) {
+              if (spec.type === "ImportSpecifier" && spec.imported?.name === "lazy" && spec.local?.name) {
+                lazyLocals.add(spec.local.name);
+              } else if ((spec.type === "ImportDefaultSpecifier" || spec.type === "ImportNamespaceSpecifier") && spec.local?.name) {
+                reactNamespaces.add(spec.local.name);
+              }
+            }
+          },
+          CallExpression(node) {
+            const callee = node.callee;
+            const isDirectLazy = callee?.type === "Identifier" && lazyLocals.has(callee.name);
+            const isMemberLazy =
+              callee?.type === "MemberExpression" &&
+              !callee.computed &&
+              callee.object?.type === "Identifier" &&
+              reactNamespaces.has(callee.object.name) &&
+              callee.property?.type === "Identifier" &&
+              callee.property.name === "lazy";
+            if (isDirectLazy || isMemberLazy) {
+              context.report({
+                node,
+                message:
+                  "Do not call React.lazy() directly in client code; an offline fetch failure permanently poisons it. Use lazyLoadable() from src/client/lib/lazy-loadable.ts (or useSyncExternalStore for non-Suspense node views like src/client/features/media/media-loader.tsx).",
+              });
+            }
+          },
+        };
+      },
+    },
+    "no-raw-json-parse-storage": {
+      create(context) {
+        const filename = context.filename.replaceAll("\\", "/");
+        if (isTestFile(filename) || !isClientFile(filename) || isBrowserStorageFile(filename)) return {};
+        return {
+          CallExpression(node) {
+            const callee = node.callee;
+            if (
+              callee?.type !== "MemberExpression" ||
+              callee.computed ||
+              callee.object?.type !== "Identifier" ||
+              callee.object.name !== "JSON" ||
+              callee.property?.type !== "Identifier" ||
+              callee.property.name !== "parse"
+            ) {
+              return;
+            }
+            if (isStorageGetItem(node.arguments[0])) {
+              context.report({
+                node,
+                message:
+                  "Do not parse browser storage inline with JSON.parse(localStorage/sessionStorage.getItem(...)). Use readStored(), readSessionStored(), or decodeStored() from src/client/lib/browser-storage.ts so corrupt entries fail per key without aborting callers.",
               });
             }
           },

@@ -12,6 +12,12 @@ export const state = (v) => ({
             ? "Settled read"
             : "Settled unread",
   Row: v.deleted ? "Deleted (undoable)" : v.undoAvailable ? "Active (undoable)" : "Active",
+  WarmCache:
+    v.keptPage === "stale_unread"
+      ? "Cached unread page"
+      : v.keptPage === "fresh_read"
+        ? "Cached read page"
+        : "Empty",
 });
 
 export const step = (action) => {
@@ -21,6 +27,8 @@ export const step = (action) => {
     SetNetworkOnline: "connection returns",
     UserMarksRead: "user marks row read",
     UserDeletesRow: "user deletes row",
+    StartServerFirstPage: "server starts reading first page",
+    FinishServerFirstPage: "server finishes reading first page",
     SendSucceeds: "Jira accepts mark",
     SendSucceedsRefetchFails: "Jira accepts mark, refetch fails",
     SendGetsNoAnswer: "server returns 503 NoAnswer",

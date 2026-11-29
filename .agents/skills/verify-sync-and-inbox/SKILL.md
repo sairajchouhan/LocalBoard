@@ -9,7 +9,7 @@ This skill checks two TLA+ models in `specs/` with TLC (`tla2tools.jar` v1.7.4) 
 
 ## Covered files and functions
 
-Last confirmed in sync with code at commit `dd3719a0`. Before moving this commit forward, confirm every guarded action in both `.tla` files still matches the real implementation below.
+Last confirmed in sync with code at commit `6d248beb`. Before moving this commit forward, confirm every guarded action in both `.tla` files still matches the real implementation below.
 
 - `specs/sync_protocol.tla` + `specs/sync_protocol.cfg` + `specs/sync_protocol.view.mjs`
   - `src/client/state/server-data.ts`: `fetchFull`, `preloadFull` (`writesAnswered(key) !== since` stale-read retry guard; commit `a0a7477c`)
@@ -22,7 +22,7 @@ Last confirmed in sync with code at commit `dd3719a0`. Before moving this commit
 - `specs/inbox_marks.tla` + `specs/inbox_marks.cfg` + `specs/inbox_marks.view.mjs`
   - `src/client/state/inbox-store.ts`: `markRead`, `applyConfirmedRead` (commit `bc38eacb`), `reach`, `restoreLocal`, `tidyLocal`, `resumeWrites`, `editPending` (commits `8a43e557`, `fbe2c7ea`, `6e330b6b`)
   - `src/client/features/inbox/inbox.ts`: `send`, `leaving` on `pagehide`
-  - `src/server/notifications.ts`: `mark`, `NoAnswer`
+  - `src/server/notifications.ts`: `mark`, `NoAnswer`, `firstPage`, `writing`, `kept` warm first-page cache (commits `67867ac4`, `a6856cc8`)
 
 ## Properties verified
 
@@ -35,6 +35,7 @@ Last confirmed in sync with code at commit `dd3719a0`. Before moving this commit
 - `PendingMarkMatchesLocal`: While an inbox mark is pending across offline or reload, the shown local state matches the pending target (harm: mark flickers back to unread).
 - `NoAnswerNeverDropsMark`: A `503 NoAnswer` from Jira's notification gateway never drops or rolls back an unconfirmed mark (harm: offline read/unread action silently lost).
 - `ConfirmedMarkNeverSnapsBack`: Once Jira accepts a read/unread mark, cached feed state matches Jira even if the follow-up feed refetch fails (harm: row snaps back to stale unread/read state).
+- `KeptPageNeverPredatesWrite`: A slow server `firstPage()` started before `writing()` settles never stores a pre-write unread page into the warm `kept` cache (harm: a newly opened tab renders stale unread rows after a mark already landed).
 
 ## Scope and bounds
 
@@ -44,8 +45,8 @@ Last confirmed in sync with code at commit `dd3719a0`. Before moving this commit
 ## How to run
 
 1. Check whether your change touches any file in **Covered files and functions**:
-   `git diff --name-only dd3719a0..HEAD`
-2. Run both models and verify all nine historical bug replays still fail TLC:
+   `git diff --name-only 6d248beb..HEAD`
+2. Run all models and verify every historical bug replay still fails TLC:
    `bun run verify:models --prove-bugs`
 3. Read every result (and inspect any counterexample path or state graph) with the `/statechart` skill, passing the matching `specs/*.tla`, `specs/*.cfg`, and `specs/*.view.mjs`.
 

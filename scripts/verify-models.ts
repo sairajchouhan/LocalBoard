@@ -99,6 +99,37 @@ const MODELS: ModelRun[] = [
         expectedInvariant: "ConfirmedMarkNeverSnapsBack",
         pastCommit: "bc38eacb",
       },
+      {
+        name: "stale-first-page-overwrites-kept-after-write",
+        bugFlag: "BUG_KEPT_STALE_AFTER_WRITE",
+        expectedInvariant: "KeptPageNeverPredatesWrite",
+        pastCommit: "a6856cc8",
+      },
+    ],
+  },
+  {
+    name: "lazy_recovery",
+    spec: join(ROOT, "specs/lazy_recovery.tla"),
+    config: join(ROOT, "specs/lazy_recovery.cfg"),
+    brokenVariants: [
+      {
+        name: "raw-react-lazy-permanently-poisoned",
+        bugFlag: "BUG_PERMANENT_POISON",
+        expectedInvariant: "RecoversAfterReconnect",
+        pastCommit: "a309814d",
+      },
+      {
+        name: "timer-reset-causes-react19-suspense-loop",
+        bugFlag: "BUG_TIMER_RESET_LOOP",
+        expectedInvariant: "NoRetryLoopWhileOffline",
+        pastCommit: "687b54f7",
+      },
+      {
+        name: "media-loader-notifies-before-assign",
+        bugFlag: "BUG_NOTIFY_BEFORE_ASSIGN",
+        expectedInvariant: "MediaViewRendersOnceLoaded",
+        pastCommit: "a309814d",
+      },
     ],
   },
 ];

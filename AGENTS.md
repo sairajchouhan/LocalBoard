@@ -31,7 +31,7 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 
 # Skills
 
-- Use only pstack (vendored in `.agents/skills/`) and this project's own skills in `.agents/skills/` (`deslop`, `verify-better-jira`, `verify-sync-and-inbox`, symlinked into `.claude/skills/` for Claude Code).
+- Use only pstack (vendored in `.agents/skills/`) and this project's own skills in `.agents/skills/` (`deslop`, `verify-better-jira`, `verify-sync-and-inbox`, `verify-lazy-recovery`, symlinked into `.claude/skills/` for Claude Code).
 - `.claude/settings.json` enforces this allowlist in Claude Code with `disableBundledSkills` and `skillOverrides`.
 - Start every subagent with T3 Code's `delegate_task`, never a harness's built-in subagent/Agent tool, even when a pstack skill says `Task` or `Agent`. Map each role from the pstack model rule below to `target`.
 

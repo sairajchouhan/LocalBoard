@@ -2,6 +2,7 @@ import { Component, createContext, use, type ErrorInfo, type ReactNode } from "r
 import { Button } from "@/client/components/button";
 import { EmptyState } from "@/client/components/empty-state";
 import { ChunkUnreachableError } from "@/client/lib/chunk-reload";
+import { resetFailedLazyLoadables } from "@/client/lib/lazy-loadable";
 
 /** What a fallback reads (`useFailure`): the error, and `reset` to render the children again. */
 export type Failure = { error: unknown; reset: () => void };
@@ -24,10 +25,14 @@ export class ErrorBoundary extends Component<
     return { error, failed: true };
   }
   override componentDidCatch(error: unknown, info: ErrorInfo) {
+    resetFailedLazyLoadables();
     console.error("[better-jira] render error", error, info.componentStack);
     this.props.onError?.(error);
   }
-  reset = () => this.setState({ error: undefined, failed: false });
+  reset = () => {
+    resetFailedLazyLoadables();
+    this.setState({ error: undefined, failed: false });
+  };
   override render() {
     if (!this.state.failed) return this.props.children;
     return <FailureContext value={{ error: this.state.error, reset: this.reset }}>{this.props.fallback}</FailureContext>;

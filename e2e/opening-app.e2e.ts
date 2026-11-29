@@ -80,3 +80,45 @@ test("5. a screen whose code can't load while offline shows a network error, not
   await error.getByRole("button", { name: "Reload" }).click();
   await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
 });
+
+test("5b. a lazy overlay whose code fails offline does not loop and recovers cleanly back online", async ({ page, app }) => {
+  const FILTER_CHUNK = /\/filter-menu-[^/]*\.js$/;
+  let offline = false;
+  let offlineRequests = 0;
+  let releaseHold!: () => void;
+  const hold = new Promise<void>((resolve) => (releaseHold = resolve));
+  await page.route(FILTER_CHUNK, async (route) => {
+    if (!offline) await hold;
+    if (offline) {
+      offlineRequests++;
+      // Small delay exercises React 19's client Suspense retry timing against timer-based lazy resets.
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await route.abort("internetdisconnected");
+    } else {
+      await route.continue();
+    }
+  });
+
+  await app.seed();
+  await expect(todoCard(page)).toBeVisible();
+
+  await page.context().setOffline(true);
+  offline = true;
+  releaseHold();
+
+  const filterButton = page.getByRole("button", { name: "Add filter" });
+  await filterButton.click();
+
+  // ErrorBoundary catches the offline rejection without looping and closes the popover with a toast.
+  // Closing the popover returns focus to the trigger (which may fire one onFocus prefetch), so assert a small bound.
+  const toast = page.getByRole("alert").filter({ hasText: "Something might be wrong with your internet connection." });
+  await expect(toast).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(offlineRequests).toBeLessThanOrEqual(4);
+
+  // Back online, opening the filter menu loads and renders cleanly.
+  offline = false;
+  await page.context().setOffline(false);
+  await filterButton.click();
+  await expect(page.getByPlaceholder("Add Filter…")).toBeVisible();
+});

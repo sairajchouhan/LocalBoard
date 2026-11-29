@@ -29,6 +29,7 @@ import { AppLoading, EmptyState, LoadingState } from "@/client/components/empty-
 import { NotFoundMessage } from "@/client/components/not-found";
 import { Button } from "@/client/components/button";
 import { ErrorBoundary, isNetworkError, NetworkError, SurfaceError } from "@/client/components/error-boundary";
+import { resetFailedLazyLoadables } from "@/client/lib/lazy-loadable";
 import { useStore } from "@/client/state/store";
 import { boardFor } from "@/shared/board-membership";
 
@@ -476,8 +477,12 @@ export function NotFound({ data }: Pick<NotFoundRouteProps, "data">) {
 }
 function RouteError({ error, reset }: ErrorComponentProps) {
   if (isNetworkError(error)) return <NetworkError error={error} className="absolute inset-0 z-10 bg-panel" />;
+  const retry = () => {
+    resetFailedLazyLoadables();
+    reset();
+  };
   return (
-    <EmptyState role="alert" title="Something went wrong" actions={<Button variant="secondary" size="medium" onClick={reset}>Try again</Button>} className="absolute inset-0 z-10 bg-panel">
+    <EmptyState role="alert" title="Something went wrong" actions={<Button variant="secondary" size="medium" onClick={retry}>Try again</Button>} className="absolute inset-0 z-10 bg-panel">
       <p>{error instanceof Error ? error.message : String(error)}</p>
     </EmptyState>
   );

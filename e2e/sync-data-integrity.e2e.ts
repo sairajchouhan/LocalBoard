@@ -202,36 +202,75 @@ test("57 a file put into a description offline is refused as Linear refuses it, 
   expect(await app.uploads()).toHaveLength(1);
 });
 
-test("57 an offline attachment attempt before media-renderer preloads does not poison online image rendering", async ({ page, app }) => {
-  await app.seed({ writable: true, jiraEdits: true });
-  await app.changeInJira({ key: "TEST-2", description: "Steps to reproduce" });
-  // Hold media-renderer while online so the idle preload cannot finish before offline, then abort it once offline
-  // (when navigator.onLine is false so retryImport does not treat it as an online stale-chunk reload).
+test("57 an offline media-renderer failure does not crash MediaView or poison online image rendering", async ({ page, app }) => {
+  // Install the hold BEFORE app.seed() so the idle preload cannot fetch media-renderer before we go offline.
   let offline = false;
+  let offlineAborts = 0;
   let releaseHold!: () => void;
   const hold = new Promise<void>((resolve) => (releaseHold = resolve));
-  await page.route("**/media-renderer-*.js", async (route) => {
+  await page.route(/\/media-renderer-[^/]*\.js$/, async (route) => {
     if (!offline) await hold;
-    if (offline) await route.abort("internetdisconnected");
-    else await route.continue();
+    if (offline) {
+      offlineAborts++;
+      await route.abort("internetdisconnected");
+    } else {
+      await route.continue();
+    }
+  });
+
+  await app.seed({ writable: true, jiraEdits: true, includeMedia: true });
+  await app.changeInJira({
+    key: "TEST-2",
+    description: {
+      type: "doc",
+      version: 1,
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Steps to reproduce" }] },
+        {
+          type: "mediaSingle",
+          attrs: { layout: "align-start", width: 320, widthType: "pixel" },
+          content: [
+            {
+              type: "media",
+              attrs: {
+                type: "file",
+                id: "22222222-2222-4222-8222-222222222222",
+                collection: "",
+                alt: "media-image.png",
+                width: 320,
+                height: 480,
+              },
+            },
+          ],
+        },
+      ],
+    },
   });
 
   await openIssue(page, "TEST-2", "Browser fixture 2");
-  await expect(description(page)).toHaveText("Steps to reproduce");
+  await expect(description(page)).toContainText("Steps to reproduce");
   await expect(description(page)).not.toHaveAttribute("aria-busy", "true");
+  await expect(description(page).locator("[data-media-loading]")).toBeVisible();
 
   await page.context().setOffline(true);
   offline = true;
   releaseHold();
+  await expect.poll(() => offlineAborts).toBeGreaterThan(0);
+
+  // Offline attachment attempt while media-renderer is unavailable is refused cleanly without poisoning MediaView.
   await attachImage(page, "first");
   await expect(uploadFailed(page)).toContainText("Cannot upload files while being offline.");
-  await expect(descriptionImage(page)).toHaveCount(0);
+  await expect(description(page).locator("[data-media-loading]")).toBeVisible();
 
   offline = false;
   await page.context().setOffline(false);
 
+  // Both the already-mounted MediaView and a newly attached image render once online.
+  await expect(descriptionImage(page)).toHaveCount(1);
+  await expect(descriptionImage(page).first()).toBeVisible();
   await attachImage(page, "first");
-  await expect(descriptionImage(page)).toBeVisible();
+  await expect(descriptionImage(page)).toHaveCount(2);
+  await expect(descriptionImage(page).nth(1)).toBeVisible();
   await expect.poll(app.uploads, RESEND).toEqual([expect.objectContaining({ key: "TEST-2", name: "media-image.png" })]);
 });
 

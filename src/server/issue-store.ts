@@ -123,6 +123,11 @@ export function issueStore(db: Database) {
           "SELECT i.key, i.slim, i.full FROM issues i JOIN issue_boards m ON m.key = i.key WHERE m.board = ?",
         )
         .all(board),
+    projectKeys: () =>
+      db.query<{ key: string | null }, []>("SELECT DISTINCT json_extract(slim,'$.project.key') AS key FROM issues")
+        .all()
+        .map((row) => row.key)
+        .filter((key): key is string => !!key),
     rowsByKeys: (keys: string[]) =>
       keys.length
         ? db

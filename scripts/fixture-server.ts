@@ -1,4 +1,4 @@
-import type { Issue } from "../src/shared/issue-model";
+import type { Issue, JiraOptions } from "../src/shared/issue-model";
 import type { PropertyPoll } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
 import { viewRepository } from "../src/server/view-repository";
@@ -1551,7 +1551,7 @@ async function handle(req: Request) {
       labels: catalog.labels,
       versions: { TEST: versions() },
       types: { TEST: issueTypes },
-    };
+    } satisfies JiraOptions;
   else if (path === "/api/view-defaults") body = {};
   else if (path === "/api/users") {
     const query = (url.searchParams.get("query") ?? "").toLowerCase();

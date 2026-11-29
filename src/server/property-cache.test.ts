@@ -1,0 +1,49 @@
+import { expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { issueStore } from "./issue-store";
+import { createPropertyCache } from "./property-cache";
+import { propertyEntries } from "./issue-projection";
+
+test("enrichment runs once and watcher and link refreshes preserve the cached revision", async () => {
+  using db = new Database(":memory:");
+  const issues = issueStore(db);
+  const key = "TEST-1", updated = new Date().toISOString();
+  const issue = { key, summary: "Test issue", status: "todo", assignee: null, labels: [], comments: 0, updated, resolved: null };
+  const full = { id: "100", fields: { created: updated, watches: { watchCount: 0 } } };
+  issues.put({ key, slim: issue, full });
+
+  const history = Promise.withResolvers<Response>();
+  const paths: string[] = [];
+  const cache = createPropertyCache({
+    db,
+    boards: () => [],
+    maxAgeMs: 6 * 3600_000,
+    jira: async (path) => {
+      paths.push(path);
+      if (path.endsWith("/changelog/bulkfetch")) return (await history.promise).json();
+      if (path.endsWith("/remotelink")) return Response.json([{ object: { url: "https://example.com/one" } }]).json();
+      throw new Error(`Unexpected read: ${path}`);
+    },
+  });
+
+  const running = cache.enrich();
+  expect(cache.pending).toBe(1);
+  await cache.enrich();
+  expect(paths).toEqual(["/rest/api/3/changelog/bulkfetch"]);
+  history.resolve(Response.json({ issueChangeLogs: [] }));
+  await running;
+  expect(cache.pending).toBe(0);
+  expect(paths).toEqual(["/rest/api/3/changelog/bulkfetch", "/rest/api/3/issue/TEST-1/remotelink"]);
+
+  const read = () => propertyEntries(issues.propertyRows([1]), cache.pending);
+  expect(read().entries[key]).toMatchObject({ links: ["https://example.com/one"], watchers: [], watchersComplete: true });
+  const remote = { remoteLinks: ["https://example.com/two"], linkTitles: { "https://example.com/two": "Second link" } };
+  expect(cache.storeRemoteLinks(key, remote)).toBe(true);
+  expect(cache.storeRemoteLinks(key, remote)).toBe(false);
+  expect(read().entries[key]?.links).toEqual(remote.remoteLinks);
+
+  issues.put({ key, slim: { ...issue, updated: "9999-01-01" }, full });
+  cache.storeWatchers(key, { watchers: [{ id: "one", name: "Watcher" }], watchersComplete: true });
+  expect(issues.propertyRows([1])[0]?.source_updated).toBe(updated);
+  expect(read()).toMatchObject({ entries: { [key]: { links: [] } }, progress: { pending: 1, completed: 0 } });
+});

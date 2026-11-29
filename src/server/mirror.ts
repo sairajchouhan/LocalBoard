@@ -16,18 +16,16 @@ import {
   withPullRequestNumber,
   type PullRequest,
 } from "@/shared/pull-requests";
-import { missingLinkTitles, recentlyTouched, storeRemoteLinks } from "./remote-links";
+import { createPropertyCache } from "./property-cache";
 import { attachmentGateway, jiraAttachmentReader } from "@/shared/attachment-media";
 import { cachePath, saveAddedBoard, serverAuth } from "./server-config";
 import { threadParent } from "@/shared/jira-ops";
-import { statusDates, type History } from "@/shared/issue-properties";
 import {
   issueProjection,
   SLIM_VERSION,
   type IssueProjection,
   jiraUser,
   propertyEntries,
-  type PropertyEnrichment,
   remoteLinkData,
   watcherList,
 } from "./issue-projection";
@@ -76,9 +74,7 @@ const store = issueStore(db);
  *  the last board's claim to a shared issue. */
 const FIELDS = "5";
 db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
-db.run(
-  "CREATE TABLE IF NOT EXISTS issue_properties (key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, synced INTEGER NOT NULL, data TEXT NOT NULL)",
-);
+const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
 db.run(
   "CREATE TABLE IF NOT EXISTS issue_details (key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, data TEXT NOT NULL)",
 );
@@ -465,7 +461,7 @@ async function loop() {
       (moved) => moved && live.clients.size && notify("inbox"),
       (e) => console.error("[inbox]", String(e).slice(0, 200)),
     );
-    void enrichProperties().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
+    void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
     await new Promise<void>((resolve) => {
       live.wake = resolve;
       setTimeout(resolve, live.clients.size ? ACTIVE_POLL_MS : IDLE_POLL_MS);
@@ -488,13 +484,7 @@ async function watchOpenIssues() {
           jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`),
           jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`),
         ]);
-        if (
-          storeRemoteLinks(
-            db,
-            key,
-            remoteLinkData(remote),
-          )
-        ) {
+        if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
           db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
           changed = true;
         }
@@ -667,13 +657,7 @@ const details = detailCache(db, async (key) => {
   detail.remotelinks = remotelinks.flatMap((l) =>
     l.object?.url ? [{ url: l.object.url, title: l.object.title ?? l.object.url }] : [],
   );
-  if (
-    storeRemoteLinks(
-      db,
-      key,
-      remoteLinkData(remotelinks),
-    )
-  )
+  if (propertyCache.storeRemoteLinks(key, remoteLinkData(remotelinks)))
     notify();
   const comments = detail.fields.comment;
   if (comments?.total) {
@@ -803,26 +787,10 @@ export async function refresh(
   const [full, w] = await Promise.all([details.read(raw.key, true), watching]),
     issue = { boards: BOARDS.filter((b) => held.includes(b)), ...slimOf(raw, held) };
   const { watchers, watchersComplete } = watcherList(w);
-  const old = db
-    .query<{ data: string; source_updated: string }, [string]>(
-      "SELECT data,source_updated FROM issue_properties WHERE key = ?",
-    )
-    .get(key);
-  const props = {
-    ...(old ? JSON.parse(old.data) : {}),
-    watchers,
-    watchersComplete,
-  };
-  // Keep the old revision stamp: status dates in `data` predate this write, so enrichment must recompute them.
-  db.query("INSERT OR REPLACE INTO issue_properties VALUES (?,?,?,?)").run(
-    key,
-    old?.source_updated ?? "",
-    Date.now(),
-    JSON.stringify(props),
-  );
+  propertyCache.storeWatchers(key, { watchers, watchersComplete });
   notify(); // other tabs see the write
   return {
-    issue: { ...issue, watchers, watchersComplete: props.watchersComplete },
+    issue: { ...issue, watchers, watchersComplete },
     full: full && JSON.parse(full),
   };
 }
@@ -869,129 +837,8 @@ export const viewDefaults = () =>
 export const saveViewDefault = (id: number, display: object) =>
   setMeta(`view-default:${id}`, JSON.stringify(display));
 
-let enriching = false;
-let propertyProgress = { pending: 0, completed: 0, errors: 0 };
-
-/** Extra reads never sit on the board's request path. Cache them across process restarts. */
-async function enrichProperties() {
-  if (enriching) return;
-  const recent = [...recentlyTouched(db), ...missingLinkTitles(db)];
-  const rows = db
-    .query<{ key: string; full: string; slim: string }, [number, number, string]>(
-      `SELECT i.key,i.full,i.slim FROM issues i LEFT JOIN issue_properties p ON p.key=i.key
-    WHERE p.key IS NULL OR p.source_updated != json_extract(i.slim,'$.updated') OR p.synced < ?
-      OR (json_array_length(p.data,'$.errors') > 0 AND p.synced < ?)
-      OR i.key IN (SELECT value FROM json_each(?))`,
-    )
-    .all(Date.now() - FULL_SYNC_EVERY_MS, Date.now() - 15 * 60000, JSON.stringify(recent));
-  if (!rows.length) return;
-  enriching = true;
-  propertyProgress = { pending: rows.length, completed: 0, errors: 0 };
-  const byStatus = new Map(
-    boards().flatMap((b: any) =>
-      b.columns.flatMap((c: any) => c.statuses.map((s: any) => [s.id, s.category])),
-    ),
-  );
-  try {
-    for (let offset = 0; offset < rows.length; offset += 500) {
-      const batch = rows
-        .slice(offset, offset + 500)
-        .map((r) => ({ ...r, raw: JSON.parse(r.full), issue: JSON.parse(r.slim) }));
-      const histories = new Map<string, History[]>();
-      let historyError = false;
-      try {
-        let nextPageToken: string | undefined;
-        do {
-          // POST is Jira's documented bulk READ endpoint. It changes no issues.
-          const page = await jira("/rest/api/3/changelog/bulkfetch", {
-            method: "POST",
-            signal: AbortSignal.timeout(30000),
-            body: JSON.stringify({
-              issueIdsOrKeys: batch.map((r) => r.key),
-              fieldIds: ["status"],
-              maxResults: 1000,
-              ...(nextPageToken ? { nextPageToken } : {}),
-            }),
-          });
-          for (const entry of page.issueChangeLogs ?? [])
-            histories.set(entry.issueId, [
-              ...(histories.get(entry.issueId) ?? []),
-              ...entry.changeHistories,
-            ]);
-          nextPageToken = page.nextPageToken;
-        } while (nextPageToken);
-      } catch (e) {
-        historyError = true;
-        console.error("[properties] status history:", String(e).slice(0, 200));
-      }
-      const queue = [...batch];
-      await Promise.all(
-        Array.from({ length: 4 }, async () => {
-          for (let row; (row = queue.shift());) {
-            const errors: string[] = [];
-            const data: PropertyEnrichment = { status: row.issue.status };
-            if (historyError) errors.push("Status history unavailable");
-            else
-              Object.assign(
-                data,
-                statusDates(
-                  row.raw.fields.created,
-                  row.issue.status,
-                  histories.get(row.raw.id) ?? [],
-                  (id) => byStatus.get(id) as string | undefined,
-                ),
-              );
-            try {
-              const watches = row.raw.fields.watches;
-              const w =
-                watches?.watchCount === 0
-                  ? { watchCount: 0, watchers: [] }
-                  : await jira(`/rest/api/3/issue/${encodeURIComponent(row.key)}/watchers`, {
-                      signal: AbortSignal.timeout(30000),
-                    });
-              Object.assign(data, watcherList(w));
-              if (!data.watchersComplete)
-                errors.push("Watcher list restricted by Jira permissions");
-            } catch {
-              data.watchersComplete = false;
-              errors.push("Watcher list unavailable");
-            }
-            try {
-              // Jira web links live outside the search fields; the Links filter matches them too.
-              Object.assign(
-                data,
-                remoteLinkData(
-                  await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(row.key)}/remotelink`, {
-                    signal: AbortSignal.timeout(30000),
-                  }),
-                ),
-              );
-            } catch {
-              errors.push("Web links unavailable");
-            }
-            if (errors.length) {
-              data.errors = errors;
-              propertyProgress.errors++;
-            }
-            db.query("INSERT OR REPLACE INTO issue_properties VALUES (?,?,?,?)").run(
-              row.key,
-              row.issue.updated,
-              Date.now(),
-              JSON.stringify(data),
-            );
-            propertyProgress.completed++;
-            propertyProgress.pending--;
-          }
-        }),
-      );
-    }
-  } finally {
-    enriching = false;
-  }
-}
-
 export const properties = (): PropertyPoll => ({
-  ...propertyEntries(store.propertyRows(BOARDS), propertyProgress.pending),
+  ...propertyEntries(store.propertyRows(BOARDS), propertyCache.pending),
   sync: syncHealth(),
 });
 

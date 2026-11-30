@@ -86,6 +86,7 @@ function openInboxRow(item: InboxItem, open: "side" | "page") {
       panel: true,
       view: open,
       inbox: true,
+      ...(item.document ? { document: item.document } : {}),
     });
     // A comment notification opens the issue at its comment, as Jira's link does (`focusedCommentId`).
     const anchor = commentAnchor(item);
@@ -185,7 +186,7 @@ onStore(() => {
 });
 globalThis.addEventListener?.("storage", (event) => {
   const key = (event as StorageEvent).key;
-  for (const name of ["local", "view", "push", "pending"])
+  for (const name of ["local", "view", "push", "pending", "reminders"])
     if (key === storageKey(name)) inbox.storageChanged(name);
 });
 export const {
@@ -247,6 +248,8 @@ export function commentSeen(key: string, comment: { id: string; parentId?: strin
   visitIssue(key);
 }
 export const useLocal = () => useSyncExternalStore(subscribe, localState);
+/** This browser's delivered reminders: the rows `itemsOf` lists beside Jira's, so what shows them follows this. */
+export const useReminders = () => useSyncExternalStore(subscribe, inbox.reminderState);
 export const useView = () => useSyncExternalStore(subscribe, viewState);
 /** The view the list applies: the stored view plus the ⌘F find term. */
 export const useShownView = () => useSyncExternalStore(subscribe, inbox.shownView);
@@ -263,6 +266,7 @@ export function useFeed(category: Category) {
 export function useUnreadCount() {
   const { data } = useFeed("all");
   const own = useLocal();
+  useReminders();
   const now = useStore((s) => s.clock); // snoozes expire
   return {
     count: unreadCount(data?.pages[0]?.unread, itemsOf(data), own, now),

@@ -16,6 +16,7 @@ import {
   finding,
   inboxOrder,
   hasFilters,
+  isReminder,
   sameInboxOrder,
   visibleItems,
   type FilterField,
@@ -132,6 +133,7 @@ export function createInboxStore(ports: InboxPorts) {
     else if (name === "view") view = undefined;
     else if (name === "push") push = undefined;
     else if (name === "pending") storedPending = undefined;
+    else if (name === "reminders") reminders = undefined;
     else return;
     emit();
   }
@@ -171,6 +173,40 @@ export function createInboxStore(ports: InboxPorts) {
         ...(now?.read !== undefined && { read: now.read }),
         ...(now?.group !== undefined && { group: now.group }),
       };
+    });
+
+  // --- reminders: delivered ones are rows of this browser alone, in every feed beside Jira's ---
+
+  /** How many reminder rows are kept. ponytail: the oldest go first; raise it if anyone keeps more than this unread. */
+  const REMINDERS_KEPT = 200;
+  let reminders: Record<string, InboxItem> | undefined;
+  /** Delivered reminders by row id. Each holds its own read state: Jira never hears of it, so it needs no pending write. */
+  const reminderState = () => (reminders ??= read<Record<string, InboxItem>>("reminders", {}));
+  function putReminders(change: (rows: Record<string, InboxItem>) => void) {
+    const next = { ...(read<Record<string, InboxItem> | null>("reminders", null) ?? reminderState()) };
+    change(next);
+    reminders = next;
+    save("reminders", next);
+    emit();
+  }
+  /** Files a delivered reminder as an unread row; false when it is here already (another tab, or a reload, delivered it) or a
+   *  later reminder on the same issue or document is. A later one takes the row's place, with none of the old one's state. */
+  function addReminder(row: InboxItem) {
+    const held = (read<Record<string, InboxItem> | null>("reminders", null) ?? reminderState())[row.id];
+    if (held && Date.parse(held.time) >= Date.parse(row.time)) return false;
+    if (held) putLocal([held.head], () => undefined);
+    putReminders((rows) => {
+      rows[row.id] = row;
+      const oldest = Object.values(rows)
+        .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+        .slice(REMINDERS_KEPT);
+      for (const old of oldest) delete rows[old.id];
+    });
+    return true;
+  }
+  const readReminders = (rows: InboxRow[], value: boolean) =>
+    putReminders((stored) => {
+      for (const { id } of rows) if (stored[id]) stored[id] = { ...stored[id], unread: !value };
     });
   function changeView(patch: Partial<InboxView>) {
     view = { ...viewState(), ...patch };
@@ -261,12 +297,13 @@ export function createInboxStore(ports: InboxPorts) {
       })
       .catch(() => {});
   }
-  /** Every loaded page's rows; a row Jira repeats on a later page keeps its first place. */
+  /** Every loaded page's rows, and this browser's delivered reminders; a row Jira repeats on a later page keeps its first
+   *  place. */
   function itemsOf(data?: InfiniteData<Feed, string>) {
     const seen = new Set<string>();
-    return (data?.pages ?? [])
-      .flatMap((p) => p.items)
-      .filter((i) => !seen.has(i.id) && !!seen.add(i.id));
+    return [...Object.values(reminderState()), ...(data?.pages ?? []).flatMap((p) => p.items)].filter(
+      (i) => !seen.has(i.id) && !!seen.add(i.id),
+    );
   }
   const firstPage = () =>
     queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"])
@@ -320,10 +357,12 @@ export function createInboxStore(ports: InboxPorts) {
   // --- actions (also the keyboard shortcuts) ---
 
   /** Linear's row names the issue as it is now (`notification.issue.title`, live: a rename shows at once), so a mirrored
-   *  issue's title replaces the one Jira's notification carried; find, the row's name and Copy read the same (QA round 4, D6). */
+   *  issue's title replaces the one Jira's notification carried; find, the row's name and Copy read the same (QA round 4, D6).
+   *  A document reminder's row names its document. */
   const liveTitles = (items: InboxItem[], issues: Map<string, Issue>) =>
     items.map((item) => {
-      const title = issues.get(item.key)?.summary;
+      const issue = issues.get(item.key),
+        title = item.document ? issue?.resources?.find((r) => r.id === item.document)?.title : issue?.summary;
       return title && title !== item.title ? { ...item, title } : item;
     });
   let lastOrder: { inputs: unknown[]; order: InboxOrder } | undefined;
@@ -337,7 +376,7 @@ export function createInboxStore(ports: InboxPorts) {
     keep: string | null,
     issues = get().issues,
   ) {
-    const inputs = [data, own, v, now, keep, issues],
+    const inputs = [data, own, v, now, keep, reminderState(), issues],
       last = lastOrder;
     if (last?.inputs.every((x, i) => x === inputs[i])) return last.order;
     // Linear sorts every notification it holds (`fe`); Jira pages newest first, so any other order waits for every page (D12).
@@ -346,7 +385,7 @@ export function createInboxStore(ports: InboxPorts) {
         ? LOADING_ORDER
         : inboxOrder(liveTitles(itemsOf(data), issues), own, v, now, keep, facets);
     const onlyMirror =
-      !!last && inputs.slice(0, 5).every((x, i) => x === last.inputs[i]);
+      !!last && inputs.slice(0, 6).every((x, i) => x === last.inputs[i]);
     if (onlyMirror && sameInboxOrder(last!.order, order)) order = last!.order;
     lastOrder = { inputs, order };
     return order;
@@ -475,6 +514,26 @@ export function createInboxStore(ports: InboxPorts) {
       if (pages[0]) save(`feed-${category}`, pages[0]);
     }
   }
+  /** A mark that names reminder rows: theirs is kept on the row here, and the rest goes to Jira with no reminder among its
+   *  rows or groups, as one undo step with them. */
+  function markWithReminders(
+    items: InboxRow[],
+    value: boolean,
+    label: string | undefined,
+    groups: string[],
+    all?: { except: string[] },
+  ): Promise<void> {
+    const mine = items.filter((i) => isReminder(i.id)),
+      rest = items.filter((i) => !isReminder(i.id)),
+      jira = groups.filter((g) => !isReminder(g));
+    if (label)
+      remember(label, () => {
+        readReminders(mine, !value);
+        void markRead(rest, !value, undefined, jira);
+      });
+    readReminders(mine, value);
+    return markRead(rest, value, undefined, jira, all);
+  }
   /** Shown at once; on a writable site Jira takes it and the local override goes once the feed agrees, or at once if Jira refuses.
    *  A `label` makes it undoable. `all` marks Jira's whole feed read but for its `except` heads (snoozed rows), and the groups
    *  Jira changed join `groups` for the undo. */
@@ -486,6 +545,7 @@ export function createInboxStore(ports: InboxPorts) {
     all?: { except: string[] },
   ) {
     if (!items.length) return;
+    if (items.some((i) => isReminder(i.id))) return markWithReminders(items, value, label, groups, all);
     if (label)
       remember(label, () => void markRead(items, !value, undefined, groups));
     const heads = items.map((i) => i.head),
@@ -650,7 +710,7 @@ export function createInboxStore(ports: InboxPorts) {
       now = get().clock;
     // Deleted rows are gone from Linear's list, so its ⌥U never reaches them: they stay unread in Jira too (R3 G10).
     const except = Object.keys(own).filter(
-      (head) => own[head]?.deleted || (!v.showSnoozed && (own[head]?.snoozed ?? 0) > now),
+      (head) => !isReminder(head) && (own[head]?.deleted || (!v.showSnoozed && (own[head]?.snoozed ?? 0) > now)),
     );
     const skip = new Set([...rows.map((r) => r.head), ...except]);
     for (const u of firstPage()?.unread ?? [])
@@ -868,6 +928,8 @@ export function createInboxStore(ports: InboxPorts) {
     viewState,
     pushState,
     changePush,
+    reminderState,
+    addReminder,
     cancelRead: () => cancelRead(),
     shownView,
     findState,

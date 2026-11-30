@@ -5,7 +5,7 @@ import type { InboxItem } from "./inbox-model";
 /**
  * Linear's `Notification.shortLabel` (startup-entry.CtZ_nZoH.js) for each Jira kind: the issue presenters' `getShortLabel()`
  * (`Od` Assigned, `kd` Unassigned, `Sd` Mentioned in comment, `Rf` Mentioned in issue, `Cd` New comment, `Td` Reacted to
- * comment, `Lf` New issue, `Yf` Due). A status change reads the issue's state type now: Completed, Canceled, Duplicate, else
+ * comment, `Lf` New issue, `lm` Reminder, `Yf` Due). A status change reads the issue's state type now: Completed, Canceled, Duplicate, else
  * Status updated. Jira's catch-all "updated" has no Linear presenter: "Updated".
  */
 export function notificationLabel(
@@ -27,6 +27,8 @@ export function notificationLabel(
       return "Reacted to comment";
     case "created":
       return "New issue";
+    case "reminder":
+      return "Reminder";
     case "status":
       return ["Completed", "Canceled", "Duplicate"].includes(statusType) ? statusType : "Status updated";
     default:

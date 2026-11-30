@@ -29,6 +29,7 @@ import {
 } from "./local-edits";
 import { announceCreated, showNotification } from "./app-notifications";
 import { assignableUsers, projectChoices, statusById, statuses } from "@/shared/board-catalog";
+import { duplicateStatus } from "@/shared/duplicate-status";
 import { createDefaults } from "@/shared/create-defaults";
 import { branchCopyStartStatus, createAssignee, startAssignee } from "@/shared/auto-assign";
 import { savedAutomations } from "./browser-preferences";
@@ -38,6 +39,7 @@ import { adfToText } from "./document-text";
 import { type Grouping } from "@/shared/view-model";
 import { documentHasMedia, normalizeDocument, sameDocument, textToAdf, type AdfDocument } from "@/shared/document";
 import { reminderTime } from "@/client/features/reminders/reminder-display";
+import type { DueReminder } from "@/shared/inbox-model";
 import { typeChoices, canHaveSubIssues, canParent, defaultIssueType } from "@/shared/issue-properties";
 import { canNest, epicLocked, epicOf, epicPatch, parentOf } from "@/shared/epics";
 import { replyParent, visibleCommentTotal } from "@/shared/comment-thread";
@@ -254,8 +256,12 @@ export const actions = {
       text: at ? "Reminder set" : "Reminder canceled",
       ...(at ? { detail: `You will receive a reminder on ${reminderTime(at)}` } : {}),
     });
+    // The browser asks only on a user's own action, and this is the one a reminder's desktop notification follows from.
+    if (at && typeof Notification !== "undefined" && Notification.permission === "default")
+      void Notification.requestPermission().catch(() => {});
   },
-  deliverReminder(key: string, document?: string) {
+  /** Marks a due reminder delivered and returns it, for the inbox row and desktop notification (reminder-delivery.ts). */
+  deliverReminder(key: string, document?: string): DueReminder | undefined {
     const issue = get().issues.get(key),
       target = document ? issue?.resources?.find((r) => r.id === document) : issue;
     if (
@@ -283,10 +289,9 @@ export const actions = {
     markChanged(key);
     touch(key);
     queueSave();
-    showNotification({
-      text: `Reminder: ${document ? (target as IssueResource).title || "New document" : issue.summary}`,
-      key,
-    });
+    const title = document ? (target as IssueResource).title || "New document" : issue.summary;
+    showNotification({ text: `Reminder: ${title}`, key });
+    return { key, ...(document ? { document } : {}), at: target.reminder.at, title };
   },
   /** False when the issue already has this URL. */
   resource(key: string, resource: IssueResource) {
@@ -954,12 +959,46 @@ export const actions = {
       }
     });
   },
-  /** Turn a relation into another kind as one undoable edit (BJ-52, Linear's relation pill › Change to…). */
+  /**
+   * Linear's Mark as duplicate (startup-root `DCn`): the link and the duplicate's move to its closed status are one undo
+   * step, confirmed as "Issue merged" with the issue it now duplicates. A target that is itself a duplicate stands for the
+   * issue it duplicates (`ECn`). Linear refuses a team with no Duplicate status; a Jira workflow often has none, so the
+   * link is still made and the toast says the status stayed.
+   */
+  markDuplicate(key: string, target: string) {
+    if (key === target) return;
+    const seen = new Set([key]);
+    let canonical = target;
+    for (;;) {
+      seen.add(canonical);
+      const next = get().issues.get(canonical)?.relations?.find((r) => r.kind === "duplicate")?.key;
+      if (!next || seen.has(next)) break;
+      canonical = next;
+    }
+    const status = duplicateStatus(boardOf(key));
+    record([key, canonical], `mark ${key} as duplicate`, () => {
+      actions.relate(key, canonical, "duplicate");
+      if (status) actions.status(key, status.id);
+    });
+    if (!get().issues.get(key)?.relations?.some((r) => r.key === canonical && r.kind === "duplicate")) return;
+    showNotification(
+      status
+        ? { text: "Issue merged", detail: `${canonical} ${get().issues.get(canonical)?.summary ?? ""}`.trim() }
+        : {
+            text: "Marked as duplicate, status unchanged",
+            detail: `This space has no Duplicate or Canceled status to move ${key} to.`,
+          },
+    );
+  },
+  /** Turn a relation into another kind as one undoable edit (BJ-52, Linear's relation pill › Change to…). Changed to
+   *  "Duplicate of", the issue closes as a marked duplicate does. */
   changeRelation(key: string, target: string, from: string, to: string) {
-    const linked = get().issues.get(key)?.relations?.find((r) => r.key === target)?.issue;
+    const linked = get().issues.get(key)?.relations?.find((r) => r.key === target)?.issue,
+      status = to === "duplicate" ? duplicateStatus(boardOf(key)) : undefined;
     record([key, target], "change relation", () => {
       actions.relate(key, target, from, true);
       actions.relate(key, target, to, false, linked);
+      if (status) actions.status(key, status.id);
     });
   },
 };

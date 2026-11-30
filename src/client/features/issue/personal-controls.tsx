@@ -1414,7 +1414,8 @@ export function Relations({ issue }: { issue: Issue }) {
         }
       if (!canNest(issue, target)) return;
       actions.patch(target.key, { parent: issue.key });
-    } else actions.relate(issue.key, target.key, kind);
+    } else if (kind === "duplicate") actions.markDuplicate(issue.key, target.key);
+    else actions.relate(issue.key, target.key, kind);
     close();
   };
   const create =

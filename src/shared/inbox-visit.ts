@@ -18,7 +18,8 @@ export const clearedComments = (comment: { id: string; parentId?: string }) =>
  * Whether an issue's visit leaves its row with nothing unread, so the row (one Jira group: Jira reads groups, not single
  * notifications) can be marked read. Linear's rules:
  * - Opening the issue (`z` → `Issue.markNonImportantNotificationsAsRead`) clears every notification without a `commentId`.
- *   Linear keeps reminder, SLA and urgent-priority ones unless a newer one follows; Jira's bell sends none of those.
+ *   Linear keeps reminder, SLA and urgent-priority ones unless a newer one follows; Jira's bell sends none of those, and a
+ *   reminder's row holds that reminder alone, so it stays unread.
  * - A notification about a comment clears only once that comment, or a reply to it, has been seen (`seen`, see
  *   `clearedComments`).
  * A row this browser already reads (or that Jira reads) needs nothing. One marked unread here counts its head as unread.
@@ -28,7 +29,7 @@ export function visitClears(
   local: Local | undefined,
   seen: ReadonlySet<string>,
 ): boolean {
-  if (local?.read === true) return false;
+  if (item.kind === "reminder" || local?.read === true) return false;
   if (local?.read !== false && !item.unread) return false;
   const notes = notesOf(item),
     unread = notes.filter((n) => n.unread);

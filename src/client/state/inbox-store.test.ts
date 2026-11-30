@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { QueryClient, type InfiniteData } from "@tanstack/query-core";
 import { createInboxStore, type Feed } from "./inbox-store";
 import { Unreachable } from "./jira-media";
-import type { InboxItem } from "@/shared/inbox-model";
+import { reminderItem, unreadCount, type InboxItem } from "@/shared/inbox-model";
 
 const row = (n: number, unread: boolean): InboxItem => ({
   id: `group-${n}`,
@@ -28,8 +28,10 @@ const row = (n: number, unread: boolean): InboxItem => ({
 function harness(opts: {
   send: (body: object) => Promise<{ groups?: string[] } | null>;
   fetchPage: () => Promise<Feed>;
+  /** A reload: the browser storage an earlier store wrote. */
+  storage?: Map<string, string>;
 }) {
-  const storage = new Map<string, string>();
+  const storage = opts.storage ?? new Map<string, string>();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const initialFeed: Feed = {
     unseen: 0,
@@ -117,4 +119,116 @@ test("pendingCount tracks unconfirmed offline marks and retryNow wakes waiting r
   await promise;
   expect(attempts).toBe(2);
   expect(store.pendingCount()).toBe(0);
+});
+
+const reminder = (key: string, at = "2026-11-30T09:00:00.000Z") =>
+  reminderItem({ key, at, title: `Remember ${key}` }, `https://example.atlassian.net/browse/${key}`);
+/** A store whose every write to Jira is recorded: a reminder row must never be in one. */
+function reminders(storage?: Map<string, string>) {
+  const sent: object[] = [];
+  const made = harness({
+    send: async (body) => (sent.push(body), {}),
+    fetchPage: async () => {
+      throw new Unreachable(new Error("offline"));
+    },
+    storage,
+  });
+  const data = () => made.queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"]);
+  return {
+    ...made,
+    sent,
+    rows: () => made.store.orderOf(data(), made.store.localState(), made.store.shownView(), Date.now(), null).rows,
+    unread: () => unreadCount(data()?.pages[0]?.unread, made.store.itemsOf(data()), made.store.localState()),
+  };
+}
+
+test("a delivered reminder is an unread inbox row beside Jira's, filed once", () => {
+  const { store, rows, unread } = reminders(),
+    row = reminder("TEST-7");
+  expect(unread()).toBe(1);
+  expect(store.addReminder(row)).toBe(true);
+  expect(rows().map((r) => r.id)).toEqual([row.id, "group-1", "group-4"]);
+  expect(rows()[0]).toMatchObject({ kind: "reminder", unread: true, key: "TEST-7" });
+  expect(unread()).toBe(2);
+  // Another tab's timer, or a reload before the issue was saved as delivered, delivers the same reminder again.
+  expect(store.addReminder(row)).toBe(false);
+  expect(rows()).toHaveLength(3);
+});
+
+test("a reminder row's read mark stays in this browser, undoes, and never reaches Jira", async () => {
+  const { store, sent, rows, unread } = reminders(),
+    row = reminder("TEST-7");
+  store.addReminder(row);
+  await store.markRead([row], true, "mark as read");
+  expect(rows()[0]!.unread).toBe(false);
+  expect(unread()).toBe(1);
+  expect(store.addReminder(row)).toBe(false);
+  expect(rows()[0]!.unread).toBe(false);
+  store.undoInbox();
+  expect(rows()[0]!.unread).toBe(true);
+  expect(unread()).toBe(2);
+  expect(sent).toEqual([]);
+  expect(store.localState()[row.head]).toBeUndefined();
+  expect(store.pendingCount()).toBe(0);
+});
+
+test("mark all as read reads reminders here and Jira's rows in Jira, with no reminder in the write or its undo", async () => {
+  const { store, sent, rows, unread } = reminders(),
+    row = reminder("TEST-7"),
+    gone = reminder("TEST-8");
+  store.addReminder(row);
+  store.addReminder(gone);
+  store.deleteRow(gone);
+  await store.markAllRead();
+  expect(sent).toEqual([{ action: "read-all" }]);
+  expect(rows().map((r) => [r.id, r.unread])).toEqual([[row.id, false], ["group-1", false], ["group-4", false]]);
+  expect(unread()).toBe(0);
+  sent.length = 0;
+  store.undoInbox();
+  await Bun.sleep(1);
+  expect(sent).toEqual([{ action: "unread", groups: ["group-1"] }]);
+  expect(rows()[0]).toMatchObject({ id: row.id, unread: true });
+});
+
+test("deleting a reminder row hides it until the undo, like any row", () => {
+  const { store, rows, unread } = reminders(),
+    row = reminder("TEST-7");
+  store.addReminder(row);
+  store.deleteRow(row);
+  expect(rows().map((r) => r.id)).toEqual(["group-1", "group-4"]);
+  expect(unread()).toBe(1);
+  store.undoInbox();
+  expect(rows()[0]).toMatchObject({ id: row.id, unread: true });
+});
+
+test("reminder rows, read or deleted, survive a reload", async () => {
+  const first = reminders(),
+    read = reminder("TEST-7"),
+    kept = reminder("TEST-8"),
+    deleted = reminder("TEST-9");
+  for (const row of [read, kept, deleted]) first.store.addReminder(row);
+  await first.store.markRead([read], true);
+  first.store.deleteRow(deleted);
+
+  const reloaded = reminders(first.storage);
+  expect(reloaded.rows().filter((r) => r.kind === "reminder").map((r) => [r.id, r.unread])).toEqual([
+    [read.id, false],
+    [kept.id, true],
+  ]);
+  expect(reloaded.unread()).toBe(2);
+  expect(reloaded.store.addReminder(kept)).toBe(false);
+});
+
+test("a later reminder on the same issue takes the row's place, unread, without the old one's delete", () => {
+  const { store, rows } = reminders(),
+    old = reminder("TEST-7"),
+    next = reminder("TEST-7", "2026-12-02T09:00:00.000Z");
+  store.addReminder(old);
+  store.deleteRow(old);
+  expect(store.addReminder(next)).toBe(true);
+  expect(rows()[0]).toMatchObject({ id: old.id, head: next.head, unread: true });
+  expect(store.localState()[old.head]).toBeUndefined();
+  // An older reminder delivered late (a tab with stale data) never takes the newer one's place.
+  expect(store.addReminder(old)).toBe(false);
+  expect(rows()[0]!.head).toBe(next.head);
 });

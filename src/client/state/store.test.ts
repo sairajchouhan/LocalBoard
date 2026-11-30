@@ -513,6 +513,188 @@ test("undoing a reschedule cannot deliver an older reminder again", async () => 
   }
 });
 
+/** The browser's Notification, as much as a reminder uses of it; `permission` is the user's standing answer. */
+function fakeNotifications(permission: NotificationPermission) {
+  const shown: { title: string; body?: string; tag?: string; click: () => void }[] = [];
+  let asked = 0;
+  class FakeNotification {
+    static permission = permission;
+    static requestPermission = async () => (asked++, FakeNotification.permission);
+    onclick: ((event: { preventDefault: () => void }) => void) | null = null;
+    constructor(title: string, options: NotificationOptions = {}) {
+      shown.push({ title, body: options.body, tag: options.tag, click: () => this.onclick?.({ preventDefault: () => {} }) });
+    }
+    close() {}
+  }
+  Object.defineProperty(globalThis, "Notification", { configurable: true, value: FakeNotification });
+  return {
+    shown,
+    asked: () => asked,
+    answer: (next: NotificationPermission) => (FakeNotification.permission = next),
+    restore: () => delete (globalThis as { Notification?: unknown }).Notification,
+  };
+}
+
+test("a due reminder lands in the inbox unread and fires one desktop notification that opens the issue", async () => {
+  const { get } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { deliverReminder } = await import("@/client/features/reminders/reminder-delivery");
+  const { inbox } = await import("@/client/features/inbox/inbox");
+  const { navigate } = await import("@/client/features/navigation/app-navigation");
+  const browser = fakeNotifications("granted"),
+    key = actions.create("Call the vendor")!,
+    now = Date.now;
+  let focused = 0;
+  Object.assign(window, { focus: () => focused++ });
+  try {
+    const at = new Date(now() + 3600000).toISOString();
+    actions.remind(key, at);
+    Date.now = () => Date.parse(at) + 1;
+    deliverReminder(key);
+    await Bun.sleep(1);
+    const row = inbox.itemsOf().find((r) => r.key === key)!;
+    expect(row).toMatchObject({ kind: "reminder", unread: true, title: "Call the vendor", time: at, message: "You asked to be reminded about this issue" });
+    expect(get().issues.get(key)?.reminder).toEqual({ at, delivered: true });
+    expect(browser.shown.map(({ click: _, ...note }) => note)).toEqual([
+      { title: `${key} Call the vendor`, body: "You asked to be reminded about this issue", tag: row.id },
+    ]);
+    // Granted before, so setting the reminder had nothing to ask.
+    expect(browser.asked()).toBe(0);
+
+    navigate({ selected: null, panel: false });
+    browser.shown[0]!.click();
+    expect(focused).toBe(1);
+    expect(get()).toMatchObject({ selected: key, panel: true });
+
+    // Its timer firing again finds it delivered, and another tab that delivered the same one finds its row here.
+    deliverReminder(key);
+    expect(inbox.addReminder(row)).toBe(false);
+    await Bun.sleep(1);
+    expect(inbox.itemsOf().filter((r) => r.key === key)).toHaveLength(1);
+    expect(browser.shown).toHaveLength(1);
+  } finally {
+    Date.now = now;
+    browser.restore();
+  }
+});
+
+test("a reminder without notification permission still lands in the inbox, and a document's opens the document", async () => {
+  const { get } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { deliverReminder } = await import("@/client/features/reminders/reminder-delivery");
+  const { inbox } = await import("@/client/features/inbox/inbox");
+  const browser = fakeNotifications("denied"),
+    key = actions.create("Write the spec")!,
+    now = Date.now;
+  try {
+    actions.resource(key, { id: "doc-r", kind: "document", title: "Spec", url: "", updated: new Date().toISOString() } as never);
+    const at = new Date(now() + 3600000).toISOString();
+    actions.remind(key, at, "doc-r");
+    Date.now = () => Date.parse(at) + 1;
+    deliverReminder(key, "doc-r");
+    await Bun.sleep(1);
+    expect(browser.shown).toEqual([]);
+    expect(inbox.itemsOf().find((r) => r.key === key)).toMatchObject({
+      kind: "reminder",
+      unread: true,
+      document: "doc-r",
+      title: "Spec",
+      message: "You asked to be reminded about this document",
+    });
+    expect(get().issues.get(key)?.resources?.[0]?.reminder).toEqual({ at, delivered: true });
+  } finally {
+    Date.now = now;
+    browser.restore();
+  }
+});
+
+test("setting a reminder asks for notification permission only while the browser has no answer", async () => {
+  const { actions } = await import("./issue-actions");
+  const browser = fakeNotifications("default"),
+    key = actions.create("Ask once")!,
+    at = () => new Date(Date.now() + 3600000).toISOString();
+  try {
+    actions.remind(key, at());
+    expect(browser.asked()).toBe(1);
+    actions.remind(key, null);
+    expect(browser.asked()).toBe(1);
+    browser.answer("denied");
+    actions.remind(key, at());
+    browser.answer("granted");
+    actions.remind(key, at());
+    expect(browser.asked()).toBe(1);
+  } finally {
+    browser.restore();
+  }
+});
+
+test("marking a duplicate links it and closes it into the canceled status as one undo step", async () => {
+  const { get, set } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { undoEdit, redoEdit } = await import("./undo-actions");
+  const board: Board = {
+    id: 71,
+    name: "Workflow with Canceled",
+    columns: [
+      { name: "Todo", statuses: [{ id: "d-todo", name: "To Do", category: "new" }] },
+      { name: "Done", statuses: [{ id: "d-done", name: "Done", category: "done" }, { id: "d-canceled", name: "Canceled", category: "done" }] },
+    ],
+  };
+  set({ boards: [...get().boards, board] });
+  const original = actions.create("Original", { board: 71 })!,
+    dupe = actions.create("Reported again", { board: 71 })!;
+  actions.markDuplicate(dupe, original);
+  expect(get().issues.get(dupe)).toMatchObject({ status: "d-canceled", relations: [{ key: original, kind: "duplicate" }] });
+  expect(get().issues.get(dupe)?.resolved).toBeString();
+  expect(get().issues.get(original)).toMatchObject({ status: "d-todo", relations: [{ key: dupe, kind: "duplicated" }] });
+  expect(latestNotification()).toEqual({ text: "Issue merged", detail: `${original} Original` });
+
+  undoEdit();
+  expect(get().issues.get(dupe)).toMatchObject({ status: "d-todo", resolved: null });
+  expect(get().issues.get(dupe)?.relations ?? []).toEqual([]);
+  expect(get().issues.get(original)?.relations ?? []).toEqual([]);
+  redoEdit();
+  expect(get().issues.get(dupe)).toMatchObject({ status: "d-canceled", relations: [{ key: original, kind: "duplicate" }] });
+
+  // Linear's `ECn`: a duplicate of a duplicate is a duplicate of the issue that one duplicates.
+  const third = actions.create("Reported a third time", { board: 71 })!;
+  actions.markDuplicate(third, dupe);
+  expect(get().issues.get(third)).toMatchObject({ status: "d-canceled", relations: [{ key: original, kind: "duplicate" }] });
+
+  const fourth = actions.create("Related at first", { board: 71 })!;
+  actions.relate(fourth, original, "related");
+  actions.changeRelation(fourth, original, "related", "duplicate");
+  expect(get().issues.get(fourth)).toMatchObject({ status: "d-canceled", relations: [{ key: original, kind: "duplicate" }] });
+  undoEdit();
+  expect(get().issues.get(fourth)).toMatchObject({ status: "d-todo", relations: [{ key: original, kind: "related" }] });
+});
+
+test("a workflow with no canceled status keeps the duplicate's status, never Done, and says so", async () => {
+  const { get, set } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { undoEdit } = await import("./undo-actions");
+  const board: Board = {
+    id: 72,
+    name: "Workflow without Canceled",
+    columns: [
+      { name: "Todo", statuses: [{ id: "n-todo", name: "To Do", category: "new" }] },
+      { name: "Done", statuses: [{ id: "n-done", name: "Done", category: "done" }] },
+    ],
+  };
+  set({ boards: [...get().boards, board] });
+  const original = actions.create("Original", { board: 72 })!,
+    dupe = actions.create("Reported again", { board: 72 })!;
+  actions.markDuplicate(dupe, original);
+  expect(get().issues.get(dupe)).toMatchObject({ status: "n-todo", resolved: null, relations: [{ key: original, kind: "duplicate" }] });
+  expect(latestNotification()).toEqual({
+    text: "Marked as duplicate, status unchanged",
+    detail: `This space has no Duplicate or Canceled status to move ${dupe} to.`,
+  });
+  undoEdit();
+  expect(get().issues.get(dupe)?.relations ?? []).toEqual([]);
+  expect(get().issues.get(dupe)?.status).toBe("n-todo");
+});
+
 test("document version checkpoints and personal settings undo independently", async () => {
   const { get, ME } = await import("./store");
   const { actions } = await import("./issue-actions");

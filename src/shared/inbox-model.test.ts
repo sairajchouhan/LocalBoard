@@ -30,8 +30,14 @@ import {
   shortAgo,
   unreadCount,
   visibleItems,
+  isReminder,
+  reminderItem,
+  snoozeMarks,
   type InboxItem,
 } from "./inbox-model";
+import { notificationLabel } from "./inbox-label";
+import { DEFAULT_PUSH, newPushes, pushCategoryOn } from "./inbox-push";
+import { visitClears } from "./inbox-visit";
 import { equalOperators } from "./view-model";
 
 // Trimmed from a live Jira Cloud `notificationFeed` node.
@@ -572,6 +578,7 @@ test("R2-inbox-D5: a row whose issue isn't mirrored takes its project's name fro
 test("statusType maps Jira statuses to Linear's status types", () => {
   expect(statusType({ name: "Done", category: "done" })).toBe("Completed");
   expect(statusType({ name: "Won't do", category: "done" })).toBe("Canceled");
+  expect(statusType({ name: "Won’t Do", category: "done" })).toBe("Canceled");
   expect(statusType({ name: "Duplicate", category: "done" })).toBe("Duplicate");
   expect(statusType({ name: "In Review", category: "indeterminate" })).toBe("Started");
   expect(statusType({ name: "Backlog", category: "new" })).toBe("Backlog");
@@ -712,4 +719,47 @@ test("only a work item's bare update sentence asks the history for its change", 
   expect(bareUpdate({ kind: "updated", message: "Ana updated your page" }, "")).toBe(false);
   expect(bareUpdate({ kind: "updated", message: "Ana assigned a bug to Bo" }, "AB-7")).toBe(false);
   expect(bareUpdate({ kind: "status", message: "Ana changed a task from To Do to Done" }, "AB-7")).toBe(false);
+});
+
+group("a delivered reminder's row", () => {
+  const at = "2026-11-30T09:00:00.000Z",
+    row = reminderItem({ key: "KAN-7", at, title: "Call the vendor" }, "https://example.atlassian.net/browse/KAN-7");
+
+  test("reads as Linear's issueReminder: its sentence, the Reminder label, unread, at the time it was set for", () => {
+    expect(row).toMatchObject({ key: "KAN-7", title: "Call the vendor", kind: "reminder", unread: true, time: at, actor: null, count: 1 });
+    expect(describe(row)).toBe("You asked to be reminded about this issue");
+    expect(notificationLabel(row)).toBe("Reminder");
+    expect(facetsOf(row).type).toBe("Reminders and deadlines");
+    expect(rowLabel(row)).toBe("Unread KAN-7 Call the vendor You asked to be reminded about this issue");
+  });
+
+  test("one row per issue or document, led by the newest reminder", () => {
+    const later = reminderItem({ key: "KAN-7", at: "2026-12-01T09:00:00.000Z", title: "Call the vendor" }, ""),
+      doc = reminderItem({ key: "KAN-7", document: "doc-1", at, title: "Spec" }, "");
+    expect(later.id).toBe(row.id);
+    expect(later.head).not.toBe(row.head);
+    expect(doc.id).not.toBe(row.id);
+    expect(doc).toMatchObject({ document: "doc-1", title: "Spec", message: "You asked to be reminded about this document" });
+    expect([row.id, row.head, doc.id, doc.head].every(isReminder)).toBe(true);
+    expect(isReminder("ari:cloud:jira:x:issue/7")).toBe(false);
+  });
+
+  test("Focus groups it under Reminders, before mentions", () => {
+    const mention = item({ id: "m", head: "m", kind: "mentioned" });
+    expect(focusGroups([mention, row]).map((g) => g.label)).toEqual(["Reminders", "Mentions"]);
+  });
+
+  test("opening its issue leaves it unread, and a snooze shows no snooze line (Linear's showsSnoozeRow)", () => {
+    expect(visitClears(row, undefined, new Set())).toBe(false);
+    expect(visitClears(item({}), undefined, new Set())).toBe(true);
+    expect(snoozeMarks(row, { snoozed: 20, unsnoozed: 5 }, 10)).toEqual({});
+    expect(snoozeMarks(item({}), { snoozed: 20 }, 10)).toEqual({ snoozedUntil: 20 });
+  });
+
+  test("is pushed when delivered, never again from a feed; its category is on by default", () => {
+    const ctx = { settings: { ...DEFAULT_PUSH, enabled: true }, known: new Set<string>(), local: {}, priorityInbox: false, me: "Me", now: Date.parse(at) };
+    expect(newPushes([row], ctx)).toEqual([]);
+    expect(newPushes([item({})], ctx)).toHaveLength(1);
+    expect(pushCategoryOn(DEFAULT_PUSH, "reminders")).toBe(true);
+  });
 });

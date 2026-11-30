@@ -11,7 +11,8 @@ export type InboxKind =
   | "reaction"
   | "status"
   | "created"
-  | "updated";
+  | "updated"
+  | "reminder";
 export type InboxActor = { name: string; avatar?: string };
 /** One Jira notification: a row's own, or one of the earlier ones its group folds in. */
 export type InboxNote = {
@@ -55,6 +56,8 @@ export type InboxItem = Omit<InboxNote, "id"> & {
   others: InboxActor[];
   /** The group's first page, as the feed already read it to rank the row: expanding the group shows it without a request. */
   group?: InboxGroupPage;
+  /** The issue's document a reminder is about (Linear's `documentReminder`); the row opens it. */
+  document?: string;
 };
 /** One page of a row's notifications (`/api/inbox/group`); `cursor` asks for the next one. */
 export type InboxGroupPage = { notes: InboxNote[]; more: boolean; cursor?: string };
@@ -65,6 +68,43 @@ export const GROUP_FIRST = 10;
 export const GROUP_PAGE = 5;
 /** What an expanded group shows before "Show more": the head and five more, as Jira's bell (prod parity #15). */
 export const GROUP_SHOWN = 1 + GROUP_PAGE;
+
+/** A delivered reminder's row and head ids start with this: no Jira group or notification id does, so every write to Jira
+ *  leaves them out by it. */
+const REMINDER = "reminder:";
+export const isReminder = (id: string) => id.startsWith(REMINDER);
+/** What a delivered reminder is about: the issue, or one of its documents. */
+export type DueReminder = { key: string; document?: string; at: string; title: string };
+/**
+ * A delivered reminder as an inbox row, kept in this browser (Jira has no reminders). Linear groups an entity's reminders
+ * into one row (`issue-reminder` by issue, `documentReminder` by document), so the id names the entity and the head the
+ * reminder: a later reminder on it takes the row's place. Linear's sentence (`VAn`, and the document presenter's). `url` is
+ * the issue's address, as a Jira row's.
+ */
+export function reminderItem({ key, document, at, title }: DueReminder, url: string): InboxItem {
+  const id = `${REMINDER}${key}${document ? `:${document}` : ""}`;
+  return {
+    id,
+    head: `${id}:${at}`,
+    key,
+    ...(document ? { document } : {}),
+    title,
+    url,
+    issueType: "",
+    time: at,
+    category: "direct",
+    count: 1,
+    others: [],
+    actor: null,
+    kind: "reminder",
+    message: `You asked to be reminded about this ${document ? "document" : "issue"}`,
+    preview: "",
+    status: "",
+    link: "",
+    commentId: "",
+    unread: true,
+  };
+}
 
 /** One page of Jira's `notificationGroup`, `first` long: a short page, or one without a cursor, is the last. */
 export function groupPage(
@@ -418,7 +458,9 @@ export type Local = {
 /** The snooze marks a row shows. `snoozedUntil`: while it is snoozed, Linear's third line (`showsSnoozeRow`: `!!snoozedUntilAt`).
  *  `unsnoozedAt`: on an unread row back from snooze, Linear's clock (`unsnoozedAt && !readAt`). */
 export type SnoozeMarks = { snoozedUntil?: number; unsnoozedAt?: number };
-export function snoozeMarks(row: Pick<InboxItem, "unread">, own: Local | undefined, now: number): SnoozeMarks {
+export function snoozeMarks(row: Pick<InboxItem, "unread" | "kind">, own: Local | undefined, now: number): SnoozeMarks {
+  // Linear's `showsSnoozeRow` and its unsnoozed clock both leave a reminder out.
+  if (row.kind === "reminder") return {};
   return {
     snoozedUntil: own?.snoozed && own.snoozed > now ? own.snoozed : undefined,
     unsnoozedAt: row.unread ? own?.unsnoozed : undefined,
@@ -452,13 +494,14 @@ const TYPE: Record<InboxKind, string> = {
   status: "Status changes",
   created: "Subscriptions",
   updated: "Subscriptions",
+  reminder: "Reminders and deadlines",
 };
 const PRIORITY = ["Urgent", "High", "Medium", "Low", "No priority"];
 
 /** Linear's status types for a Jira status: its category first, the name for what categories cannot tell. */
 export function statusType({ name, category }: { name: string; category: string }): string {
   if (/duplicate/i.test(name)) return "Duplicate";
-  if (/cancel|won't|declined|archived/i.test(name)) return "Canceled";
+  if (/cancel|won['’]t|declined|archived/i.test(name)) return "Canceled";
   if (category === "done" || (!category && /done|closed|resolved|complete/i.test(name)))
     return "Completed";
   if (/triage/i.test(name)) return "Triage";
@@ -598,6 +641,7 @@ const CLOSED = new Set(["Completed", "Canceled", "Duplicate"]);
 /** Linear's "Focus" grouping (useInboxNotificationsProvider, 2026-11-08), keeping the groups Jira's notifications can fill. */
 const FOCUS: Focus[] = [
   { label: "Urgent", match: (_, f) => f.priority === "Urgent" && !CLOSED.has(f.statusType) },
+  { label: "Reminders", match: (r) => r.kind === "reminder" },
   {
     label: "Mentions & replies",
     children: [{ label: "Mentions", match: (r) => r.kind === "mentioned", min: 5 }],

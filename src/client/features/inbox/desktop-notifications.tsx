@@ -2,7 +2,7 @@
  *  The server already polls Jira's bell and tells open tabs to refetch the feed; each fetch's new rows are pushed here. */
 import { useEffect } from "react";
 import { commentAnchor, type InboxItem } from "@/shared/inbox-model";
-import { newPushes, noteIds, pushContent, type Push } from "@/shared/inbox-push";
+import { newPushes, noteIds, pushCategoryOn, pushContent, type Push } from "@/shared/inbox-push";
 import { ME, get, issueBoardId } from "@/client/state/store";
 import { showNotification } from "@/client/state/app-notifications";
 import { readStored } from "@/client/lib/browser-storage";
@@ -32,7 +32,13 @@ export const disableDesktopNotifications = () => inbox.changePush({ enabled: fal
 function openPush(item: InboxItem) {
   const issue = get().issues.get(item.key);
   if (!issue) return selectRow(item);
-  navigate({ board: issueBoardId(issue), selected: issue.key, panel: true, view: get().view });
+  navigate({
+    board: issueBoardId(issue),
+    selected: issue.key,
+    panel: true,
+    view: get().view,
+    ...(item.document ? { document: item.document } : {}),
+  });
   const anchor = commentAnchor(item);
   if (anchor) showAnchorSoon(anchor);
 }
@@ -73,6 +79,14 @@ async function deliver(pushes: Push[]) {
   };
   if (navigator.locks) await navigator.locks.request("better-jira-inbox-push", run);
   else run();
+}
+
+/** A reminder is pushed as it is delivered, in the tab that is looked at too: it was asked for, for this moment. The browser's
+ *  permission is its switch (setting a reminder asks for it), so "Enable desktop notifications", which is about Jira's
+ *  notifications, needn't be on; turning its category off still silences it. */
+export function pushReminder(item: InboxItem) {
+  if (pushPermission() !== "granted" || !pushCategoryOn(inbox.pushState(), "reminders")) return;
+  void deliver([{ item, note: { ...item, id: item.head } }]);
 }
 
 /** The notifications each account's feed held when this tab first fetched it, and every one fetched since. */

@@ -3,7 +3,7 @@
 import { describe, type InboxItem, type InboxKind, type InboxNote, type Local } from "./inbox-model";
 
 /** Linear's notification categories (startup-entry `D`, `qie` labels, `_d` descriptions, 2026-11-14) that Jira's bell can
- *  fill, in Linear's order. Document changes, updates, reminders, loops, apps and billing have no Jira notification. */
+ *  fill, in Linear's order. Document changes, updates, loops, apps and billing have no Jira notification; reminders are this app's own. */
 export const PUSH_CATEGORIES = [
   ["assignments", "Assignments", "Assignments, unassignments, and membership changes"],
   ["statusChanges", "Status changes", "Changes to the status, priority, and blocking relationships of issues"],
@@ -11,6 +11,7 @@ export const PUSH_CATEGORIES = [
   ["mentions", "Mentions", "Mentions in comments or content"],
   ["reactions", "Reactions", "Emoji reactions to your content"],
   ["subscriptions", "Subscriptions", "Issues, epics, initiatives, spaces, and views you're subscribed to"],
+  ["reminders", "Reminders and deadlines", "Reminders, due dates, and SLA updates"],
 ] as const;
 export type PushCategory = (typeof PUSH_CATEGORIES)[number][0];
 
@@ -25,6 +26,7 @@ export const PUSH_CATEGORY: Record<InboxKind, PushCategory> = {
   status: "statusChanges",
   created: "subscriptions",
   updated: "subscriptions",
+  reminder: "reminders",
 };
 
 export type PushSettings = {
@@ -57,14 +59,15 @@ type Context = {
 /**
  * The notifications to push from a fresh feed: each one this tab hasn't seen before that is still unread (in Jira and
  * here), isn't hidden here (deleted or snoozed), isn't yours, and whose category is on. "Only deliver priority
- * notifications" keeps Jira's Direct rows while the priority inbox is on, as Linear's applies only then.
+ * notifications" keeps Jira's Direct rows while the priority inbox is on, as Linear's applies only then. A reminder is
+ * pushed when it is delivered (`pushReminder`), never from a feed.
  */
 export function newPushes(items: InboxItem[], ctx: Context): Push[] {
   const { settings, known, local, now } = ctx;
   if (!settings.enabled) return [];
   return items.flatMap((item) => {
     const own = local[item.head];
-    if (!item.unread || own?.read || own?.deleted || (own?.snoozed ?? 0) > now) return [];
+    if (item.kind === "reminder" || !item.unread || own?.read || own?.deleted || (own?.snoozed ?? 0) > now) return [];
     if (settings.onlyPriority && ctx.priorityInbox && item.category !== "direct") return [];
     const notes: Push["note"][] = item.group?.notes.length
       ? item.group.notes.filter((n) => n.unread)

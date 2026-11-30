@@ -38,7 +38,7 @@ import { SidebarToggle } from "@/client/features/navigation/breadcrumbs";
 import { useRouterState } from "@tanstack/react-router";
 import { toggleFavorite } from "@/client/features/navigation/favorites";
 
-import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useUnreadCount, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "@/client/features/inbox/inbox";
+import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useReminders, useUnreadCount, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "@/client/features/inbox/inbox";
 import { InboxIssuePane } from "./issue-view";
 import { firstKey } from "@/client/state/browser-outbox";
 import { Unreachable } from "@/client/state/jira-media";
@@ -55,6 +55,7 @@ function useInboxOrder() {
   const { data } = useFeed(feedCategory(v));
   const own = useLocal();
   const selected = useSelected();
+  useReminders();
   return useStore((s) => orderOf(data, own, v, s.clock, selected, s.issues));
 }
 function useSelectedRow() {
@@ -339,6 +340,7 @@ const TYPE_ICON: Record<string, IconName> = {
   Reactions: "smile",
   "Status changes": "status",
   Subscriptions: "bell",
+  "Reminders and deadlines": "clock",
 };
 // A Linear status type drawn with the Jira status look that stands for it (statusType in inbox-model). Triage has no icon here.
 const STATUS_TYPE_LOOK: Record<string, { name: string; category: string }> = {
@@ -385,7 +387,7 @@ function filterEntries(base: InboxItem[], v: InboxView): ActionEntry[] {
     }
     for (const value of v.filters[field] ?? [])
       counts.set(value, counts.get(value) ?? 0);
-    const universe = field === "type" ? ["Assignments", "Mentions", "Comments and replies", "Reactions", "Status changes", "Subscriptions"]
+    const universe = field === "type" ? ["Assignments", "Mentions", "Comments and replies", "Reactions", "Status changes", "Subscriptions", "Reminders and deadlines"]
       : field === "from" ? get().options.users.map((u) => u.name)
       : field === "project" ? [...get().issues.values()].flatMap((i) => i.project ? [i.project.name] : [])
       : ORDER[field] ?? [];

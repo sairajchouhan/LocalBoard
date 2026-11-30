@@ -7,6 +7,7 @@ import { FutureTimeStep } from "./future-time-step";
 /* oxlint-disable react/purity -- Display current elapsed time and retain a session reference time on mount. */
 import { useEffect, useState } from "react";
 import { nextReminder, reminderDistance } from "./reminder-display";
+import { deliverReminder } from "./reminder-delivery";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "@/client/features/time-options/time-option-rows";
 import { ActionMenu, type ActionEntry } from "@/client/components/action-menu";
 import { Icon } from "@/client/components/icons";
@@ -184,7 +185,7 @@ export function ReminderDelivery() {
         () =>
           remaining > 2147483647
             ? check()
-            : actions.deliverReminder(key, document || undefined),
+            : deliverReminder(key, document || undefined),
         Math.max(0, Math.min(2147483647, remaining)),
       );
     };

@@ -1,5 +1,6 @@
 import { type Full, type Issue } from "@/shared/issue-model";
 import { ME, get, statusOf } from "@/client/state/store";
+import { actions } from "@/client/state/issue-actions";
 import { issueURL } from "./issue-urls";
 import { loadFull } from "@/client/state/server-data";
 import { isLocalIssue } from "@/client/state/local-edits";
@@ -136,11 +137,12 @@ export const copyIcons = {
   "git branch name": "branch",
   "as prompt": "clipboard",
 } as const;
-/** The Copy submenu's names while ⌥ is held, which copy it so (Linear's contextual names: `zmt`, `sM`, `uM`). */
+/** The Copy submenu's names while ⌥ is held, which copy it so (Linear's contextual names: `zmt`, `sM`, `uM`, `SX`). */
 export const copyAltNames: Partial<Record<CopyKind, string>> = {
   ID: "Copy ID as link",
   title: "Copy title without ID",
   "title as link": "Copy title without ID as link",
+  "git branch name": "Copy git branch without side effects",
 };
 export const copyShortcuts: Partial<Record<CopyKind, string>> = {
   ID: "copy-id",
@@ -242,8 +244,15 @@ export const ID_LINK_COPIED: Notification = { text: "Issue ID copied to clipboar
  * better one (an inbox notification's). Title as link, and Copy ID with ⌥ held, copy a link as HTML and Markdown at once.
  * Kinds that load the comments start the write inside the click and fill it in when the load ends (Linear's `copyTextAsync`).
  */
-export async function copyIssue(kind: CopyKind, issue: Issue, url = issueURL(issue)) {
+export async function copyIssue(
+  kind: CopyKind,
+  issue: Issue,
+  url = issueURL(issue),
+  options?: { bypassSideEffects?: boolean },
+) {
   if (kind === "URL") return copyIssueLink(url);
+  // Capture ⌥ before async clipboard write, as Linear's `QFn` (`let r = fu.altKey`).
+  const bypass = options?.bypassSideEffects ?? modifiers.altKey;
   // Whether the text failed to load, not the write: Copy as prompt names that "Couldn’t generate prompt".
   let unavailable = false;
   try {
@@ -268,6 +277,7 @@ export async function copyIssue(kind: CopyKind, issue: Issue, url = issueURL(iss
     const text = textOf(kind, issue, url);
     await copyText(text);
     showNotification(copyToast(kind, issue, text));
+    if (kind === "git branch name") actions.startOnBranchCopy(issue.key, bypass);
   } catch {
     showNotification(unavailable && kind === "as prompt" ? PROMPT_FAILED : COPY_FAILED);
   }

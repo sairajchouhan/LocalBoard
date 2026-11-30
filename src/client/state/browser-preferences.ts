@@ -6,6 +6,13 @@
 import { defaultPreferences, parsePreferences, type Display, type Preferences } from "@/shared/view-model";
 import { migratePageFilters, parsePageFilters, type PageFilters } from "@/shared/page-filters";
 import { AUTO_ASSIGN_DEFAULTS, parseAutoAssign, type AutoAssignPreferences } from "@/shared/auto-assign";
+import {
+  DEFAULT_HOME_VIEW,
+  parseHomeView,
+  parseLastVisited,
+  type DefaultHomeView,
+  type LastVisitedPlace,
+} from "@/shared/home-view";
 import type { View } from "./store";
 import { decodeStored, readStorage } from "@/client/lib/browser-storage";
 
@@ -18,6 +25,8 @@ const VIEWS = "better-jira:views:v1",
   SAVED_VIEWS = "better-jira:saved-views:v1",
   VIEW_DETAILS = "better-jira:view-details:v1",
   AUTOMATIONS = "better-jira:automations:v1",
+  HOME_VIEW = "better-jira:home-view:v1",
+  LAST_VISITED = "better-jira:last-visited:v1",
   FILTERS = "better-jira:page-filters:v1",
   OWNER = "better-jira:preferences-owner";
 let namespace = "";
@@ -110,6 +119,18 @@ export function onFavoritesChange(fn: () => void) {
 export const automationsKey = () => scoped(AUTOMATIONS);
 /** Read at the moment an issue is created or moved, so a change in Preferences (or another tab) applies to the next one. */
 export const savedAutomations = (): AutoAssignPreferences => readJson(AUTOMATIONS, AUTO_ASSIGN_DEFAULTS, parseAutoAssign);
+/** Where the account's "Default home view" preference lives. */
+export const homeViewKey = () => scoped(HOME_VIEW);
+export const savedHomeView = (): DefaultHomeView => readJson(HOME_VIEW, DEFAULT_HOME_VIEW, parseHomeView);
+/** The last visited list destination for this account (used when Default home view is "Last visited"). */
+export const savedLastVisited = (): LastVisitedPlace | null => readJson(LAST_VISITED, null, parseLastVisited);
+export function rememberLastVisited(place: LastVisitedPlace) {
+  try {
+    localStorage.setItem(scoped(LAST_VISITED), JSON.stringify(place));
+  } catch {
+    /* Preference failure is separate from durable issue storage. */
+  }
+}
 /** Where saved views are cached for the current account. */
 export const savedViewsKey = () => scoped(SAVED_VIEWS);
 

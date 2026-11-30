@@ -63,13 +63,11 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  @layer components {
-    .ui-segmented {
-      background: var(--tab);
-    }
-    .ui-segment[data-selected] {
-      background: var(--tab-on);
-    }
+@layer components {
+  :where([data-theme="dark"]) .ui-segmented {
+    background: var(--tab);
+  }
+  :where([data-theme="dark"]) .ui-segment[data-selected] {
+    background: var(--tab-on);
   }
 }

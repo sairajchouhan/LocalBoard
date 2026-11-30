@@ -237,9 +237,22 @@ export function moveAvailability(id: MoveId, issue: Issue | undefined, s = get()
 function scope(value: "active" | "backlog" | "all", mine = false) {
   navigate({ mine, ...(!mine && isMyIssues(get()) ? { board: get().board } : {}), panel: false, selected: null, scope: value });
 }
-function copy(kind: CopyKind) {
+function copy(kind: CopyKind, bypassSideEffects?: boolean) {
   const issue = target();
-  if (issue) void copyIssue(kind, issue);
+  if (issue) void copyIssue(kind, issue, undefined, bypassSideEffects === undefined ? undefined : { bypassSideEffects });
+}
+/** ⌥⇧⌘. (Ctrl+Shift+Alt+. off Mac): copies the git branch name without moving the issue to started, read by key code so
+ *  macOS Option+Shift+. ("˘") still matches. */
+export function isBranchBypassHotkey(
+  event: Pick<KeyboardEvent, "altKey" | "ctrlKey" | "metaKey" | "shiftKey" | "code">,
+  mac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? ""),
+) {
+  return (
+    event.code === "Period" &&
+    event.shiftKey &&
+    event.altKey &&
+    (mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)
+  );
 }
 function relation(kind: string) {
   ui.send({ type: "overlay.open", overlay: "relations", kind, target: hoveredRow()?.key ?? null });
@@ -1141,7 +1154,8 @@ export function useLinearHotkeys() {
   useEffect(() => forgetIssueIntents(open), [open]);
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
-      const id = viewShortcutId(event);
+      const bypassBranch = isBranchBypassHotkey(event);
+      const id = bypassBranch ? "copy-branch" : viewShortcutId(event);
       if (
         !id ||
         event.defaultPrevented ||
@@ -1160,7 +1174,8 @@ export function useLinearHotkeys() {
         return;
       if (canRunShortcut(id)) {
         event.preventDefault();
-        runShortcut(id);
+        if (bypassBranch) copy("git branch name", true);
+        else runShortcut(id);
       }
     };
     document.addEventListener("keydown", handle);

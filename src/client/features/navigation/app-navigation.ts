@@ -13,7 +13,16 @@ import { currentKey } from "@/client/state/browser-outbox";
 import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/client/features/views/saved-view-data";
 import { emptyOverlay, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@/shared/view-model";
-import { onSidebarHiddenChange, savedBoard, savedOpenIn, savedSidebarHidden } from "@/client/state/browser-preferences";
+import {
+  onSidebarHiddenChange,
+  rememberLastVisited,
+  savedBoard,
+  savedHomeView,
+  savedLastVisited,
+  savedOpenIn,
+  savedSidebarHidden,
+} from "@/client/state/browser-preferences";
+import { resolveHomePlace, type LastVisitedPlace } from "@/shared/home-view";
 import { historyWarmer, keptIssue, loadFull } from "@/client/state/server-data";
 import { smartLink } from "@/shared/smart-link";
 import { createAppRouter, locationOf, preloadIssueScreens, routeURL } from "@/client/routes/tree";
@@ -63,6 +72,14 @@ export const router = createAppRouter(typeof document === "undefined" ? createMe
   hasBoard: (board) => get().boards.some((b) => b.id === board),
   scope: scopeOf,
   lastBoard: () => get().board,
+  homePlace: () =>
+    resolveHomePlace(savedHomeView(), {
+      lastBoard: get().board,
+      scope: scopeOf,
+      hasBoard: (board) => get().boards.some((b) => b.id === board),
+      hasView: (id) => get().savedViews.some((v) => v.id === id),
+      lastVisited: savedLastVisited(),
+    }),
 });
 bindJiraTripScreen(() => router.state.matches.at(-1)?.routeId ?? "unknown");
 
@@ -153,6 +170,21 @@ const data = () => ({
   currentKey,
   draftFor: (id?: string) => (id ? editViewDraft(id) : createViewDraft()),
 });
+/** Converts a settled place into the list destination "Last visited" restores; issue pages and view editors don't overwrite it. */
+function lastVisitedOf(place: Place): LastVisitedPlace | null {
+  switch (place.to) {
+    case "board":
+      return { to: "board", board: place.board, scope: place.scope };
+    case "view":
+      return { to: "view", id: place.id };
+    case "inbox":
+      return { to: "inbox" };
+    case "person":
+      return place.person === null ? { to: "person", tab: place.tab } : null;
+    default:
+      return null;
+  }
+}
 /** Applies one navigation step: the screen (state, then the ui machine), the preference it changed, then the address. */
 function go(event: NavigationEvent) {
   const t = transition(screen(), event, data());
@@ -168,7 +200,11 @@ function go(event: NavigationEvent) {
     moved = MACHINE_FIELDS.filter((key) => machine[key] !== t.screen[key]);
   if (moved.length)
     ui.send({ type: "navigate", ...Object.fromEntries(moved.map((key) => [key, t.screen[key]])) });
-  if (navigationReady && t.history === "push") showAddress();
+  if (navigationReady) {
+    const visited = lastVisitedOf(placeOf(t.screen, scopeOf));
+    if (visited) rememberLastVisited(visited);
+    if (t.history === "push") showAddress();
+  }
   // After the push: its optimistic write re-shows the address in place.
   if (t.viewDisplay)
     void savedViewData.update(t.viewDisplay.id, { display: t.viewDisplay.display }).catch(viewError);

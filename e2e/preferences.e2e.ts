@@ -1,0 +1,81 @@
+import { expect, test } from "./app";
+
+const mod = process.platform === "darwin" ? "Meta" : "Control";
+
+test("Preferences: theme override, default home view, and branch copy starts work", async ({ page, app, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await page.emulateMedia({ colorScheme: "light" });
+  await app.seed({ writable: true, jiraEdits: true });
+
+  const todoCol = page.getByRole("grid", { name: "Todo" });
+  const doingCol = page.getByRole("grid", { name: "Doing" });
+  const card1 = todoCol.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  await expect(card1).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  // Open Preferences with G then S and verify Linear section headings.
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  const dialog = page.getByRole("dialog", { name: "Preferences" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "General" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Interface and theme" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Automations and workflows" })).toBeVisible();
+
+  // 1. Interface theme override: Light OS overridden to Dark, persists across reload without flash.
+  await dialog.getByRole("button", { name: /^Interface theme:/ }).click();
+  await page.getByRole("option", { name: "Dark", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+
+  // 2. Default home view: Inbox.
+  await dialog.getByRole("button", { name: /^Default home view:/ }).click();
+  await page.getByRole("option", { name: "Inbox", exact: true }).click();
+
+  // 3. Automations: enable "On git branch copy, move issue to started status" and "On move to started status, assign to yourself".
+  const branchSwitch = dialog.getByRole("switch", { name: "On git branch copy, move issue to started status" });
+  const assignSwitch = dialog.getByRole("switch", { name: "On move to started status, assign to yourself" });
+  await expect(branchSwitch).not.toBeChecked();
+  await dialog.getByText("On git branch copy, move issue to started status", { exact: true }).click();
+  await dialog.getByText("On move to started status, assign to yourself", { exact: true }).click();
+  await expect(branchSwitch).toBeChecked();
+  await expect(assignSwitch).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+
+  // Verify theme persists and root / redirects to Inbox (default home view).
+  await page.goto(new URL("/", page.url()).href);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page).toHaveURL(/\/inbox$/);
+  await expect(page.getByRole("region", { name: "Inbox" })).toBeVisible();
+
+  // Verify explicit deep link is NOT hijacked by default home view.
+  await page.goto(new URL("/issue/TEST-2", page.url()).href);
+  await expect(page).toHaveURL(/\/issue\/TEST-2$/);
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 2");
+
+  // Navigate back to the board to test branch copy + Alt bypass on unassigned TEST-1.
+  await page.goto(new URL("/board/1/all", page.url()).href);
+  await expect(card1).toBeVisible();
+
+  // Select TEST-1 and copy branch with Alt bypass (Alt+Shift+Mod+.) -> stays in Todo, unassigned.
+  await card1.click();
+  await page.keyboard.press(`${mod}+Shift+Alt+Period`);
+  await expect(page.getByText("Branch name copied to clipboard.")).toBeVisible();
+  await expect(todoCol.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true })).toBeVisible();
+
+  // Copy branch normally (Mod+Shift+.) -> moves TEST-1 to Doing and assigns to self.
+  await page.keyboard.press(`${mod}+Shift+Period`);
+  await expect(doingCol.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true })).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssue("TEST-1")).issue.status).toBe("doing");
+  await expect.poll(async () => (await app.jiraIssue("TEST-1")).issue.assignee?.id).toBeTruthy();
+
+  // Switch Interface theme back to System preference and confirm OS media changes update data-theme live.
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^Interface theme:/ }).click();
+  await page.getByRole("option", { name: "System preference", exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});

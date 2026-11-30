@@ -30,7 +30,7 @@ import {
 import { announceCreated, showNotification } from "./app-notifications";
 import { assignableUsers, projectChoices, statusById, statuses } from "@/shared/board-catalog";
 import { createDefaults } from "@/shared/create-defaults";
-import { createAssignee, startAssignee } from "@/shared/auto-assign";
+import { branchCopyStartStatus, createAssignee, startAssignee } from "@/shared/auto-assign";
 import { savedAutomations } from "./browser-preferences";
 import { viewSettings } from "@/client/features/views/view-preferences";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
@@ -160,7 +160,7 @@ export function beginCreateInView(draft: IssueDraft = {}): boolean {
 
 const now = () => new Date().toISOString();
 /** Linear's `assignToState` options: `skipSelfAssign` when the same edit already chose the assignee. */
-type StatusOptions = { skipSelfAssign?: boolean };
+type StatusOptions = { skipSelfAssign?: boolean; closeOverlay?: boolean };
 /** On a writable site a crop uploads as a new Jira attachment, which takes the original's place in the description. Read-only sites keep it as a local view edit. */
 export async function saveCrop(key: string, id: string, crop: ImageCrop, file: File) {
   const edit = () => ({ ...get().issues.get(key)?.mediaEdits?.[id], crop });
@@ -565,10 +565,10 @@ export const actions = {
    * `Issue.assignToState`: so "On move to started status, assign to yourself" assigns an unassigned issue in the same undo step
    * as the move, with no toast of its own (shared/auto-assign.ts).
    */
-  status(key: string, id: string, { skipSelfAssign = false }: StatusOptions = {}) {
+  status(key: string, id: string, { skipSelfAssign = false, closeOverlay = true }: StatusOptions = {}) {
     const i = get().issues.get(key);
     const s = statusById(boardOf(key), id);
-    ui.send({ type: "overlay.close" });
+    if (closeOverlay) ui.send({ type: "overlay.close" });
     if (!i || !s || i.status === id) return;
     const assignee = startAssignee(i, s.category, ME, savedAutomations(), skipSelfAssign);
     timed(`move ${key} → ${s.name}`, () =>
@@ -582,6 +582,20 @@ export const actions = {
         }),
       ),
     );
+  },
+  /**
+   * Moves an unstarted issue to the space's first started workflow status after copying its git branch name
+   * (Linear's `JFn`), composing with `assignToSelfWhenStarted` in the same undoable step. No-ops cleanly when off,
+   * bypassed with ⌥/Alt, read-only, already started/done, or when no started status exists.
+   */
+  startOnBranchCopy(key: string, bypass = false): boolean {
+    if (!get().canEdit) return false;
+    const issue = get().issues.get(key);
+    if (!issue) return false;
+    const target = branchCopyStartStatus(issue, boardOf(key), savedAutomations(), bypass);
+    if (!target) return false;
+    actions.status(key, target.id, { closeOverlay: false });
+    return true;
   },
   assign(key: string, user: User | null) {
     timed(`assign ${key} → ${user?.name ?? "Unassigned"}`, () => {

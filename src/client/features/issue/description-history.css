@@ -9,10 +9,8 @@
   height: min(70vh, 640px);
   --description-deletion-mix: 15%;
 }
-@media (prefers-color-scheme: dark) {
-  .description-history {
-    --description-deletion-mix: 5%;
-  }
+:where([data-theme="dark"]) .description-history {
+  --description-deletion-mix: 5%;
 }
 .description-history-content {
   overflow: auto;

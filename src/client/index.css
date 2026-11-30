@@ -174,87 +174,85 @@
   --st-hold: #f2994a;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --logo-ink: #ededf0;
-    --logo-accent: #8b8ff8;
-    --editor-todo-checked-opacity: 0.65;
-    --fg: lch(100% 0 272);
-    --fg-2: lch(90.451% 1.2 272);
-    --fg-3: lch(61.803% 1.2 272);
-    --fg-4: lch(36.975% 1.2 272);
-    --app-scrollbar-bg: lch(37.275% 1.2 272);
-    --app-scrollbar-bg-hover: lch(37.375% 1.2 272);
-    --app-scrollbar-bg-active: lch(36.975% 1.2 272);
-    --app: lch(2.595% 0.4 272);
-    --panel: lch(5.52% 0.4 272);
-    --col: lch(7.32% 0.85 272);
-    --card: lch(9.232% 0.85 272);
-    --hover: lch(8.22% 1.3 272);
-    --row-hover: lch(9.345% 0.85 272); /* --color-bg-quaternary: resource rows (RAJ-52) */
-    --sidebar-hover: lch(8.445% 1.3 272);
-    --card-pressed: lch(22.347% 1.525 272); /* a comment's ⋯ while its menu is open (RAJ-52) */
-    --sel: lch(18.634% 1.075 272);
-    --line: lch(9.84% 1.48 272);
-    --line-2: lch(14.16% 1.48 272);
-    --line-3: lch(16.32% 1.48 272);
-    --accent: lch(47.918% 59.303 288.421);
-    --frame: lch(13.08% 1.48 272);
-    --frame-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
-    --card-shadow: lch(100 0 0 / 0.083) 0 0 0 0.5px, lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
-    --card-hover: lch(13.058% 1.3 272);
-    --card-fg-3: lch(63.304% 1.425 272);
-    --card-fg-2: lch(90.826% 1.425 272);
-    --card-line: lch(16.793% 1.93 272);
-    --card-half: lch(9.232% 0.85 272 / 0.5);
-    /* Linear's menu surface (RAJ-52 document options) */
-    --menu: lch(12.72% 0.85 272);
-    --menu-line: lch(21.36% 1.93 272);
-    --menu-divider: lch(20.28% 1.93 272);
-    --card-divider: lch(17.04% 1.93 272);
-    --menu-sel: lch(20.82% 1.3 272);
-    --menu-shadow:
-      lch(0 0 0 / 0.125) 0 3px 8px, lch(0 0 0 / 0.125) 0 2px 5px, lch(0 0 0 / 0.125) 0 1px 1px;
-    --chip-line: lch(20.032% 1.93 272);
-    --chip-hover: lch(11.033% 1.3 272);
-    --card-editor-shade: lch(11.033% 1.3 272);
-    --card-editor-shade-hover: lch(11.933% 1.75 272);
-    --card-editor-line: lch(22.193% 1.93 272);
-    --chip-line-hover: lch(30.833% 1.93 272);
-    --chip-fg-hover: lch(100% 0 272);
-    --icon-brighten: brightness(1.32);
-    --crumb-hover: lch(14.006% 0.593 272);
-    --view-gray: #bec2c8;
-    --bg-border: lch(18.48% 1.48 272);
-    --menu-fg: lch(91.178% 1.425 272);
-    --menu-fg-3: lch(64.714% 1.425 272);
-    --menu-placeholder: lch(
-      41.778% 1.425 272
-    ); /* Linear's command-menu text, keys and placeholder */
-    --reaction: lch(14.391% 19.592 286.445);
-    --reaction-line: lch(19.701% 19.952 286.445);
-    --reaction-hover: lch(12.141% 17.792 286.445);
-    --key-line: lch(17.04% 1.93 272);
-    --filter-line: lch(25.68% 1.93 272);
-    --menu-check: lch(55.92% 1.93 272);
-    --shadow-high:
-      lch(0 0 0 / 0.1) 0 4px 40px, lch(0 0 0 / 0.125) 0 3px 20px, lch(0 0 0 / 0.125) 0 3px 12px,
-      lch(0 0 0 / 0.125) 0 2px 8px, lch(0 0 0 / 0.125) 0 1px 1px;
-    --col-top: lch(2.595% 0.4 272 / 0.4);
-    --col-bottom: lch(2.595% 0.4 272 / 0.1);
-    --tab: lch(10.149% 0.593 272);
-    --tab-on: lch(16.706% 0.979 272);
-    --btn: lch(10.149% 0.689 272);
-    --tab-on-shadow: lch(100 0 0 / 0.137) 0 0 0 0.5px;
-    --hidden-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
-    --comment-fg: lch(90.826% 1.425 272);
-    --reply-ph: lch(39.452% 1.425 272);
-    --send: lch(13.861% 1.139 272); /* RAJ-52 comment body, reply placeholder, send button */
-    --st-backlog: #bec2c8;
-    --st-todo: #e2e2e2;
-    --st-review: lch(60% 64.37 141.95);
-  }
+:root:where([data-theme="dark"]) {
+  color-scheme: dark;
+  --logo-ink: #ededf0;
+  --logo-accent: #8b8ff8;
+  --editor-todo-checked-opacity: 0.65;
+  --fg: lch(100% 0 272);
+  --fg-2: lch(90.451% 1.2 272);
+  --fg-3: lch(61.803% 1.2 272);
+  --fg-4: lch(36.975% 1.2 272);
+  --app-scrollbar-bg: lch(37.275% 1.2 272);
+  --app-scrollbar-bg-hover: lch(37.375% 1.2 272);
+  --app-scrollbar-bg-active: lch(36.975% 1.2 272);
+  --app: lch(2.595% 0.4 272);
+  --panel: lch(5.52% 0.4 272);
+  --col: lch(7.32% 0.85 272);
+  --card: lch(9.232% 0.85 272);
+  --hover: lch(8.22% 1.3 272);
+  --row-hover: lch(9.345% 0.85 272); /* --color-bg-quaternary: resource rows (RAJ-52) */
+  --sidebar-hover: lch(8.445% 1.3 272);
+  --card-pressed: lch(22.347% 1.525 272); /* a comment's ⋯ while its menu is open (RAJ-52) */
+  --sel: lch(18.634% 1.075 272);
+  --line: lch(9.84% 1.48 272);
+  --line-2: lch(14.16% 1.48 272);
+  --line-3: lch(16.32% 1.48 272);
+  --accent: lch(47.918% 59.303 288.421);
+  --frame: lch(13.08% 1.48 272);
+  --frame-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
+  --card-shadow: lch(100 0 0 / 0.083) 0 0 0 0.5px, lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
+  --card-hover: lch(13.058% 1.3 272);
+  --card-fg-3: lch(63.304% 1.425 272);
+  --card-fg-2: lch(90.826% 1.425 272);
+  --card-line: lch(16.793% 1.93 272);
+  --card-half: lch(9.232% 0.85 272 / 0.5);
+  /* Linear's menu surface (RAJ-52 document options) */
+  --menu: lch(12.72% 0.85 272);
+  --menu-line: lch(21.36% 1.93 272);
+  --menu-divider: lch(20.28% 1.93 272);
+  --card-divider: lch(17.04% 1.93 272);
+  --menu-sel: lch(20.82% 1.3 272);
+  --menu-shadow:
+    lch(0 0 0 / 0.125) 0 3px 8px, lch(0 0 0 / 0.125) 0 2px 5px, lch(0 0 0 / 0.125) 0 1px 1px;
+  --chip-line: lch(20.032% 1.93 272);
+  --chip-hover: lch(11.033% 1.3 272);
+  --card-editor-shade: lch(11.033% 1.3 272);
+  --card-editor-shade-hover: lch(11.933% 1.75 272);
+  --card-editor-line: lch(22.193% 1.93 272);
+  --chip-line-hover: lch(30.833% 1.93 272);
+  --chip-fg-hover: lch(100% 0 272);
+  --icon-brighten: brightness(1.32);
+  --crumb-hover: lch(14.006% 0.593 272);
+  --view-gray: #bec2c8;
+  --bg-border: lch(18.48% 1.48 272);
+  --menu-fg: lch(91.178% 1.425 272);
+  --menu-fg-3: lch(64.714% 1.425 272);
+  --menu-placeholder: lch(
+    41.778% 1.425 272
+  ); /* Linear's command-menu text, keys and placeholder */
+  --reaction: lch(14.391% 19.592 286.445);
+  --reaction-line: lch(19.701% 19.952 286.445);
+  --reaction-hover: lch(12.141% 17.792 286.445);
+  --key-line: lch(17.04% 1.93 272);
+  --filter-line: lch(25.68% 1.93 272);
+  --menu-check: lch(55.92% 1.93 272);
+  --shadow-high:
+    lch(0 0 0 / 0.1) 0 4px 40px, lch(0 0 0 / 0.125) 0 3px 20px, lch(0 0 0 / 0.125) 0 3px 12px,
+    lch(0 0 0 / 0.125) 0 2px 8px, lch(0 0 0 / 0.125) 0 1px 1px;
+  --col-top: lch(2.595% 0.4 272 / 0.4);
+  --col-bottom: lch(2.595% 0.4 272 / 0.1);
+  --tab: lch(10.149% 0.593 272);
+  --tab-on: lch(16.706% 0.979 272);
+  --btn: lch(10.149% 0.689 272);
+  --tab-on-shadow: lch(100 0 0 / 0.137) 0 0 0 0.5px;
+  --hidden-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
+  --comment-fg: lch(90.826% 1.425 272);
+  --reply-ph: lch(39.452% 1.425 272);
+  --send: lch(13.861% 1.139 272); /* RAJ-52 comment body, reply placeholder, send button */
+  --st-backlog: #bec2c8;
+  --st-todo: #e2e2e2;
+  --st-review: lch(60% 64.37 141.95);
 }
 
 /* Linear's font stacks, type scale and weights (style-kMXsq6uH.css `:root`). */
@@ -305,10 +303,8 @@
   --boot-sidebar: 244px;
   --boot-logo: #b0b5c0;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --boot-logo: #6b6f76;
-  }
+:root:where([data-theme="dark"]) {
+  --boot-logo: #6b6f76;
 }
 /* A hidden sidebar (the head script) leaves Linear's 8px mainPageMargin left of the panel, as the app's <main> (BJ-276);
    below 768px (the sidebar's max-md:hidden) the panel is at the left edge. */
@@ -697,13 +693,11 @@ body.loaded #loading {
   --editor-callout-bg-mix: 5%; /* --editor-callout-bg-mix */
   --editor-callout-border-mix: 28%; /* --editor-callout-border-mix */
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --editor-link: lch(80% 80 288.43);
-    --editor-code-bg: rgb(255 255 255 / 0.075);
-    --editor-callout-bg-mix: 2%;
-    --editor-callout-border-mix: 20%;
-  }
+:root:where([data-theme="dark"]) {
+  --editor-link: lch(80% 80 288.43);
+  --editor-code-bg: rgb(255 255 255 / 0.075);
+  --editor-callout-bg-mix: 2%;
+  --editor-callout-border-mix: 20%;
 }
 
 .rich-content {
@@ -1404,10 +1398,8 @@ ul[data-task-list] > li:hover > .todo-checkbox-container > .todo-drag-handle {
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='9' viewBox='0 0 10 8'%3E%3Cpath fill='white' d='M3.46975 5.70757L1.88358 4.1225C1.65832 3.8974 1.29423 3.8974 1.06897 4.1225C0.843675 4.34765 0.843675 4.7116 1.06897 4.93674L3.0648 6.93117C3.29006 7.15628 3.65414 7.15628 3.8794 6.93117L8.93103 1.88306C9.15633 1.65792 9.15633 1.29397 8.93103 1.06883C8.70578 0.843736 8.34172 0.843724 8.11646 1.06879L3.46975 5.70757Z'/%3E%3C/svg%3E")
     1px 2px no-repeat;
 }
-@media (prefers-color-scheme: dark) {
-  .todo-checkbox[aria-checked="true"] {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='9' viewBox='0 0 10 8'%3E%3Cpath fill='black' d='M3.46975 5.70757L1.88358 4.1225C1.65832 3.8974 1.29423 3.8974 1.06897 4.1225C0.843675 4.34765 0.843675 4.7116 1.06897 4.93674L3.0648 6.93117C3.29006 7.15628 3.65414 7.15628 3.8794 6.93117L8.93103 1.88306C9.15633 1.65792 9.15633 1.29397 8.93103 1.06883C8.70578 0.843736 8.34172 0.843724 8.11646 1.06879L3.46975 5.70757Z'/%3E%3C/svg%3E");
-  }
+:where([data-theme="dark"]) .todo-checkbox[aria-checked="true"] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='9' viewBox='0 0 10 8'%3E%3Cpath fill='black' d='M3.46975 5.70757L1.88358 4.1225C1.65832 3.8974 1.29423 3.8974 1.06897 4.1225C0.843675 4.34765 0.843675 4.7116 1.06897 4.93674L3.0648 6.93117C3.29006 7.15628 3.65414 7.15628 3.8794 6.93117L8.93103 1.88306C9.15633 1.65792 9.15633 1.29397 8.93103 1.06883C8.70578 0.843736 8.34172 0.843724 8.11646 1.06879L3.46975 5.70757Z'/%3E%3C/svg%3E");
 }
 .todo-content {
   min-width: 0;
@@ -2928,16 +2920,14 @@ li[data-done="true"] > .todo-content {
   --hljs-blue: #00264d;
   --hljs-blue-light: #025f8c;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --hljs-red: #ec3b40;
-    --hljs-orange: #eb6e3d;
-    --hljs-green: #25f8ca;
-    --hljs-yellow: #fce27d;
-    --hljs-pink: #e394dc;
-    --hljs-blue: #2482d8;
-    --hljs-blue-light: #00c5f0;
-  }
+:root:where([data-theme="dark"]) {
+  --hljs-red: #ec3b40;
+  --hljs-orange: #eb6e3d;
+  --hljs-green: #25f8ca;
+  --hljs-yellow: #fce27d;
+  --hljs-pink: #e394dc;
+  --hljs-blue: #2482d8;
+  --hljs-blue-light: #00c5f0;
 }
 /* `.editor pre`: the padding lives on the gutter and the code, so the gutter can sit in its own column. */
 pre.code-block {

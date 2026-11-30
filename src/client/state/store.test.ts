@@ -2538,6 +2538,42 @@ test("C16: a drag into a started column assigns you, unless the same drop picks 
   }
 });
 
+test("Branch copy automation moves an unstarted issue to started, composes with assignToSelfWhenStarted in one undo step, and honors Alt bypass", async () => {
+  const { get } = await import("./store");
+  const { actions } = await import("./issue-actions");
+  const { undoEdit } = await import("./undo-actions");
+  const { copyIssue } = await import("@/client/features/issue/issue-copy");
+  const written: string[] = [];
+  const previousClipboard = navigator.clipboard;
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => void written.push(text) },
+  });
+  const t = await autoAssignSetup({ startIssueOnGitBranchCopy: true, assignToSelfWhenStarted: true });
+  try {
+    const key = actions.create("Branch automation issue")!;
+    const issue = get().issues.get(key)!;
+    // Alt/Option bypass copies branch name without changing status or assignee.
+    await copyIssue("git branch name", issue, "http://localhost/issue/" + key, { bypassSideEffects: true });
+    expect(written.at(-1)).toContain(key.toLowerCase());
+    expect(get().issues.get(key)).toMatchObject({ status: "todo", assignee: null });
+
+    // Normal branch copy starts work and assigns to self in one undoable edit.
+    await copyIssue("git branch name", get().issues.get(key)!);
+    expect(get().issues.get(key)).toMatchObject({ status: "doing", assignee: { id: "me" } });
+    undoEdit();
+    expect(get().issues.get(key)).toMatchObject({ status: "todo", assignee: null });
+
+    // Already done issues are untouched.
+    actions.status(key, "done");
+    await copyIssue("git branch name", get().issues.get(key)!);
+    expect(get().issues.get(key)).toMatchObject({ status: "done", assignee: null });
+  } finally {
+    t.done();
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: previousClipboard });
+  }
+});
+
 test("BJ-232: every way of making a sub-issue starts from the parent's sub-issue defaults (status by the parent's state type, its priority)", async () => {
   const { get, set } = await import("./store");
   const { actions } = await import("./issue-actions");

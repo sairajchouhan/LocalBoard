@@ -15,6 +15,7 @@ import { Tooltip } from "./components/tooltip";
 import { ignoreBenignErrors } from "./lib/benign-errors";
 import { handOverBootShell } from "./boot-shell";
 import { installScrollbarProbe } from "./lib/scrollbar-probe";
+import { installTheme } from "./lib/theme";
 import { ErrorBoundary, errorText, useFailure } from "./components/error-boundary";
 
 /** Downloads the browser's local data; loaded on demand so a broken app module graph can still offer it. */
@@ -53,6 +54,7 @@ function AppError() {
 }
 
 ignoreBenignErrors(window);
+installTheme();
 // Before the first render, as Linear's boot probe runs before its app: the scrollbars are thin and themed from the first frame.
 installScrollbarProbe();
 

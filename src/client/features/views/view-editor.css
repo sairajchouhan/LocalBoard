@@ -52,12 +52,10 @@
 .view-icon-button:hover {
   background: var(--control-tertiary-hover);
 }
-@media (prefers-color-scheme: dark) {
-  .view-editor {
-    --view-name: lch(100 0 272);
-    --view-placeholder: lch(39.5 1.425 272);
-    --view-icon-fill: lch(78.2 3.6 260.7 / 0.175);
-  }
+:where([data-theme="dark"]) .view-editor {
+  --view-name: lch(100 0 272);
+  --view-placeholder: lch(39.5 1.425 272);
+  --view-icon-fill: lch(78.2 3.6 260.7 / 0.175);
 }
 /* Keep the existing toolbar live, positioned beneath the editor metadata. */
 header:has(.view-editor) {

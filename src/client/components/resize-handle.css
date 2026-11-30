@@ -71,10 +71,8 @@
   -webkit-mask-image: var(--resize-indicator-mask);
   mask-image: var(--resize-indicator-mask);
 }
-@media (prefers-color-scheme: dark) {
-  .resize-indicator {
-    background-color: lch(100% 0 0 / 0.15);
-  }
+:where([data-theme="dark"]) .resize-indicator {
+  background-color: lch(100% 0 0 / 0.15);
 }
 /* V_.tooltip: a column, 4px apart, 4px radius; the app's tooltip surface places it (resize-handle.tsx). Its anchor spans the
    handle at the pointer's height. */

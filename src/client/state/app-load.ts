@@ -39,11 +39,14 @@ import type { SyncHealth } from "@/shared/property-poll";
 import {
   savedBoard,
   savedDefaults,
+  savedHomeView,
+  savedLastVisited,
   savedOpenIn,
   savedViewPreferences,
   savedPageFilters,
   scopePreferences,
 } from "./browser-preferences";
+import { resolveHomePlace } from "@/shared/home-view";
 import { commit, get, set, ME } from "./store";
 import { reopenComposer, restoreSelection } from "@/client/features/issue/refused-create";
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
@@ -141,7 +144,16 @@ async function loadApplication() {
       preferences[b.id] = { ...defaultPreferences(), display };
     }
   const last = savedBoard();
-  const board = boards.some((b) => b.id === last) ? last : boards[0]!.id;
+  const lastVisited = savedLastVisited();
+  const fallbackBoard = boards.some((b) => b.id === last) ? last : boards[0]!.id;
+  const home = resolveHomePlace(savedHomeView(), {
+    lastBoard: fallbackBoard,
+    scope: (id) => (preferences[id] ?? defaultPreferences()).scope,
+    hasBoard: (id) => boards.some((b) => b.id === id),
+    hasView: (id) => savedViews.some((v) => v.id === id),
+    lastVisited,
+  });
+  const board = home.to === "board" && boards.some((b) => b.id === home.board) ? home.board : fallbackBoard;
   const issues = new Map(remote.map((i) => [i.key, i])),
     full = new Map<string, Full>();
   resetLocalEdits();

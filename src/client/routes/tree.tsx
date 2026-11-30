@@ -67,6 +67,8 @@ export type RouteContext = {
   scope: (board: number) => Scope;
   /** The board `/` opens: the last one shown. */
   lastBoard: () => number;
+  /** Where bare `/` opens, from the user's "Default home view" preference. */
+  homePlace?: () => ListPlace;
 };
 
 const SCOPES = ["all", "active", "backlog"] as const;
@@ -437,10 +439,12 @@ export function locationOf(place: Place, context: Pick<RouteContext, "view">) {
 export function legacyPlace(
   pathname: string,
   q: Record<string, string>,
-  context: Pick<RouteContext, "issue" | "currentKey" | "view" | "scope" | "lastBoard" | "hasBoard">,
+  context: Pick<RouteContext, "issue" | "currentKey" | "view" | "scope" | "lastBoard" | "hasBoard" | "homePlace">,
 ): Place | undefined {
   // The views page is gone (`/views`, `/team/<board>/views`): its address opens the board.
   const views = /^\/(?:team\/(\d+)\/)?views$/.exec(pathname);
+  const legacyParam = ["board", "view", "mine", "inbox", "document", "issue"].some((key) => key in q);
+  if (pathname === "/" && !legacyParam && context.homePlace) return context.homePlace();
   const old = pathname === "/" || !!views || /^\/user\/[^/]+(\/[a-z]+)?$/.test(pathname) ||
     ["board", "view", "mine", "inbox", "document"].some((key) => key in q);
   if (!old) return undefined;

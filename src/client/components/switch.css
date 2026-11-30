@@ -90,12 +90,10 @@
   }
 }
 
-@media (prefers-color-scheme: dark) {
-  @layer components {
-    /* gw: the track mixes .2 / .3 of labelBase in dark. */
-    .ui-switch-indicator {
-      --track: color-mix(in srgb-linear, var(--fg-2) 20%, var(--panel));
-      --track-hover: color-mix(in srgb-linear, var(--fg-2) 30%, var(--panel));
-    }
+@layer components {
+  /* gw: the track mixes .2 / .3 of labelBase in dark. */
+  :where([data-theme="dark"]) .ui-switch-indicator {
+    --track: color-mix(in srgb-linear, var(--fg-2) 20%, var(--panel));
+    --track-hover: color-mix(in srgb-linear, var(--fg-2) 30%, var(--panel));
   }
 }

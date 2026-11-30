@@ -12,11 +12,17 @@
     <link rel="apple-touch-icon" href="./assets/notch/apple-touch-icon.png" />
     <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0B0B0E" media="(prefers-color-scheme: dark)" />
-    <!-- Linear's head script reads its splashScreenConfig before first paint so the boot shell's sidebar column matches the
-         app. Ours: the sidebar is 244px or hidden (better-jira:sidebar, browser-preferences.ts), so the shell drops it. -->
+    <!-- Linear's head script reads its splashScreenConfig before first paint so the boot shell's sidebar column and
+         interface theme match the app before first paint. -->
     <script>
       try {
         if (localStorage.getItem("better-jira:sidebar") === "hidden") document.documentElement.classList.add("sidebar-hidden");
+        var t = localStorage.getItem("better-jira:theme");
+        var r = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = r;
+        document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {
+          m.content = r === "dark" ? "#0B0B0E" : "#FFFFFF";
+        });
       } catch {}
     </script>
   </head>

@@ -20,10 +20,8 @@
   .ui-calendar:dir(rtl) {
     --calendar-join: 8px;
   }
-  @media (prefers-color-scheme: dark) {
-    .ui-calendar {
-      --calendar-highlighted: var(--line-3);
-    }
+  :where([data-theme="dark"]) .ui-calendar {
+    --calendar-highlighted: var(--line-3);
   }
   .ui-calendar-months {
     position: relative;

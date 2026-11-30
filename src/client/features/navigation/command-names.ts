@@ -30,9 +30,10 @@ export const COMMAND_NAMES: Readonly<Record<string, string>> = {
   "filter-last": "Clear last filter",
 };
 
-/** ⌘K's names while ⌥ is held, for the commands that copy differently then (`zmt`, `sM`, `uM` outside a contextual menu). */
+/** ⌘K's names while ⌥ is held, for the commands that copy differently then (`zmt`, `sM`, `uM`, `SX` outside a contextual menu). */
 export const COMMAND_ALT_NAMES: Readonly<Record<string, string>> = {
   "copy-id": "Copy issue ID as link",
+  "copy-branch": "Copy git branch without side effects",
   "copy-title": "Copy issue title without ID",
   "copy-link": "Copy title without ID as link",
 };

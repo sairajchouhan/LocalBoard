@@ -1,7 +1,9 @@
 import { Dialog } from "@/client/components/dialog";
+import { Select } from "@/client/components/select";
 import { Switch } from "@/client/components/switch";
 import { Text } from "@/client/components/text";
-import { automationsKey } from "@/client/state/browser-preferences";
+import { useThemePreference } from "@/client/lib/theme";
+import { automationsKey, homeViewKey } from "@/client/state/browser-preferences";
 import { useStoredState } from "@/client/state/stored-state";
 import {
   AUTO_ASSIGN_DEFAULTS,
@@ -9,9 +11,17 @@ import {
   parseAutoAssign,
   type AutoAssignPreferences,
 } from "@/shared/auto-assign";
+import {
+  DEFAULT_HOME_VIEW,
+  HOME_VIEW_LABEL,
+  HOME_VIEW_OPTIONS,
+  parseHomeView,
+  type DefaultHomeView,
+} from "@/shared/home-view";
+import { THEME_LABEL, THEME_OPTIONS, type ThemePreference } from "@/shared/theme";
 import { ui } from "./app-navigation";
 
-/** One preference: its name and description beside a Switch; the whole row toggles it. */
+/** One boolean preference: its name and description beside a Switch; the whole row toggles it. */
 function PreferenceSwitch({
   name,
   description,
@@ -36,14 +46,60 @@ function PreferenceSwitch({
   );
 }
 
+/** One choice preference: its name and description beside a Select. */
+function PreferenceSelect<T extends string>({
+  name,
+  description,
+  value,
+  options,
+  onChange,
+}: {
+  name: string;
+  description: string;
+  value: T;
+  options: readonly { value: T; name: string }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-2">
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <Text variant="smallPlus">{name}</Text>
+        <Text variant="mini" color="muted">
+          {description}
+        </Text>
+      </span>
+      <Select
+        label={name}
+        value={value}
+        align="end"
+        onValueChange={(next) => onChange(next as T)}
+        className="shrink-0"
+      >
+        {options.map((option) => (
+          <Select.Option key={option.value} value={option.value}>
+            {option.name}
+          </Select.Option>
+        ))}
+      </Select>
+    </div>
+  );
+}
+
 const PREFERENCE_IDS = Object.keys(AUTO_ASSIGN_LABELS) as (keyof AutoAssignPreferences)[];
 
 /**
- * Linear's Preferences (⌘K "Preferences", G then S: `showPreferencesModal` in startup-root.CnUSfl4j.js), with the one group we
- * act on: "Automations and workflows" (`X3.automationsAndWorkflows`). Kept per Jira site and account in this browser; issue
- * actions read it when an issue is created or moved (shared/auto-assign.ts).
+ * Linear's Preferences (⌘K "Preferences", G then S: `showPreferencesModal` in startup-root.CnUSfl4j.js), covering
+ * General (`X3.general`), Interface and theme (`X3.interfaceAndTheme`), and Automations and workflows
+ * (`X3.automationsAndWorkflows`).
  */
 export function Preferences() {
+  const [homeView, setHomeView] = useStoredState<DefaultHomeView>(
+    homeViewKey(),
+    parseHomeView,
+    DEFAULT_HOME_VIEW,
+    "Could not save preferences in this browser",
+  );
+  const [theme, setTheme] = useThemePreference();
   const [prefs, setPrefs] = useStoredState(
     automationsKey(),
     parseAutoAssign,
@@ -57,18 +113,42 @@ export function Preferences() {
         <Dialog.Title>Preferences</Dialog.Title>
         <Dialog.Close />
       </Dialog.Header>
-      <Dialog.Body className="flex flex-col px-6 pt-0 pb-6">
-        <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
-          Automations and workflows
-        </Text>
-        {PREFERENCE_IDS.map((id) => (
-          <PreferenceSwitch
-            key={id}
-            {...AUTO_ASSIGN_LABELS[id]}
-            checked={prefs[id]}
-            onChange={() => setPrefs({ ...prefs, [id]: !prefs[id] })}
+      <Dialog.Body className="flex flex-col gap-5 px-6 pt-0 pb-6">
+        <section className="flex flex-col">
+          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
+            General
+          </Text>
+          <PreferenceSelect
+            {...HOME_VIEW_LABEL}
+            value={homeView}
+            options={HOME_VIEW_OPTIONS}
+            onChange={setHomeView}
           />
-        ))}
+        </section>
+        <section className="flex flex-col">
+          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
+            Interface and theme
+          </Text>
+          <PreferenceSelect<ThemePreference>
+            {...THEME_LABEL}
+            value={theme}
+            options={THEME_OPTIONS}
+            onChange={setTheme}
+          />
+        </section>
+        <section className="flex flex-col">
+          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
+            Automations and workflows
+          </Text>
+          {PREFERENCE_IDS.map((id) => (
+            <PreferenceSwitch
+              key={id}
+              {...AUTO_ASSIGN_LABELS[id]}
+              checked={prefs[id]}
+              onChange={() => setPrefs({ ...prefs, [id]: !prefs[id] })}
+            />
+          ))}
+        </section>
       </Dialog.Body>
     </Dialog>
   );

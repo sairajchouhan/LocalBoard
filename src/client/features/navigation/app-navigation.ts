@@ -180,6 +180,8 @@ function lastVisitedOf(place: Place): LastVisitedPlace | null {
       return { to: "view", id: place.id };
     case "inbox":
       return { to: "inbox" };
+    case "epics":
+      return { to: "epics" };
     case "person":
       return place.person === null ? { to: "person", tab: place.tab } : null;
     default:

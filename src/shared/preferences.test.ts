@@ -179,8 +179,10 @@ describe("default home view (#13)", () => {
       "My issues",
       "All issues",
       "Active issues",
+      "Epics",
     ]);
     expect(parseHomeView("inbox")).toBe("inbox");
+    expect(parseHomeView("epics")).toBe("epics");
     expect(parseHomeView("bogus")).toBe("last-visited");
     expect(parseLastVisited({ to: "board", board: 2, scope: "active" })).toEqual({
       to: "board",
@@ -190,6 +192,7 @@ describe("default home view (#13)", () => {
     expect(parseLastVisited({ to: "board", board: 2, scope: "nope" })).toBeNull();
     expect(parseLastVisited({ to: "person", tab: "created" })).toEqual({ to: "person", tab: "created" });
     expect(parseLastVisited({ to: "inbox" })).toEqual({ to: "inbox" });
+    expect(parseLastVisited({ to: "epics" })).toEqual({ to: "epics" });
   });
 
   test("resolves every home view option and falls back when a saved board or view is gone", () => {
@@ -201,11 +204,13 @@ describe("default home view (#13)", () => {
       lastVisited: null,
     };
     expect(resolveHomePlace("inbox", base)).toEqual({ to: "inbox" });
+    expect(resolveHomePlace("epics", base)).toEqual({ to: "epics" });
     expect(resolveHomePlace("my-issues", base)).toEqual({ to: "person", person: null, tab: "assigned" });
     expect(resolveHomePlace("all-issues", base)).toEqual({ to: "board", board: 1, scope: "all" });
     expect(resolveHomePlace("active-issues", base)).toEqual({ to: "board", board: 1, scope: "active" });
     expect(resolveHomePlace("last-visited", base)).toEqual({ to: "board", board: 1, scope: "all" });
     expect(resolveHomePlace("last-visited", { ...base, lastVisited: { to: "inbox" } })).toEqual({ to: "inbox" });
+    expect(resolveHomePlace("last-visited", { ...base, lastVisited: { to: "epics" } })).toEqual({ to: "epics" });
     expect(resolveHomePlace("last-visited", { ...base, lastVisited: { to: "view", id: "v1" } })).toEqual({
       to: "view",
       id: "v1",

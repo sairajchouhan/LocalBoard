@@ -5,7 +5,7 @@ import type { Scope } from "./view-model";
  * Linear's "Default home view" preference (`X3.general.defaultHomeView` in startup-entry.Dt5YDWdY.js), adapted to
  * better-jira's routes with "Last visited" as the default so existing launch behavior is preserved until changed.
  */
-export type DefaultHomeView = "last-visited" | "inbox" | "my-issues" | "all-issues" | "active-issues";
+export type DefaultHomeView = "last-visited" | "inbox" | "my-issues" | "all-issues" | "active-issues" | "epics";
 
 export const DEFAULT_HOME_VIEW: DefaultHomeView = "last-visited";
 
@@ -20,6 +20,7 @@ export const HOME_VIEW_OPTIONS = [
   { value: "my-issues", name: "My issues" },
   { value: "all-issues", name: "All issues" },
   { value: "active-issues", name: "Active issues" },
+  { value: "epics", name: "Epics" },
 ] as const satisfies readonly { value: DefaultHomeView; name: string }[];
 
 const VALID_HOME_VIEWS = new Set<string>(HOME_VIEW_OPTIONS.map((o) => o.value));
@@ -33,7 +34,8 @@ export type LastVisitedPlace =
   | { to: "board"; board: number; scope: Scope }
   | { to: "view"; id: string }
   | { to: "person"; tab: PersonTab }
-  | { to: "inbox" };
+  | { to: "inbox" }
+  | { to: "epics" };
 
 export function parseLastVisited(raw: unknown): LastVisitedPlace | null {
   if (!raw || typeof raw !== "object") return null;
@@ -41,6 +43,8 @@ export function parseLastVisited(raw: unknown): LastVisitedPlace | null {
   switch (v.to) {
     case "inbox":
       return { to: "inbox" };
+    case "epics":
+      return { to: "epics" };
     case "person":
       return { to: "person", tab: isPersonTab(typeof v.tab === "string" ? v.tab : undefined) ? (v.tab as PersonTab) : "assigned" };
     case "view":
@@ -58,7 +62,8 @@ export type ResolvedHomePlace =
   | { to: "board"; board: number; scope: Scope }
   | { to: "view"; id: string }
   | { to: "person"; person: null; tab: PersonTab }
-  | { to: "inbox" };
+  | { to: "inbox" }
+  | { to: "epics" };
 
 /** Resolves the configured default home view to a valid destination for root `/`. */
 export function resolveHomePlace(
@@ -74,6 +79,8 @@ export function resolveHomePlace(
   switch (pref) {
     case "inbox":
       return { to: "inbox" };
+    case "epics":
+      return { to: "epics" };
     case "my-issues":
       return { to: "person", person: null, tab: "assigned" };
     case "all-issues":
@@ -84,6 +91,7 @@ export function resolveHomePlace(
       const last = env.lastVisited;
       if (last) {
         if (last.to === "inbox") return { to: "inbox" };
+        if (last.to === "epics") return { to: "epics" };
         if (last.to === "person") return { to: "person", person: null, tab: last.tab };
         if (last.to === "view" && env.hasView(last.id)) return { to: "view", id: last.id };
         if (last.to === "board" && env.hasBoard(last.board))

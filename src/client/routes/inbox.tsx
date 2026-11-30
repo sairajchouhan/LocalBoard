@@ -186,7 +186,8 @@ export function Row({
         </span>
         <span className="flex min-w-0 gap-1.5">
           <Text variant="mini" color="muted" wrap="truncate">
-            <NoteSentence note={item} issueKey={item.key} head={item.head} fallback={describe(item)} onText={setNamed} />
+            {/* Only a mirrored issue's history is read for its row; one outside the mirror names its change in the pane. */}
+            <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />
           </Text>
           {/* Jira's "+3 updates from Priya Chopra and others", short here; the pane lists them. */}
           {summary && (
@@ -1144,8 +1145,8 @@ export function InboxEmptyPane({ unread }: { unread: number }) {
   );
 }
 
-/** A notification whose issue is not in the mirror, in the pane: its issue, Jira's sentence, the comment (three lines, as the
- *  grouped cards), the group's earlier updates and why the issue isn't here. */
+/** A notification whose issue is not in the mirror, in the pane: its issue, Jira's sentence, the comment (whole, as the grouped
+ *  cards here), the group's earlier updates and why the issue isn't here. */
 export function InboxNotification({ row }: { row: InboxItem }) {
   const outcome = useKeptOutcome(row.key);
   return (

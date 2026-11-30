@@ -302,4 +302,8 @@ test("57. a notification that only says a work item was updated names the change
   await expect(test2).toContainText("Sam added component Payments");
   await expect(test2).toHaveAccessibleName(/Sam added component Payments/);
   await expect(row(page, "Unread", "OUT-9")).toContainText("Sam updated a task");
+  // Rows read the history of mirrored issues only: one read for TEST-2, none for OUT-9 outside the mirror.
+  const historyReads = async () =>
+    (await app.requests()).filter((r) => r.method === "GET" && r.path.endsWith("/history")).map((r) => r.path);
+  expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });

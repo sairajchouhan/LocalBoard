@@ -181,15 +181,19 @@ export function historyChanges(history: readonly HistoryEntry[]): Change[] {
 /** How far a changelog entry may sit from the notification Jira sent for it: Jira writes the change, then notifies, well
  *  inside a second on a work site. */
 const NOTIFIED_MS = 5_000;
-/** The changes behind a notification that only says "Sam updated a task": the actor's changelog entry closest to the
- *  notification's time, within `NOTIFIED_MS`. None when the history has no such entry. */
+/** The changes behind a notification that only says "Sam updated a task": those of the actor's changelog entry closest to the
+ *  notification's time, within `NOTIFIED_MS`, that holds any (a board reorder beside it holds none). */
 export function notifiedChanges(history: readonly HistoryEntry[], actor: string | undefined, time: string): Change[] {
   const at = Date.parse(time),
     gap = (entry: HistoryEntry) => Math.abs(Date.parse(entry.at) - at);
-  const [entry] = history
+  const near = history
     .filter((e) => actor && e.actor?.name === actor && gap(e) <= NOTIFIED_MS)
     .sort((a, b) => gap(a) - gap(b));
-  return entry ? historyChanges([entry]) : [];
+  for (const entry of near) {
+    const changes = historyChanges([entry]);
+    if (changes.length) return changes;
+  }
+  return [];
 }
 
 /** Linear's link entry (`ls` in its history chunk) exists only while the link does, and it has no entry for a removal:

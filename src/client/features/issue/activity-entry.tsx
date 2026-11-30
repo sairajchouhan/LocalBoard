@@ -382,18 +382,31 @@ const Resolution = ({ value }: { value: unknown }) => {
 /** Jira field values that are links (an app writes `<a href="url">text</a>` or wiki `[text|url]`) open as links. */
 const HTML_LINK = /^<a\s[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>$/is,
   WIKI_LINK = /^\[([^|\]]+)\|([^\]]+)\]$/;
-function FieldText({ text }: { text: string }) {
+function fieldLink(text: string) {
   const decoded = text.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&amp;/g, "&").trim();
   const html = decoded.match(HTML_LINK),
     wiki = decoded.match(WIKI_LINK);
   const [url, title] = html ? [html[1]!, html[2]!.replace(/<[^>]+>/g, "")] : wiki ? [wiki[2]!, wiki[1]!] : [];
-  if (url && URL.canParse(url) && /^https?:/.test(url))
-    return (
-      <a href={url} target="_blank" rel="noreferrer" className="hover:text-fg" data-trip="activity-link">
-        {title || url}
-      </a>
-    );
-  return text;
+  return url && URL.canParse(url) && /^https?:/.test(url) ? { url, title } : null;
+}
+/** Whether `describeActivity` words this change with a control (a link, an issue, a field value that is a link). A row that
+ *  is itself a link can't hold one. */
+export function wordedWithControl(event: Pick<PropertyActivity, "field" | "before" | "after">) {
+  if (event.field === "relation" || event.field === "weblink") return true;
+  if (event.field !== "field") return false;
+  return [event.before, event.after].some((side) => {
+    const text = (side as FieldValue | null)?.value;
+    return text !== undefined && !!fieldLink(text);
+  });
+}
+function FieldText({ text }: { text: string }) {
+  const link = fieldLink(text);
+  if (!link) return text;
+  return (
+    <a href={link.url} target="_blank" rel="noreferrer" className="hover:text-fg" data-trip="activity-link">
+      {link.title || link.url}
+    </a>
+  );
 }
 
 /** One label behind its 4px dot (Linear's label chip in history). */

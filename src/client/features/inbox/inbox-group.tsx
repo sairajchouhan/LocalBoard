@@ -23,6 +23,7 @@ import {
   type InboxNote,
 } from "@/shared/inbox-model";
 import { type User } from "@/shared/issue-model";
+import { NoteSentence } from "./note-sentence";
 
 type GroupData = InfiniteData<InboxGroupPage, string>;
 /** The group's pages, keyed by its head: a new notification on the issue starts the list again. The feed's copy of the first
@@ -58,9 +59,10 @@ function useGroupNotes(row: InboxItem) {
   );
 }
 
-/** One notification as an activity row; a comment's text follows in a card, three lines at most as Linear's comment card
- *  (`truncate: 3`, `wrap: "pretty"`, small labelBase), with a link to the comment itself. */
-export function InboxGroupNote({ note, mirrored }: { note: InboxNote; mirrored: boolean }) {
+/** One notification as an activity row; a comment's text follows in a card with a link to the comment itself. With the issue
+ *  open here the card is three lines at most, as Linear's comment card (`truncate: 3`, `wrap: "pretty"`, small labelBase);
+ *  otherwise this pane is the only place to read it, and it reads whole. */
+export function InboxGroupNote({ note, row, mirrored }: { note: InboxNote; row: Pick<InboxItem, "key" | "head">; mirrored: boolean }) {
   const anchor = commentAnchor(note);
   // An issue open here links to its comment on this page; otherwise Jira's own link opens the comment in Jira.
   const href = mirrored && anchor ? `#${anchor}` : note.link;
@@ -75,10 +77,12 @@ export function InboxGroupNote({ note, mirrored }: { note: InboxNote; mirrored: 
           </time>
         }
       >
-        <span className="text-fg-2">{describe({ ...note, preview: "" })}</span>
+        <span className="text-fg-2">
+          <NoteSentence note={note} issueKey={row.key} head={row.head} fallback={describe({ ...note, preview: "" })} />
+        </span>
       </ActivityEntry>
       {note.preview && (
-        <CommentCard href={href} className="ml-[30px]">
+        <CommentCard href={href} whole={!mirrored} className="ml-[30px]">
           {note.preview}
         </CommentCard>
       )}
@@ -90,10 +94,21 @@ export function InboxGroupNote({ note, mirrored }: { note: InboxNote; mirrored: 
  *  labelBase), with "View comment" when the comment has a link. One card for a grouped notification and the pane's head comment.
  *  The body is the comment's plain text, as Linear's card prints `bodyTextContent` (startup-root `data-comment-link-card`):
  *  rich blocks would start their own formatting context, where the line clamp no longer counts lines (R3 prod parity #29). */
-export function CommentCard({ href, className = "", children }: { href?: string; className?: string; children: string }) {
+export function CommentCard({
+  href,
+  whole = false,
+  className = "",
+  children,
+}: {
+  href?: string;
+  /** The issue isn't here to read it in: the comment reads whole, as in Linear's comment thread. */
+  whole?: boolean;
+  className?: string;
+  children: string;
+}) {
   return (
     <blockquote data-comment-card className={`rounded-lg border border-line px-3 py-2 ${className}`}>
-      <Text as="div" variant="small" color="base" wrap="pretty" lines={3}>
+      <Text as="div" variant="small" color="base" wrap="pretty" lines={whole ? undefined : 3}>
         {children}
       </Text>
       {href && (
@@ -143,7 +158,7 @@ export function InboxGroupNotes({ row, mirrored }: { row: InboxItem; mirrored: b
     <>
       <ul aria-label="Notifications on this issue" className="flex flex-col gap-3">
         {notes.slice(0, shown).map((note) => (
-          <InboxGroupNote key={note.id} note={note} mirrored={mirrored} />
+          <InboxGroupNote key={note.id} note={note} row={row} mirrored={mirrored} />
         ))}
       </ul>
       {(notes.length > shown || hasNextPage) && (

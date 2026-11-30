@@ -50,6 +50,8 @@ export type FixtureSettings = Partial<{
   inboxExtra: number;
   inboxExtraUnread: boolean;
   inboxRichOutside: boolean;
+  /** A Confluence page row first in the feed, read, whose group folds this many comments, replies and edits. */
+  inboxPage: number;
   inboxFail: boolean;
   /** The next this many inbox writes answer 503 `retry`, as the server does when Jira gave no answer (nothing changes). */
   inboxNoAnswer: number;

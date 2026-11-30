@@ -18,6 +18,7 @@ import { Text } from "@/client/components/text";
 import { Icon, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
 import { FILTER_FIELDS, filterOperator, withOperator, withoutFilter, describe, emptyInbox, groupSummary, rowLabel, feedCategory, hasFilters, missingIssueNote, needsWholeFeed, notificationSource, shortAgo, type FilterField, type InboxItem, type InboxView, snoozeMarks, type SnoozeMarks } from "@/shared/inbox-model";
 import { CommentCard, InboxGroupUpdates } from "@/client/features/inbox/inbox-group";
+import { NoteSentence } from "@/client/features/inbox/note-sentence";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "@/client/features/time-options/time-option-rows";
 import { snoozedFor } from "@/shared/time-options";
 import { SnoozedLine, UnsnoozedMark } from "@/client/features/inbox/snooze-marks";
@@ -111,6 +112,7 @@ export function Row({
   const status = issue && statusOf(issue.key);
   const ink = item.unread ? "title" : "muted";
   const summary = groupSummary(item);
+  const [named, setNamed] = useState<string>();
   return (
     <a
       href={item.link || item.url}
@@ -119,7 +121,7 @@ export function Row({
       data-unread={item.unread || undefined}
       aria-current={selected || undefined}
       data-menu={menuOpen || undefined}
-      aria-label={rowLabel(item, status?.name)}
+      aria-label={rowLabel(item, status?.name, named)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
@@ -184,7 +186,7 @@ export function Row({
         </span>
         <span className="flex min-w-0 gap-1.5">
           <Text variant="mini" color="muted" wrap="truncate">
-            {describe(item)}
+            <NoteSentence note={item} issueKey={item.key} head={item.head} fallback={describe(item)} onText={setNamed} />
           </Text>
           {/* Jira's "+3 updates from Priya Chopra and others", short here; the pane lists them. */}
           {summary && (
@@ -1103,7 +1105,10 @@ export function InboxPane() {
             Open in {source} <Icon name="external" />
           </ButtonLink>
         </div>
-        <InboxNotification row={row} />
+        {/* Linear's pane is the notification's document or issue itself, a page that scrolls (Inbox `documentId` → DocumentInboxView). */}
+        <div className="ui-scroll-stable min-h-0 flex-1 overflow-y-auto">
+          <InboxNotification row={row} />
+        </div>
       </div>
     );
   }
@@ -1152,13 +1157,13 @@ export function InboxNotification({ row }: { row: InboxItem }) {
         {[row.issueType, row.key || row.space, row.status, row.category === "watching" ? "Watching" : "Direct"].filter(Boolean).join(" · ")}
       </Text>
       <Text as="p" variant="small" color="base" className="mt-3">
-        {describe({ ...row, preview: "" })}{" "}
+        <NoteSentence note={row} issueKey={row.key} head={row.head} fallback={describe({ ...row, preview: "" })} />{" "}
         <time dateTime={row.time} title={fullTime(row.time)} className="text-fg-3">
           {shortAgo(row.time)}
         </time>
       </Text>
       {row.preview && (
-        <CommentCard href={row.link || undefined} className="mt-3">
+        <CommentCard href={row.link || undefined} whole className="mt-3">
           {row.preview}
         </CommentCard>
       )}

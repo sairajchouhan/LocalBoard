@@ -256,3 +256,50 @@ test("52. opening the inbox offline with no cached feed shows Linear's Network e
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(row(page, "Unread", "TEST-1")).toBeVisible();
 });
+
+test("56. a page notification's pane scrolls through every grouped update, each comment whole", async ({ page, app }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  await app.seed({ inboxPage: 25 });
+  await inboxLink(page).click();
+  await page.getByRole("region", { name: "Inbox" }).getByRole("link", { name: /^Read Made-up design notes / }).click();
+  await page.getByRole("button", { name: "Show grouped notifications" }).click();
+  const more = page.getByRole("button", { name: "Show more" });
+  const notes = page.getByRole("list", { name: "Notifications on this issue" }).getByRole("listitem");
+  // "Show more" reads as "Loading…" while a later page is fetched.
+  await expect(async () => {
+    if (await more.isVisible()) await more.click();
+    await expect(notes).toHaveCount(25, { timeout: 500 });
+  }).toPass();
+
+  // Linear's pane is the document itself (Inbox `documentId` → DocumentInboxView), a page that scrolls; a wheel over it
+  // reaches the last update.
+  const last = notes.last();
+  await expect(last).not.toBeInViewport();
+  await page.getByRole("heading", { name: "Made-up design notes" }).hover();
+  for (let i = 0; i < 40 && !(await last.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)); i++)
+    await page.mouse.wheel(0, 600);
+  await expect(last).toBeInViewport();
+  // A long reply reads whole, as a comment in Linear's thread, not cut to three lines.
+  const reply = notes.nth(1).locator("[data-comment-card] > div");
+  await expect(reply).toContainText("Made-up note 2");
+  expect(await reply.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+});
+
+test("57. a notification that only says a work item was updated names the change from the issue's history", async ({ page, app }) => {
+  const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const sam = { id: "sam", name: "Sam" };
+  await app.seed({
+    history: {
+      "TEST-2": [
+        { id: "h1", at: at(3 * 3_600_000), actor: sam, items: [{ field: "priority", fieldId: "priority", from: "3", fromText: "Medium", to: "2", toText: "High" }] },
+        // Jira writes the change a moment before its notification (TEST-2's head, 5 minutes ago).
+        { id: "h2", at: at(5 * 60_000 + 400), actor: sam, items: [{ field: "Component", fieldId: "components", from: null, fromText: null, to: "10500", toText: "Payments" }] },
+      ],
+    },
+  });
+  await inboxLink(page).click();
+  const test2 = row(page, "Unread", "TEST-2");
+  await expect(test2).toContainText("Sam added component Payments");
+  await expect(test2).toHaveAccessibleName(/Sam added component Payments/);
+  await expect(row(page, "Unread", "OUT-9")).toContainText("Sam updated a task");
+});

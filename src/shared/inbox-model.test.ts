@@ -1,5 +1,6 @@
 import { describe as group, expect, test } from "bun:test";
 import {
+  bareUpdate,
   emptyInbox,
   DEFAULT_VIEW,
   facetsOf,
@@ -703,4 +704,12 @@ test("D7: Linear's empty inbox: hidden rows say No matching notifications even i
   expect(emptyInbox(1, false)).toEqual({ title: "No matching notifications", action: "clear" });
   expect(emptyInbox(0, true)).toEqual({ title: "No unreads", action: "show-all" });
   expect(emptyInbox(0, false)).toEqual({ title: "No notifications" });
+});
+
+test("only a work item's bare update sentence asks the history for its change", () => {
+  expect(bareUpdate({ kind: "updated", message: "Ana updated a work item" }, "AB-7")).toBe(true);
+  expect(bareUpdate({ kind: "updated", message: "Ana updated a task" }, "AB-7")).toBe(true);
+  expect(bareUpdate({ kind: "updated", message: "Ana updated your page" }, "")).toBe(false);
+  expect(bareUpdate({ kind: "updated", message: "Ana assigned a bug to Bo" }, "AB-7")).toBe(false);
+  expect(bareUpdate({ kind: "status", message: "Ana changed a task from To Do to Done" }, "AB-7")).toBe(false);
 });

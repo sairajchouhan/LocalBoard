@@ -699,6 +699,49 @@ const onComment = (node: ReturnType<typeof notification>, id: string) => {
     },
   };
 };
+/** A Confluence page notification: Jira's bell names the page and its space, with no work item key. */
+const onPage = (node: ReturnType<typeof notification>, commentId?: string) => {
+  const page = "https://example.atlassian.net/wiki/spaces/FX/pages/9001/Made-up+design+notes",
+    link = commentId ? `${page}?focusedCommentId=${commentId}` : page;
+  return {
+    ...node,
+    groupId: "ari:cloud:confluence:fixture:page/9001",
+    headNotification: {
+      ...node.headNotification,
+      content: {
+        ...node.headNotification.content,
+        url: link,
+        entity: { title: "Made-up design notes", url: link, status: "" },
+        path: [{ title: "Fixture space", url: "https://example.atlassian.net/wiki/spaces/FX" }],
+      },
+    },
+  };
+};
+/** A page group of `size` notifications, newest first: comments and replies from three made-up people, and a page edit. */
+const pageGroup = (size: number) => {
+  const people = ["Rin", "Tove", "Ugo"];
+  const notes = Array.from({ length: size }, (_, i) => {
+    const who = people[i % people.length]!,
+      minutes = 2 + i * 3;
+    if (i % 5 === 3) return onPage(notification(9001, "", "", "updated", `${who} updated your page`, "direct", true, minutes));
+    const reply = i % 2 === 1;
+    return onPage(
+      notification(
+        9001,
+        "",
+        "",
+        "updated",
+        `${who} ${reply ? "replied to your comment" : "commented on your page"}`,
+        "direct",
+        true,
+        minutes,
+        `Made-up note ${i + 1}: the draft should say which panel owns the save button. `.repeat(reply ? 6 : 1),
+      ),
+      String(5000 + i),
+    );
+  });
+  return grouped(notes[0]!, ...notes.slice(1));
+};
 /** A Jira group: `older` are the group's earlier notifications (newest first), which `notificationGroup` lists after the head. */
 const grouped = (head: ReturnType<typeof notification>, ...older: ReturnType<typeof notification>[]) => ({
   ...head,
@@ -724,9 +767,10 @@ const longRichComment = [
     })),
   },
 ];
-const freshInbox = (extra = 0, extraUnread = false, richOutside = false) => ({
+const freshInbox = (extra = 0, extraUnread = false, richOutside = false, page = 0) => ({
   unseen: 4,
   nodes: [
+    ...(page ? [pageGroup(page)] : []),
     // Jira's newest is an update and leads; the assignment under it stays folded (Linear's prioritize promotes mentions).
     grouped(
       notification(2, "TEST-2", "Browser fixture 2", "updated", "Sam updated a task", "direct", false, 5),
@@ -1323,7 +1367,7 @@ async function handle(req: Request) {
       users: settings.catalog?.users ?? [],
       versions: settings.catalog?.versions ?? [],
     };
-    inbox = freshInbox(settings.inboxExtra ?? 0, settings.inboxExtraUnread ?? false, settings.inboxRichOutside ?? false);
+    inbox = freshInbox(settings.inboxExtra ?? 0, settings.inboxExtraUnread ?? false, settings.inboxRichOutside ?? false, settings.inboxPage ?? 0);
     inboxFail = settings.inboxFail ?? false;
     inboxNoAnswer = settings.inboxNoAnswer ?? 0;
     inboxDelay = settings.inboxDelay ?? 0;

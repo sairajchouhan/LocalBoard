@@ -7,17 +7,17 @@ import { createViewDraft, editViewDraft, duplicateViewDraft } from "@/client/fea
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { navigationChoices, type NavigationChoice } from "./quick-navigation";
 import { ActionLabel, ActionMenu, hoistedChildren, type ActionEntry } from "@/client/components/action-menu";
-import { Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
+import { Icon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
 import { get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
 import { Text } from "@/client/components/text";
 import { currentKey } from "@/client/state/browser-outbox";
 import { navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnHover, ui } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { peopleOf } from "@/shared/people";
-import { equalOperators, filterCount, type Display } from "@/shared/view-model";
+import { filterCount, type Display } from "@/shared/view-model";
 import { boardHasEstimates, useViewSettings } from "@/client/features/views/view-preferences";
 import { setDisplay } from "@/client/features/views/view-settings";
 import {
@@ -40,40 +40,39 @@ import {
 import { facets as inboxFacets, selectedRow as selectedNotification } from "@/client/features/inbox/inbox";
 import { notificationTitle } from "@/shared/inbox-label";
 import type { InboxItem } from "@/shared/inbox-model";
-import { PropertyPicker, type IssueField } from "@/client/features/issue/personal-controls";
+import { openIssueDialog, PropertyPicker, type IssueField } from "@/client/features/issue/personal-controls";
 import { ReminderPicker } from "@/client/features/reminders/reminders";
 import { Avatar } from "@/client/components/avatar";
 import { actionScore, MIN_APPLICABILITY, type ScoredAction } from "@/client/lib/fuzzy-score";
-import { issuePropertyEntries } from "@/client/features/issue/issue-menu";
+import { issueMenuEntries, issuePropertyEntries } from "@/client/features/issue/issue-menu";
 import { workOnIssueEntry } from "@/client/features/issue/coding-tools";
 import { COMMAND_KEYWORDS, VIEW_COMMAND_KEYWORDS } from "./command-keywords";
 import { COMMAND_ALT_NAMES, paletteName } from "./command-names";
 import {
+  distinctJiraHits,
   matchDocuments,
   matchesSearchFilters,
-  toggleSearchValue,
   matchIssues,
-  SEARCH_FILTER_FIELDS,
   SEARCH_ORDERINGS,
   type DocumentMatch,
   type SearchFilter,
   type SearchOrdering,
 } from "./issue-search";
-import { FilterBar, FilterBlock, valueIcons, type OpenedBy } from "@/client/components/filter-block";
-import { FilterOperatorMenu } from "@/client/features/filters/filter-operator-menu";
-import { plural } from "@/client/features/filters/property-filter";
-import { FilterIcon } from "@/client/features/filters/filter-icons";
-import { IconButton } from "@/client/components/button";
+import { Button } from "@/client/components/button";
 import { useStoredState } from "@/client/state/stored-state";
 import { SelectRow } from "@/client/components/display-options";
 import { recentIssues, recentSearches, recordSearch, resolveRecents } from "./recents";
 import { hotkeyOf, runShortcut, shortcutApplies, shortcuts } from "./shortcuts";
-import { isMac, type Keys } from "@/client/components/keycap";
+import { isMac, Shortcut, type Keys } from "@/client/components/keycap";
 import { appURL } from "@/client/features/issue/issue-urls";
 import { useSmartLinkDetails } from "@/client/state/smart-link-details";
 import { browseURL, opensNewTab, pastedIssue, pastedRow, type PastedIssue } from "./pasted-issue";
 import { openTab } from "./jira-trips";
 import type { SmartLinkDetails } from "@/shared/smart-link";
+import { IssuePeek } from "@/client/features/issue/issue-peek";
+import { copyIssue } from "@/client/features/issue/issue-copy";
+import { useJiraSearch } from "./jira-search";
+import { SearchFilterBar } from "./search-filter-bar";
 import {
   groupPriority,
   LISTED_BY_VIEW_GROUP,
@@ -350,7 +349,7 @@ function CommandFrame({ label, children }: { label: string; children: ReactNode 
         onKeyDownCapture={(e) => {
           if (e.key === "Enter") holdNewTab(e);
         }}
-        onClickCapture={holdNewTab}
+        onClickCapture={(e) => { if (e.detail) holdNewTab(e); }}
       >
         {children}
       </div>
@@ -374,6 +373,7 @@ type PaletteBodyProps = {
   defaultValue?: string;
   /** Controls under the results, outside the menu so their own menus keep their keys. */
   footer?: ReactNode;
+  jiraHits?: Issue[];
   children: ReactNode;
 };
 
@@ -388,33 +388,120 @@ function PaletteBody({
   onBackspace,
   defaultValue,
   footer,
+  jiraHits,
   children,
 }: PaletteBodyProps) {
+  const [selected, setSelected] = useState("");
+  const [preview, setPreview] = useState(false);
+  const [nested, setNested] = useState<{ issue: Issue; remote: boolean; point: { x: number; y: number } }>();
+  const menu = useRef<HTMLDivElement>(null);
+  const remote = selected.startsWith("jira:");
+  const remoteKey = remote ? selected.slice(5) : "";
+  const hit = jiraHits?.find((issue) => issue.key === remoteKey);
+  const site = useStore((s) => s.site);
+  const details = useSmartLinkDetails(remote && site && !hit ? browseURL(site, remoteKey) : "", remote && !!site && !hit);
+  const local = useStore((s) => s.issues.get(selected));
+  const candidate = remote ? hit ?? (details && smartLinkIssue(remoteKey, details)) : local;
+  const peek = preview && candidate;
+  const focusedRow = () => menu.current?.querySelector<HTMLElement>(".menu-item[data-focused]");
+  const focusInput = () => menu.current?.querySelector("input")?.focus();
+  const togglePeek = (open: boolean) => {
+    setPreview(open);
+    focusInput();
+  };
+  const moreActions = (issue: Issue) => {
+    const rect = focusedRow()?.getBoundingClientRect();
+    if (rect) setNested({ issue, remote, point: { x: rect.right - 200, y: rect.top } });
+  };
   const body = (
     <>
       {title && <CommandMenuTitle {...title} />}
       <Menu
+        ref={menu}
         filter="none"
         search={q}
-        onSearchChange={setQ}
+        onSearchChange={(value) => {
+          setPreview(false);
+          setQ(value);
+        }}
         width="auto"
         defaultValue={defaultValue}
+        className="flex min-h-0 flex-col"
+        onKeyDownCapture={(event) => {
+          if (event.nativeEvent.isComposing || nested) return;
+          const { key, target } = event;
+          if (preview && (key === "Escape" || key === "ArrowLeft")) togglePeek(false);
+          else if (candidate && key === "Enter" && event.altKey) moreActions(candidate);
+          else if (
+            candidate && !peek && key === "ArrowRight" &&
+            !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+            (!(target instanceof HTMLInputElement) || target.selectionStart === target.value.length)
+          ) togglePeek(true);
+          else return;
+          event.preventDefault();
+          event.stopPropagation();
+        }}
         // The highlighted issue (arrow keys or pointer) loads before it is picked.
         onValueChange={(value) => {
+          setSelected(value);
           const issue = get().issues.get(value);
           preloadOnHover(issue ? { board: issueBoardId(issue), selected: issue.key, panel: true } : null);
         }}
       >
         <Menu.Input autoFocus aria-label={label} placeholder={placeholder} chip={chip} />
-        <Menu.List maxHeight={`${PALETTE_LIST_HEIGHT}px`}>
-          <Menu.Empty>No results</Menu.Empty>
-          {children}
-        </Menu.List>
+        <div className="flex min-h-0">
+          <div className="min-w-0 flex-1">
+            <Menu.List maxHeight={`${PALETTE_LIST_HEIGHT}px`}>
+              <Menu.Empty>No results</Menu.Empty>
+              {children}
+            </Menu.List>
+          </div>
+          {peek && (
+            <IssuePeek
+              key={candidate.key}
+              issue={candidate}
+              className="max-h-[450px] max-w-[48%] border-l border-[var(--menu-line)]"
+            />
+          )}
+        </div>
+        {candidate && (
+          <div className="mark-footer justify-between">
+            <Button variant="borderless" size="small" onClick={() => focusedRow()?.click()}>
+              <Shortcut keys="Enter" size="small" /> Open issue
+            </Button>
+            <div className="flex">
+              <Button variant="borderless" size="small" onClick={() => moreActions(candidate)}>
+                <Shortcut keys="Alt+Enter" size="small" /> More actions
+              </Button>
+              {peek ? (
+                <Button variant="borderless" size="small" onClick={() => togglePeek(false)}>
+                  <Shortcut keys="ArrowLeft" size="small" /> Close
+                </Button>
+              ) : (
+                <Button variant="borderless" size="small" onClick={() => togglePeek(true)}>
+                  Quick look <Shortcut keys="ArrowRight" size="small" />
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
       </Menu>
       {footer && <div className="palette-footer">{footer}</div>}
     </>
   );
-  return onBackspace ? <Menu.Back onBack={onBackspace}>{body}</Menu.Back> : body;
+  return (
+    <>
+      {onBackspace ? <Menu.Back onBack={onBackspace}>{body}</Menu.Back> : body}
+      {nested && (
+        <ActionMenu
+          label="More actions"
+          point={nested.point}
+          close={() => setNested(undefined)}
+          entries={paletteIssueActions(nested.issue, nested.remote)}
+        />
+      )}
+    </>
+  );
 }
 
 /** A palette with one body: search, and ⌘K's "Open …" pages. */
@@ -458,20 +545,56 @@ function IssueRow({ issue: i, onOpen }: { issue: Issue; onOpen?: () => void }) {
 /** Opens an issue no board holds here (BJ-341), as Linear opens a pasted link to an issue in its workspace in the app;
  *  ⌘ opens its page in a new tab. Both go through the issue's address, whose route keeps the issue or says why it can't
  *  (BJ-354): one path with every other link to an issue. */
-const openJiraIssue = (key: string) =>
-  newTab
+const openJiraIssue = (key: string, inNewTab = newTab) =>
+  inNewTab
     ? openNewTab(placeURL({ to: "issue", key }))
     : (close(), openIssueByKey(key), ui.send({ type: "query.set", query: "" }));
-/** An issue only Jira has (a pasted link or typed key off every board): the server's read-only status and title. */
-function JiraIssueRow({ issueKey, details }: { issueKey: string; details: SmartLinkDetails }) {
+function paletteIssueActions(issue: Issue, remote: boolean): ActionEntry[] {
+  if (remote) {
+    const url = browseURL(get().site, issue.key);
+    return [
+      { name: "Open issue", icon: "external", run: () => openJiraIssue(issue.key, false) },
+      {
+        name: "Copy",
+        icon: "clipboard",
+        children: (["ID", "URL", "title", "title as link"] as const).map((kind) => ({
+          name: `Copy ${kind}`,
+          run: () => {
+            close();
+            void copyIssue(kind, issue, url);
+          },
+        })),
+      },
+    ];
+  }
+  const closePalette = (entries: ActionEntry[]): ActionEntry[] =>
+    entries.map((entry) => ({
+      ...entry,
+      children: entry.children && closePalette(entry.children),
+      run: entry.run && (() => (close(), entry.run?.())),
+    }));
+  return closePalette(issueMenuEntries(issue, { close, presentation: "row", openDialog: openIssueDialog(issue) }));
+}
+
+function smartLinkIssue(key: string, { title, status }: SmartLinkDetails): Issue {
+  return {
+    key, summary: title, boards: [], assignee: null, labels: [], comments: 0, updated: "", resolved: null,
+    status: status?.name ?? "",
+    jiraStatus: status && { id: status.name, ...status },
+  };
+}
+
+function JiraIssueRow({ issue, q = "" }: { issue: Issue; q?: string }) {
+  const status = statusOf(issue);
   return (
     <Menu.Item
-      value={`jira:${issueKey}`}
-      onSelect={() => openJiraIssue(issueKey)}
-      icon={details.status ? <StatusIcon status={details.status} /> : <Icon name="link" size={16} />}
+      value={`jira:${issue.key}`}
+      onSelect={() => (recordSearch(q), openJiraIssue(issue.key))}
+      icon={status ? <StatusIcon status={status} /> : <TypeDot type={issue.type} />}
+      hint={issue.assignee && <Avatar user={issue.assignee} size={18} />}
     >
-      <EntityIdentifier className="palette-issue-key">{issueKey}</EntityIdentifier>
-      {details.title}
+      <EntityIdentifier className="palette-issue-key">{issue.key}</EntityIdentifier>
+      {issue.summary}
     </Menu.Item>
   );
 }
@@ -499,7 +622,7 @@ function PastedIssueGroup({ pasted }: { pasted: PastedIssue | undefined }) {
       {row.kind === "app" ? (
         <IssueRow issue={row.issue} />
       ) : row.kind === "jira" ? (
-        <JiraIssueRow issueKey={row.key} details={row.details} />
+        <JiraIssueRow issue={smartLinkIssue(row.key, row.details)} />
       ) : (
         <MissingIssueRow />
       )}
@@ -519,8 +642,8 @@ function IssueResults({ results, q }: { results: Issue[]; q: string }) {
 }
 
 /** The "Documents" group: documents whose title or body matches (every document on the Open document page). */
-function DocumentResults({ q }: { q: string }) {
-  const issues = useStore((s) => s.issues);
+function DocumentResults({ q, issueSource }: { q: string; issueSource?: Map<string, Issue> }) {
+  const issues = useStore((s) => issueSource ?? s.issues);
   const results = useMemo(() => matchDocuments(issues, q), [q, issues]);
   if (!results.length) return null;
   return (
@@ -553,18 +676,22 @@ function IssueRows({
   setQ,
   ordering,
   filters = [],
+  jira,
+  documents = false,
 }: {
   q: string;
   setQ: (q: string) => void;
   ordering?: SearchOrdering;
   filters?: SearchFilter[];
+  jira?: ReturnType<typeof useJiraSearch>;
+  documents?: boolean;
 }) {
   const all = useStore((s) => s.issues);
   const site = useStore((s) => s.site);
   const issues = useMemo(
     () =>
       filters.length
-        ? new Map([...all].filter(([, i]) => matchesSearchFilters(i, filters, (x) => statusOf(x)?.name)))
+        ? new Map([...all].filter(([, i]) => matchesSearchFilters(i, filters, (x) => statusOf(x)?.name, (key) => all.get(key))))
         : all,
     [all, filters],
   );
@@ -575,15 +702,39 @@ function IssueRows({
   const [searches] = useState(recentSearches);
   const searching = !!q.trim() || filters.length > 0;
   const results = useMemo(() => (searching ? matchIssues(issues, q, ordering) : []), [searching, q, issues, ordering]);
-  const pasted = pastedIn(q, site);
+  const named = pastedIn(q, site);
+  const namedKey = pastedKey(named);
+  const useJira = jira && named?.kind !== "elsewhere";
+  const pasted = namedKey && (all.has(namedKey) ? !issues.has(namedKey) : !!useJira) ? undefined : named;
   const lifted = pastedKey(pasted);
-  if (searching)
+  if (searching) {
+    const localResults = lifted ? results.filter((issue) => issue.key !== lifted) : results;
+    const remoteHits = useJira && jira.status === "ready"
+      ? distinctJiraHits(jira.hits, [...results.map(({ key }) => key), ...(lifted ? [lifted] : [])])
+        .filter(({ key }) => !all.has(key) || issues.has(key))
+      : [];
     return (
       <>
         <PastedIssueGroup pasted={pasted} />
-        <IssueResults results={lifted ? results.filter((i) => i.key !== lifted) : results} q={q} />
+        <IssueResults results={localResults} q={q} />
+        {useJira && (
+          <Menu.Group heading="Search Jira">
+            {remoteHits.length ? remoteHits.map((issue) => {
+              const local = issues.get(issue.key);
+              return local
+                ? <IssueRow key={local.key} issue={local} onOpen={() => recordSearch(q)} />
+                : <JiraIssueRow key={issue.key} issue={issue} q={q} />;
+            }) : (
+              <Menu.Item value="jira-search-status" disabled>
+                {jira.status === "loading" ? "Searching Jira…" : jira.status === "unavailable" ? "Jira search is unavailable" : "No additional issues in Jira"}
+              </Menu.Item>
+            )}
+          </Menu.Group>
+        )}
+        {documents && q.trim() && <DocumentResults q={q} issueSource={issues} />}
       </>
     );
+  }
   if (!recent.length && !searches.length)
     return (
       <IssueResults
@@ -611,140 +762,6 @@ function IssueRows({
   );
 }
 
-/** Search's Filter bar (BJ-62), beside @name: the board toolbar's filter chips, and a Filter menu of the properties issues
- *  share across boards. Each pick adds or removes one value; a chip's × drops its property. */
-function SearchFilterBar({
-  filters,
-  setFilters,
-}: {
-  filters: SearchFilter[];
-  setFilters: (update: (filters: SearchFilter[]) => SearchFilter[]) => void;
-}) {
-  const issues = useStore((s) => s.issues),
-    boards = useStore((s) => s.boards);
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const [edit, setEdit] = useState<{
-    field: SearchFilter["field"];
-    segment: "operator" | "value";
-    anchor: HTMLElement;
-    openedBy: OpenedBy;
-  } | null>(null);
-  const choices = (field: SearchFilter["field"]): [value: string, label: string][] => {
-    if (field === "board") return boards.map((b) => [String(b.id), b.name]);
-    const names =
-      field === "status"
-        ? boards.flatMap((b) => b.columns.flatMap((c) => c.statuses.map((st) => st.name)))
-        : [...issues.values()].flatMap((i) => (field === "labels" ? i.labels : i.priority ? [i.priority] : []));
-    return [...new Set(names)].sort().map((name) => [name, name]);
-  };
-  const label = (field: SearchFilter["field"], value: string) =>
-    field === "board" ? (boards.find((b) => String(b.id) === value)?.name ?? value) : value;
-  // A value's icon in its block (Linear's imageForValues), as the board's filter choices draw them; spaces have none.
-  const icon = (field: SearchFilter["field"], value: string) => {
-    if (field === "labels") return <LabelDot name={value} />;
-    if (field === "priority") return <PriorityIcon name={value} />;
-    if (field !== "status") return undefined;
-    const status = boards.flatMap((b) => b.columns.flatMap((c) => c.statuses)).find((st) => st.name === value);
-    return status && <StatusIcon status={status} />;
-  };
-  const toggle = (field: SearchFilter["field"], value: string) => setFilters((current) => toggleSearchValue(current, field, value));
-  const entries: ActionEntry[] = SEARCH_FILTER_FIELDS.map(([field, name]) => ({
-    name,
-    image: <FilterIcon name={name} />,
-    children: choices(field).map(([value, text]) => ({
-      name: text,
-      selected: !!filters.find((f) => f.field === field)?.values.includes(value),
-      run: () => toggle(field, value),
-    })),
-  }));
-  const filterButton = (
-    <IconButton label="Filter" variant="muted" size="small" aria-expanded={!!anchor} onClick={(e) => setAnchor(e.currentTarget)}>
-      <Icon name="filter" />
-    </IconButton>
-  );
-  const nameOf = (field: SearchFilter["field"]) => SEARCH_FILTER_FIELDS.find(([f]) => f === field)![1];
-  const change = (field: SearchFilter["field"], patch: Partial<SearchFilter>) =>
-    setFilters((current) => current.map((f) => (f.field === field ? { ...f, ...patch } : f)));
-  const editing = edit && filters.find((f) => f.field === edit.field);
-  return (
-    <>
-      {filters.length ? (
-        // The board's FilterBar, its blocks and "+" (Linear's searchResult panel); no Clear or Save.
-        <FilterBar label="Search filters" className="mx-0 mb-1.5">
-          <FilterBar.Blocks>
-            {filters.map(({ field, values, op = "is" }) => {
-              const name = nameOf(field);
-              const open = edit?.field === field ? edit.segment : null;
-              const labels = values.map((v) => label(field, v));
-              return (
-                <FilterBlock key={field} onRemove={() => setFilters((current) => current.filter((f) => f.field !== field))}>
-                  <FilterBlock.Field>{name}</FilterBlock.Field>
-                  <FilterBlock.Operator
-                    label={`${name} operator`}
-                    expanded={open === "operator"}
-                    onOpen={(anchor, by) => setEdit({ field, segment: "operator", anchor, openedBy: by })}
-                  >
-                    {equalOperators(values.length).find(([o]) => o === op)![1]}
-                  </FilterBlock.Operator>
-                  <FilterBlock.Value
-                    label={`${name} value`}
-                    expanded={open === "value"}
-                    title={values.length > 1 ? labels.join(", ") : undefined}
-                    icons={valueIcons(
-                      values.map((v) => icon(field, v)),
-                      field === "priority" ? "single" : "each",
-                    )}
-                    onOpen={(anchor, by) => setEdit({ field, segment: "value", anchor, openedBy: by })}
-                  >
-                    {values.length > 1 ? `${values.length} ${plural(name.toLowerCase())}` : labels[0]}
-                  </FilterBlock.Value>
-                  <FilterBlock.Remove label={`Remove ${name} filter`} />
-                </FilterBlock>
-              );
-            })}
-            <IconButton
-              label="Add another filter"
-              variant="borderless"
-              size="small"
-              className="ui-filter-add"
-              aria-expanded={!!anchor}
-              onClick={(e) => setAnchor(e.currentTarget)}
-            >
-              <Icon name="plus" />
-            </IconButton>
-          </FilterBar.Blocks>
-        </FilterBar>
-      ) : (
-        <div className="mb-1.5 flex items-center">{filterButton}</div>
-      )}
-      {anchor && <ActionMenu label="Filter" anchor={anchor} entries={entries} close={() => setAnchor(null)} />}
-      {edit?.segment === "value" && editing && (
-        <ActionMenu
-          label={nameOf(edit.field)}
-          anchor={edit.anchor}
-          placeholder={nameOf(edit.field)}
-          entries={entries.find((e) => e.name === nameOf(edit.field))?.children ?? []}
-          close={() => setEdit(null)}
-        />
-      )}
-      {edit?.segment === "operator" && editing && (
-        <MenuSurface label={`${nameOf(edit.field)} operator`} anchor={edit.anchor} fit width={248} close={() => setEdit(null)}>
-          <FilterOperatorMenu
-            name={nameOf(edit.field)}
-            current={editing.op ?? "is"}
-            operators={equalOperators(editing.values.length)}
-            openedBy={edit.openedBy}
-            pick={(op) => {
-              change(edit.field, { op });
-              setEdit(null);
-            }}
-          />
-        </MenuSurface>
-      )}
-    </>
-  );
-}
-
 const isOrdering = (raw: unknown): SearchOrdering =>
   SEARCH_ORDERINGS.find(([value]) => value === raw)?.[0] ?? "relevance";
 
@@ -754,9 +771,14 @@ export function IssueSearch() {
   const [filters, setFilters] = useState<SearchFilter[]>([]);
   const namespace = useStore((s) => s.namespace);
   const [ordering, setOrdering] = useStoredState(`better-jira:search-ordering:v1:${namespace}`, isOrdering, "relevance");
+  const site = useStore((s) => s.site);
+  const named = pastedIn(q, site);
+  const outside = named?.kind === "elsewhere";
+  const jira = useJiraSearch({ q: outside ? "" : (pastedKey(named) ?? q), filters: outside ? [] : filters, ordering });
   return (
     <PaletteFrame
       label="Search issues"
+      jiraHits={jira?.status === "ready" ? jira.hits : undefined}
       q={q}
       setQ={setQ}
       footer={
@@ -766,8 +788,7 @@ export function IssueSearch() {
         </>
       }
     >
-      <IssueRows q={q} setQ={setQ} ordering={ordering} filters={filters} />
-      {q.trim() && <DocumentResults q={q} />}
+      <IssueRows q={q} setQ={setQ} ordering={ordering} filters={filters} jira={jira} documents />
     </PaletteFrame>
   );
 }

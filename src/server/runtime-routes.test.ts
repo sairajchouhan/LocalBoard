@@ -68,6 +68,7 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
     },
     issues: {
       list: () => "[]",
+      search: async () => [],
       detail: async () => '{"key":"TEST-1","fields":{}}',
       pullRequests: async () => [],
       history: async () => "[]",
@@ -123,6 +124,7 @@ describe("createRuntimeRoutes", () => {
       ["PUT /api/view-defaults/:board", Promise.resolve(routes["/api/view-defaults/:board"].PUT(crossOriginRequest("/api/view-defaults/1", "PUT", { board: "1" })))],
       ["POST /api/trips", Promise.resolve(routes["/api/trips"].POST(crossOriginRequest("/api/trips", "POST")))],
       ["GET /api/remote-image", Promise.resolve(routes["/api/remote-image"](crossOriginRequest("/api/remote-image")))],
+      ["GET /api/search", Promise.resolve(routes["/api/search"].GET(crossOriginRequest("/api/search?q=test")))],
       ["GET /api/issues", Promise.resolve(routes["/api/issues"](crossOriginRequest("/api/issues")))],
       ["GET /api/avatar", Promise.resolve(routes["/api/avatar"].GET(crossOriginRequest("/api/avatar")))],
       ["GET /api/favicon", Promise.resolve(routes["/api/favicon"].GET(crossOriginRequest("/api/favicon")))],

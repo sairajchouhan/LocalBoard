@@ -7,6 +7,7 @@ import { remoteImage } from "./remote-image";
 import { applyOps, uploadAttachment, uploadFailure } from "./jira-writes";
 import { jira, canWrite } from "./jira";
 import { createJiraBoardCatalog } from "./jira-boards";
+import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
@@ -60,6 +61,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     },
     issues: {
       list: mirror.issues,
+      search: createJiraIssueSearch({ read: jira, configuredBoards: () => mirror.BOARDS }),
       detail: mirror.issue,
       pullRequests: mirror.pullRequests,
       history: mirror.history,

@@ -26,6 +26,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tripLog } from "../src/server/trip-log";
+import { createJiraIssueSearch, jiraIssueSearchResponse } from "../src/server/jira-issue-search";
+import { epicOf, hierarchyLevel } from "../src/shared/epics";
 
 /** The fixture's own instance folder, for the trips to Jira the app records (the server keeps them in instances/<name>). */
 const home = mkdtempSync(join(tmpdir(), "better-jira-fixture-")),
@@ -436,6 +438,29 @@ const epicIssues = [
   { key: "TEST-7", summary: "Fixture epic", status: "todo", priority: "High", labels: ["roadmap"] },
   { key: "TEST-8", summary: "Shipped epic", status: "done", priority: "Low", labels: [] },
 ].map((epic, i) => ({ ...issues[1]!, ...epic, type: "Epic", level: 1, assignee: null, rank: `0|i0100${i}:` }));
+const jiraOnlyIssues: Issue[] = [
+  {
+    ...issues[1]!,
+    key: "FAR-1",
+    boards: [],
+    summary: "Browser fixture outside the mirror",
+    description: "A release checklist kept in Jira.",
+    type: "Task",
+    parent: "TEST-7",
+    parentLevel: 1,
+  },
+  {
+    ...issues[1]!,
+    key: "FAR-2",
+    boards: [],
+    summary: "Browser fixture elsewhere",
+    type: "Bug",
+    assignee: people[2]!,
+  },
+];
+let remoteSearchIssues = false;
+const keptSearchIssues = new Set<string>();
+
 const bulkIssues = () =>
   [1, 2].flatMap((boardId) =>
     Array.from({ length: bulk }, (_, i) => ({
@@ -471,6 +496,7 @@ const listed = () =>
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
     ...(sharedBoards ? [{ ...issues[3]!, key: "SQUAD-1", boards: [2], summary: "Squad only issue" }] : []),
     ...(epics ? epicIssues : []),
+    ...jiraOnlyIssues.filter(({ key }) => keptSearchIssues.has(key)),
   ].map((issue: any) => ({
     ...issue,
     ...(distinctCreator && issue.key === "TEST-6" ? { creator: alex } : {}),
@@ -512,6 +538,70 @@ const listed = () =>
           (posted.get(issue.key)?.length ?? 0),
       };
     });
+function issueSearchFixture(url: URL) {
+  const jql = url.searchParams.get("jql") ?? "";
+  const all: Issue[] = [...listed(), ...(remoteSearchIssues ? jiraOnlyIssues.filter(({ key }) => !keptSearchIssues.has(key)) : [])];
+  const byKey = new Map(all.map((issue) => [issue.key, issue]));
+  const quoted = /"(?:[^"\\]|\\.)*"/g;
+  const strings = (source: string) => [...source.matchAll(quoted)].map(([value]) => String(JSON.parse(value)));
+  const exact = /key = ("[A-Z0-9_-]+")/.exec(jql)?.[1];
+  const text = [...jql.matchAll(/text ~ ("(?:[^"\\]|\\.)*")/g)].map(([, value]) => String(JSON.parse(JSON.parse(value!))));
+  const epic = /(NOT )?\(key IN \(([^)]+)\) OR parent IN/.exec(jql);
+  const memberships = [...jql.matchAll(/\b(status|priority|labels|assignee|issuetype|filter) (NOT )?IN \(([^)]+)\)/g)];
+  const date = jql.endsWith("created DESC") ? "created" : "updated";
+  const statusFor = (issue: Issue) => board.columns.flatMap((column) => column.statuses).find(({ id }) => id === issue.status);
+  const fieldsFor = (issue: Issue): Record<string, string[]> => ({
+    status: [statusFor(issue)?.name ?? issue.status],
+    priority: issue.priority ? [issue.priority] : [],
+    labels: issue.labels,
+    assignee: issue.assignee ? [issue.assignee.id] : [],
+    issuetype: issue.type ? [issue.type] : [],
+    filter: issue.boards.map((id) => String(id + 100)),
+  });
+  return {
+    issues: all.filter((issue) => {
+      const haystack = `${issue.summary} ${issue.description ?? ""} ${issue.commentText ?? ""}`.toLowerCase();
+      if ((!exact || issue.key !== JSON.parse(exact)) && !text.every((term) => haystack.includes(term))) return false;
+      if (epic && strings(epic[2]!).includes(epicOf(issue, (key) => byKey.get(key)) ?? "") === !!epic[1]) return false;
+      const fields = fieldsFor(issue);
+      return memberships.every(([, field, not, values]) => {
+        const selected = strings(values!);
+        return (fields[field!]?.some((value) => selected.includes(value)) ?? false) !== !!not;
+      });
+    })
+      .sort((a, b) => (b[date] ?? "").localeCompare(a[date] ?? ""))
+      .slice(0, Number(url.searchParams.get("maxResults") ?? 50))
+      .map((issue) => {
+        const status = statusFor(issue);
+        return {
+          key: issue.key,
+          fields: {
+            summary: issue.summary,
+            status: { id: issue.status, name: status?.name ?? issue.status, statusCategory: { key: status?.category } },
+            description: issue.description,
+            issuetype: { name: issue.type, hierarchyLevel: hierarchyLevel(issue) },
+            priority: issue.priority ? { name: issue.priority } : null,
+            assignee: issue.assignee ? { accountId: issue.assignee.id, displayName: issue.assignee.name } : null,
+            labels: issue.labels,
+            parent: issue.parent ? { key: issue.parent, fields: { issuetype: { hierarchyLevel: issue.parentLevel } } } : null,
+            created: issue.created,
+            updated: issue.updated,
+            project: issue.project,
+          },
+        };
+      }),
+  };
+}
+
+const searchJira = jiraIssueSearchResponse(createJiraIssueSearch({
+  configuredBoards: () => added || sharedBoards || bulk ? [1, 2] : [1],
+  read: async (path, init) => {
+    const response = await fetch(origin + path, init);
+    if (!response.ok) throw new Error("Fixture Jira search failed");
+    return response.json();
+  },
+}));
+
 /** The real server's refusals (src/server/jira-writes.ts), after the ones a test asked for with `refuse`. */
 function refusal(key: string, ops: any[]): string | undefined {
   if (
@@ -1340,6 +1430,8 @@ async function handle(req: Request) {
     writable = settings.writable ?? false;
     subtask = settings.subtask ?? false;
     epics = settings.epics ?? false;
+    remoteSearchIssues = settings.remoteSearchIssues ?? false;
+    keptSearchIssues.clear();
     crossLinks = settings.crossLinks ?? false;
     createSuccess = settings.createSuccess ?? false;
     jiraEdits = settings.jiraEdits ?? false;
@@ -1534,6 +1626,19 @@ async function handle(req: Request) {
     push("boards");
     return new Response(null, { status: 204 });
   }
+  if (path === "/api/search" && req.method === "GET") return searchJira(req);
+  if (path === "/rest/api/3/search/jql" && req.method === "GET") {
+    requests.push({ method: req.method, path: path + url.search, status: 200 });
+    return Response.json(issueSearchFixture(url));
+  }
+  if (path === "/rest/api/3/user/search" && req.method === "GET") {
+    const query = url.searchParams.get("query")?.toLowerCase() ?? "";
+    return Response.json(people.filter((person) => person.name.toLowerCase().includes(query)).map((person) => ({
+      accountId: person.id, displayName: person.name, accountType: "atlassian", active: true,
+    })));
+  }
+  const boardConfig = /^\/rest\/agile\/1\.0\/board\/(\d+)\/configuration$/.exec(path);
+  if (boardConfig && req.method === "GET") return Response.json({ filter: { id: Number(boardConfig[1]) + 100 } });
   if (req.method !== "GET") {
     status = 405;
     body = { error: "Fixture API is read-only" };
@@ -1666,7 +1771,11 @@ async function handle(req: Request) {
     } else if (detailFailures-- > 0) {
       status = 503;
       body = { error: "Test unavailable" };
-    } else body = full(decodeURIComponent(path.split("/").at(-1)!));
+    } else {
+      const key = decodeURIComponent(path.split("/").at(-1)!);
+      if (remoteSearchIssues && jiraOnlyIssues.some((issue) => issue.key === key)) keptSearchIssues.add(key);
+      body = full(key);
+    }
   } else {
     status = 404;
     body = { error: "Unknown fixture route" };
@@ -1743,6 +1852,7 @@ const server = Bun.serve({
     "/__editor-media-fixture": editorMediaFixture,
     "/__split-media-assets/*": splitFixture,
     "/api/*": handle,
+    "/rest/*": handle,
     "/__fixture": handle,
     "/__fixture/*": handle,
     "/api/avatar": avatar,

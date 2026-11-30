@@ -75,3 +75,108 @@ test("51. a Jira issue link pasted into ⌘K puts that issue first, and Enter op
   await expect(title(page)).toHaveValue("Browser fixture 5");
   expect(new URL(page.url()).searchParams.get("issue")).toBe("TEST-5");
 });
+
+async function openSearch(page: Page) {
+  await expect(column(page, "Todo", "TEST-1", "Rich browser fixture")).toBeVisible();
+  await page.keyboard.press("/");
+  const dialog = page.getByRole("dialog", { name: "Search issues" });
+  await expect(dialog).toBeVisible();
+  return { dialog, search: dialog.getByRole("textbox", { name: "Search issues" }) };
+}
+
+test("Search Jira lists unmirrored issues once and keeps one only when opened", async ({ page, app }) => {
+  await app.seed({ remoteSearchIssues: true });
+  const { dialog, search } = await openSearch(page);
+  await search.fill("browser fixture");
+  const local = dialog.getByRole("menuitem", { name: "TEST-2 Browser fixture 2", exact: true });
+  const remote = dialog.getByRole("menuitem", { name: /^FAR-1 Browser fixture outside the mirror/ });
+  await expect(local).toBeVisible();
+  await expect(remote).toBeVisible();
+  await expect(local).toHaveCount(1);
+  expect((await app.requests()).some(({ path }) => path.startsWith("/rest/api/3/search/jql?"))).toBe(true);
+
+  await search.press("End");
+  await search.press("ArrowUp");
+  await expect(dialog.locator(".menu-item[data-focused]")).toContainText("FAR-1");
+  await search.press("ArrowRight");
+  await expect(dialog.getByRole("complementary", { name: "Quick look" })).toContainText("A release checklist kept in Jira.");
+  expect((await app.requests()).some(({ path }) => path === "/api/issues/FAR-1")).toBe(false);
+  await search.press("ArrowLeft");
+  await search.press("Enter");
+  await expect(title(page)).toHaveValue("Browser fixture outside the mirror");
+  expect((await app.requests()).some(({ path }) => path === "/api/issues/FAR-1")).toBe(true);
+});
+
+test("Search filters narrow local and Jira results together", async ({ page, app }) => {
+  await app.seed({ remoteSearchIssues: true, epics: true });
+  const { dialog, search } = await openSearch(page);
+  await search.fill("browser fixture");
+  await expect(dialog.getByRole("menuitem", { name: /FAR-2/ })).toBeVisible();
+
+  async function filter(field: string, value: string) {
+    await dialog.getByRole("button", { name: /^(Filter|Add another filter)$/ }).click();
+    await page.getByRole("menuitem", { name: field, exact: true }).click();
+    await page.getByRole("menuitem", { name: value, exact: true }).click();
+  }
+  await filter("Assignee", "Alex");
+  await filter("Epic", "Fixture epic");
+  await filter("Type", "Task");
+  await expect(dialog.getByRole("button", { name: "Assignee value" })).toContainText("Alex");
+  await expect(dialog.getByRole("button", { name: "Epic value" })).toContainText("Fixture epic");
+  await expect(dialog.getByRole("button", { name: "Type value" })).toContainText("Task");
+  await expect(dialog.getByRole("menuitem", { name: /TEST-2 Browser fixture 2/ })).toBeVisible();
+  await expect(dialog.getByRole("menuitem", { name: /FAR-1/ })).toBeVisible();
+  await expect(dialog.getByRole("menuitem", { name: /FAR-2|TEST-3/ })).toHaveCount(0);
+
+  const calls = (await app.requests()).filter(({ path }) => path.startsWith("/rest/api/3/search/jql?"));
+  const jql = new URL(calls.at(-1)!.path, "http://localhost").searchParams.get("jql");
+  expect(jql).toContain('assignee IN ("alex")');
+  expect(jql).toContain('parent IN ("TEST-7")');
+  expect(jql).toContain('issuetype IN ("Task")');
+});
+
+test("Quick look respects the search caret and More actions returns to the palette on Escape", async ({ page, app }) => {
+  await app.seed();
+  for (const opener of [openPalette, async (page: Page) => (await openSearch(page)).search]) {
+    const search = await opener(page);
+    await search.fill("fixture 5");
+    await search.evaluate((node) => { if (node instanceof HTMLInputElement) node.setSelectionRange(2, 2); });
+    await search.press("ArrowRight");
+    const peek = page.getByRole("complementary", { name: "Quick look" });
+    await expect(peek).toHaveCount(0);
+    await search.evaluate((node) => { if (node instanceof HTMLInputElement) node.setSelectionRange(node.value.length, node.value.length); });
+    await search.press("ArrowRight");
+    await expect(peek).toContainText("Browser fixture 5");
+    await search.press("Alt+Enter");
+    await expect(page.getByRole("dialog", { name: "More actions" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "More actions" })).toHaveCount(0);
+    await expect(search).toBeFocused();
+    await search.press("Escape");
+    await expect(peek).toHaveCount(0);
+    await expect(search).toBeVisible();
+    await search.press("Escape");
+    await expect(search).toHaveCount(0);
+  }
+});
+
+test("Local Search stays usable while Jira is loading and when Jira fails", async ({ page, app }) => {
+  await app.seed();
+  const { dialog, search } = await openSearch(page);
+  const failed = Promise.withResolvers<void>();
+  await page.route("**/api/search?*", async (route) => {
+    await failed.promise;
+    await route.abort();
+  });
+  await search.fill("fixture 5");
+  const result = dialog.getByRole("menuitem", { name: /TEST-5 Browser fixture 5/ });
+  try {
+    await expect(result).toBeVisible();
+    await expect(dialog.getByText("Searching Jira…")).toBeVisible();
+  } finally {
+    failed.resolve();
+  }
+  await expect(dialog.getByText("Jira search is unavailable")).toBeVisible();
+  await result.click();
+  await expect(title(page)).toHaveValue("Browser fixture 5");
+});

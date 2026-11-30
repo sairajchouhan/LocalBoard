@@ -1007,7 +1007,7 @@ export function GroupMenu({ name, entries }: { name: string; entries: () => Acti
 }
 
 /** Where an issue menu's "…" entries go: link, pull request and history open inside Issue options, the rest their own overlay. */
-const openIssueDialog = (issue: Issue) => (kind: IssueMenuDialog) => {
+export const openIssueDialog = (issue: Issue) => (kind: IssueMenuDialog) => {
   if (kind === "link" || kind === "pull-request" || kind === "history") {
     post("issue-options-start", kind);
     ui.send({ type: "overlay.open", overlay: "options", target: issue.key });

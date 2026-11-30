@@ -31,6 +31,7 @@ export type FixtureSettings = Partial<{
   distinctCreator: boolean;
   subtask: boolean;
   epics: boolean;
+  remoteSearchIssues: boolean;
   crossLinks: boolean;
   bulk: number;
   bulkVariety: number;

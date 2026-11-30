@@ -6,6 +6,7 @@ import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
 import type { PropertyPoll } from "@/shared/property-poll";
 import { parsePreferences } from "@/shared/view-model";
+import { jiraIssueSearchResponse, type createJiraIssueSearch } from "./jira-issue-search";
 import { jiraProblem } from "./jira-problem";
 import type { JiraAttachment as UploadedJiraAttachment } from "./jira-writes";
 import { localWritableOnly, retryWriteResponse, writeJsonResponse } from "./write-response";
@@ -107,6 +108,7 @@ export type RuntimeRoutesDeps<Index> = {
   };
   issues: {
     list: () => string;
+    search: ReturnType<typeof createJiraIssueSearch>;
     detail: (key: string) => Promise<string | undefined>;
     pullRequests: (key: string) => Promise<unknown>;
     history: (key: string) => Promise<string | undefined>;
@@ -325,6 +327,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       deps.remoteImage(new URL(req.url).searchParams.get("url") ?? ""),
     ),
     "/api/issues": localOnly(() => json(deps.issues.list())),
+    "/api/search": { GET: localOnly(jiraIssueSearchResponse(deps.issues.search)) },
     "/api/avatar": { GET: localOnly(deps.avatar) },
     "/api/favicon": { GET: localOnly(deps.favicon) },
     "/api/smart-link": localOnly(async (req: Request) =>

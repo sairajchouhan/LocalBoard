@@ -1,3 +1,4 @@
+import { spaceAtSlot } from "./sidebar-order";
 import { newSubIssueDraft } from "@/client/features/issue/sub-issue-draft";
 import { hasLocalDraft, RESUME_EDITING } from "@/client/features/issue/composer-local-draft";
 import { type Issue } from "@/shared/issue-model";
@@ -562,7 +563,7 @@ export const shortcuts: Shortcut[] = [
     hotkey: `Control+Shift+${i + 1}` as Hotkey,
     when: (s) => !!s.boards[i],
     run: () => {
-      const board = get().boards[i];
+      const board = spaceAtSlot(get(), i);
       if (board) navigate({ board: board.id, selected: null, panel: false });
     },
   })),

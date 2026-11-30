@@ -1,3 +1,4 @@
+import { DropZone, isTextDropItem, type DropZoneProps } from "react-aria-components";
 import { fullTime } from "@/client/features/issue/issue-dates";
 import { type Board, type Issue } from "@/shared/issue-model";
 import { epicLocked, epicName, epicOf } from "@/shared/epics";
@@ -184,6 +185,21 @@ export const BoardView = memo(function BoardView({
     ? <PersonEmptyState tab={personTab} person={person} />
     : <ScopeEmptyState scope={prefs.scope} />;
   const results = <ResultsFeedback feedback={result} empty={empty} clear={clearAll} layout={d.layout} />;
+  const dropInto = (col: Bucket, row: Bucket | undefined, cell: Issue[], dropped: string[], before?: string) => {
+    // Milestones are read-only here: a card reorders within its milestone group but never moves into another one.
+    const keys = dropped.filter(
+      (key) =>
+        (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
+        (!row || d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
+    );
+    const groups = [{ by: d.columns, id: col.id }];
+    if (row && d.rows !== "none") groups.push({ by: d.rows, id: row.id });
+    dropAll(
+      dropPlan(cell, keys, before, { manual: d.ordering === "manual", descending: d.descending }, issues),
+      ({ key, ...place }) => actions.drop(key, personal ? issueBoardId(issues.get(key)) : board.id, groups, place),
+      record,
+    );
+  };
   const boardScroller = useRef<HTMLDivElement>(null);
   useDragAutoScroll(boardScroller);
   return (
@@ -191,7 +207,7 @@ export const BoardView = memo(function BoardView({
       <div className="relative flex min-w-0 min-h-0 flex-1 flex-col" data-layout={d.layout}>
         {!visible.length && results}
         {d.layout === "list" ? (
-          <div data-scroll-restoration-id={`board-${board.id}`} className="ui-scroll-stable flex-1 overflow-auto pb-2">
+          <div ref={boardScroller} data-scroll-restoration-id={`board-${board.id}`} className="ui-scroll-stable flex-1 overflow-auto pb-2">
             {/* Groups stack with no margin between them (BJ-241). Linear's list header (36px), group or sub-group, keeps 2px below
                 it (ListCell's header row `marginBottom: e.marginBottom ?? 2`), and each group and sub-group ends on a 2px padding,
                 collapsed or not. The scroller pads 0 above the first header and 8px below the last row (live). */}
@@ -199,6 +215,7 @@ export const BoardView = memo(function BoardView({
               <section key={c.id} className="pb-0.5">
                 <GroupHeading
                   bucket={c}
+                  onDropIssues={keys => dropInto(c, undefined, c.issues, keys, c.issues[0]?.key)}
                   display={d}
                   milestone={milestones?.get(c.id)}
                   collapsed={collapsed.includes(c.id)}
@@ -213,13 +230,14 @@ export const BoardView = memo(function BoardView({
                         {/* Linear's sub-group divider is listHeaderHeight tall too (IssueList `heightPerLevel` [36, 36, 44]) and,
                             with `stickyHeaderLevels: 1`, scrolls with its rows: only the group header sticks. */}
                         {d.rows !== "none" && (
-                          <div data-list-subgroup={r.name} className="mb-0.5 flex h-9 items-center border-b border-line bg-col px-8 text-[12px] text-fg-3">
+                          <GroupDrop onDropIssues={keys => dropInto(c, r, r.issues, keys, r.issues[0]?.key)} aria-label={r.name} data-list-subgroup={r.name} className="mb-0.5 flex h-9 items-center border-b border-line bg-col px-8 text-[12px] text-fg-3">
                             {r.name} <span className="ml-2">{r.issues.length}</span>
-                          </div>
+                          </GroupDrop>
                         )}
                         <IssueList
                           label={d.rows !== "none" ? `${c.name}, ${r.name}` : c.name}
                           issues={r.issues}
+                          onDrop={(cell, keys, before) => dropInto(c, r, cell, keys, before)}
                           universe={universe}
                           display={d}
                           selected={selected}
@@ -298,25 +316,7 @@ export const BoardView = memo(function BoardView({
                             header={d.rows === "none"}
                             hide={() => hide(col.id)}
                             create={() => createIn(col, d.rows === "none" ? undefined : row)}
-                            onDrop={(dropped, before) => {
-                              // Milestones are read here, never written: a card reorders within its milestone group but never
-                              // moves into another one.
-                              const keys = dropped.filter(
-                                (key) =>
-                                  (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
-                                  (d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
-                              );
-                              const groups = [
-                                { by: d.columns, id: col.id },
-                                ...(d.rows !== "none" ? [{ by: d.rows, id: row.id }] : []),
-                              ];
-                              const order = { manual: d.ordering === "manual", descending: d.descending };
-                              dropAll(
-                                dropPlan(layout.cells[ri]![ci]!, keys, before, order, issues),
-                                ({ key, ...place }) => actions.drop(key, personal ? issueBoardId(issues.get(key)) : board.id, groups, place),
-                                record,
-                              );
-                            }}
+                            onDrop={(keys, before) => dropInto(col, row, layout.cells[ri]![ci]!, keys, before)}
                           />
                         ))}
                       </div>
@@ -475,6 +475,17 @@ function HiddenGroup({
   );
 }
 
+function GroupDrop({ onDropIssues, ...props }: DropZoneProps & { onDropIssues: (keys: string[]) => void }) {
+  return <DropZone
+    {...props}
+    getDropOperation={types => types.has(ISSUE_DRAG) ? "move" : "cancel"}
+    onDrop={async event => {
+      const items = event.items.filter(isTextDropItem).filter(item => item.types.has(ISSUE_DRAG));
+      if (items.length) onDropIssues(await Promise.all(items.map(item => item.getText(ISSUE_DRAG))));
+    }}
+  />;
+}
+
 /** A list group's header; right-click opens Linear's list group menu (useListContextualActions `h`). Linear's list header has no ⋯.
  *  ⌥-click toggles every group from this one's state; the chevron's tooltip says so (CollapseListGroupButton `x`, `S`).
  *  It is `listHeaderHeight` (36px, startup-root `CM`) tall and sticks to the top of the list while its rows scroll under it
@@ -482,6 +493,7 @@ function HiddenGroup({
 function GroupHeading({
   bucket,
   display,
+  onDropIssues,
   collapsed,
   toggle,
   toggleAll,
@@ -492,6 +504,7 @@ function GroupHeading({
   bucket: Bucket;
   display: Display;
   milestone?: MilestoneSummary;
+  onDropIssues: (keys: string[]) => void;
   collapsed: boolean;
   toggle: () => void;
   /** Every group takes the opposite of this one's state (Collapse all, ⌥-click). */
@@ -510,7 +523,7 @@ function GroupHeading({
     });
   return (
     <ContextMenu label={`Group ${bucket.name}`} entries={entries}>
-      <div data-list-group={bucket.name} className="sticky top-0 z-[2] mb-0.5 flex h-9 items-center gap-2 border-y border-line bg-col px-5 text-[12px] font-medium text-fg-2">
+      <GroupDrop aria-label={bucket.name} onDropIssues={onDropIssues} data-list-group={bucket.name} className="sticky top-0 z-[2] mb-0.5 flex h-9 items-center gap-2 border-y border-line bg-col px-5 text-[12px] font-medium text-fg-2">
         <button
           aria-label={`${collapsed ? "Expand" : "Collapse"} ${bucket.name}`}
           aria-expanded={!collapsed}
@@ -530,7 +543,7 @@ function GroupHeading({
         <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create}>
           <Icon name="plus" />
         </IconButton>
-      </div>
+      </GroupDrop>
     </ContextMenu>
   );
 }
@@ -547,7 +560,9 @@ function IssueList({
   universe,
   display,
   selected,
+  onDrop,
 }: {
+  onDrop: (cell: Issue[], keys: string[], before?: string) => void;
   label: string;
   issues: Issue[];
   universe: Issue[];
@@ -557,9 +572,33 @@ function IssueList({
   const rows = useMemo(() => listRows(issues, universe, display.subIssues ? display.nested : "none"), [issues, universe, display.subIssues, display.nested]);
   // A group's "Select all" shows on its rows as the selection does.
   const columnSelection = useStore((s) => s.columnSelection);
-  return <VirtualGridList aria-label={label} items={rows} itemKey={rowKey} itemText={rowText} selected={selected} selectedKeys={columnSelection} estimate={44} onRowKeyDown={issueKeys}>
-    {({ issue, depth }) => <IssueRow issue={issue} display={display} depth={depth} />}
-  </VirtualGridList>;
+  const drop: ListDrop = {
+    type: ISSUE_DRAG,
+    onDrop(keys, before) {
+      // A nested child shown from another group cannot anchor this group's Jira rank.
+      const members = new Set(issues);
+      const cell = rows.map(row => row.issue).filter(issue => members.has(issue));
+      const at = rows.findIndex(row => row.issue.key === before);
+      const anchor = at < 0 ? undefined : rows.slice(at).find(row => members.has(row.issue))?.issue.key;
+      onDrop(cell, keys, anchor);
+    },
+    clearSelection: clearColumnSelection,
+    link: issueKeyURL,
+    renderPreview: keys => {
+      const first = get().issues.get(keys[0]!);
+      return first && (
+        <div className="max-w-lg truncate rounded-md bg-card-hover px-3 py-2 shadow-(--menu-shadow)">
+          {first.key} {first.summary}{keys.length > 1 && ` (+${keys.length - 1})`}
+        </div>
+      );
+    },
+  };
+  return (
+    <VirtualGridList aria-label={label} items={rows} itemKey={rowKey} itemText={rowText}
+      selected={selected} selectedKeys={columnSelection} estimate={44} drop={drop} onRowKeyDown={issueKeys}>
+      {({ issue, depth }) => <IssueRow issue={issue} display={display} depth={depth} />}
+    </VirtualGridList>
+  );
 }
 
 /** A board column's header: its ⋯ and a right-click on it open the same menu (Linear's `qu`, its info area wrapped by `Gd`). */

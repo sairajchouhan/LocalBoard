@@ -3231,3 +3231,17 @@ test("reopenComposer shelves an existing local draft before opening the refused 
     set({ namespace: prevNs });
   }
 });
+
+test("space shortcut slots use the sidebar order for the current instance", async () => {
+  const { spaceAtSlot } = await import("@/client/features/navigation/sidebar-order");
+  const boards = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, name: String(i + 1), columns: [] }));
+  const namespace = "slot-test";
+  const key = `better-jira:sidebar-order:v1:${namespace}:spaces`;
+  localStorage.setItem(key, JSON.stringify(boards.map(b => String(b.id)).reverse()));
+  try {
+    expect(boards.map((_, i) => spaceAtSlot({ namespace, boards }, i)?.id)).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1]);
+    expect(spaceAtSlot({ namespace: "other-slot-test", boards }, 0)?.id).toBe(1);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});

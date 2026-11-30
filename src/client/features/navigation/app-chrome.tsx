@@ -1,3 +1,5 @@
+import { Sortable } from "@/client/components/sortable";
+import { useSidebarOrder } from "./sidebar-order";
 import { type Board } from "@/shared/issue-model";
 import { BoardBreadcrumbs, PageHeader } from "./breadcrumbs";
 import { SidebarLink, SidebarViewLink, sidebarRowClass, sidebarTip } from "./sidebar-link";
@@ -107,7 +109,8 @@ export const SIDEBAR_TIPS = {
 export const spaceTip = (name: string, index: number) => sidebarTip(name, hotkeyOf(`team-${index + 1}`));
 
 export function Sidebar({ boards }: { boards: Board[] }) {
-  const views = useSavedViews();
+  const spaces = useSidebarOrder("spaces", boards);
+  const views = useSidebarOrder("views", useSavedViews());
   const hidden = useStore((s) => s.sidebarHidden);
   const open = useStore((s) => s.sidebarOpen);
   const peek = useStore((s) => s.sidebarPeek) && hidden;
@@ -207,38 +210,44 @@ export function Sidebar({ boards }: { boards: Board[] }) {
             onAdd={() => ui.send({ type: "overlay.open", overlay: "add-board" })}
           />
           <SectionDisclosure.Panel>
-          {boards.map((b, index) => {
-            const item = (
-              <SidebarLink
-                key={b.id}
-                row={{ place: { to: "board", board: b.id } }}
-                to={{ board: b.id, selected: null, panel: false }}
-                {...spaceTip(b.name, index)}
-              >
-                <SpaceIcon name={b.name} />
-                <span className="truncate">{b.name}</span>
-              </SidebarLink>
-            );
-            return (
-              <ContextMenu key={b.id} label="Space options" entries={() => boardEntries(b, hotkeyOf("copy-url"))}>
-                {item}
-              </ContextMenu>
-            );
-          })}
+            <Sortable ids={spaces.ids} onMove={spaces.onMove}>
+              {spaces.sorted.map((b, index) => (
+                <Sortable.Item key={b.id} id={String(b.id)}>
+                  <Sortable.Surface>
+                    <ContextMenu label="Space options" entries={() => boardEntries(b, hotkeyOf("copy-url"))}>
+                      <SidebarLink
+                        row={{ place: { to: "board", board: b.id } }}
+                        to={{ board: b.id, selected: null, panel: false }}
+                        {...spaceTip(b.name, index)}
+                      >
+                        <SpaceIcon name={b.name} />
+                        <span className="truncate">{b.name}</span>
+                      </SidebarLink>
+                    </ContextMenu>
+                  </Sortable.Surface>
+                </Sortable.Item>
+              ))}
+            </Sortable>
           </SectionDisclosure.Panel>
         </SectionDisclosure>
         {/* Views is a section like Boards: every saved view inline, edited from its row's menu. */}
         <SectionDisclosure expanded={expanded("views")} onExpandedChange={() => toggle("views")}>
           <SectionHeading label="Views" addLabel="New view" onAdd={() => openViewEditor(createViewDraft("custom"))} />
           <SectionDisclosure.Panel>
-            {views.map((v) => (
-              <ViewContextMenu key={v.id} view={v}>
-                <SidebarViewLink row={{ place: { to: "view", id: v.id } }} view={v}>
-                  <SavedViewIcon view={v} />
-                  <span className="truncate">{v.name}</span>
-                </SidebarViewLink>
-              </ViewContextMenu>
-            ))}
+            <Sortable ids={views.ids} onMove={views.onMove}>
+              {views.sorted.map((v) => (
+                <Sortable.Item key={v.id} id={v.id}>
+                  <Sortable.Surface>
+                    <ViewContextMenu view={v}>
+                      <SidebarViewLink row={{ place: { to: "view", id: v.id } }} view={v}>
+                        <SavedViewIcon view={v} />
+                        <span className="truncate">{v.name}</span>
+                      </SidebarViewLink>
+                    </ViewContextMenu>
+                  </Sortable.Surface>
+                </Sortable.Item>
+              ))}
+            </Sortable>
           </SectionDisclosure.Panel>
         </SectionDisclosure>
         <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} />

@@ -56,3 +56,37 @@
     min-height: var(--drag-gap, 0px);
   }
 }
+
+@layer components {
+  [data-layout="list"] .ui-virtual-row[data-dragging] {
+    height: auto;
+    opacity: 0.7;
+    background: var(--row-hover);
+  }
+  [data-layout="list"] .ui-virtual-row[data-dragging][data-selected] {
+    opacity: 1;
+  }
+  [data-layout="list"] .ui-drop-gap[data-drop-target] {
+    height: 0;
+  }
+  [data-layout="list"] .ui-drop-gap[data-drop-target]::before {
+    inset: 0 0 auto;
+    height: 1px;
+    z-index: 9;
+    border-radius: 0;
+    background: var(--accent);
+    transition: none;
+    pointer-events: none;
+  }
+  [data-list-subgroup] {
+    position: relative;
+  }
+  :is([data-list-group], [data-list-subgroup])[data-drop-target]::after {
+    content: "";
+    position: absolute;
+    inset: 0 8px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    pointer-events: none;
+  }
+}

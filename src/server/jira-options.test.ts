@@ -16,7 +16,21 @@ test("option catalogs deduplicate projects, share requests, and keep per-endpoin
           { accountType: "app", accountId: "3" },
         ]).json();
       if (path.endsWith("/EMPTY/versions"))
-        return Response.json([{ id: "v1", name: "Current" }, { id: "v2", name: "Archived", archived: true }]).json();
+        return Response.json([
+          {
+            id: "v1",
+            name: "Current",
+            self: "ignored",
+            projectId: 1,
+            description: "Spring release",
+            startDate: "2026-11-01",
+            releaseDate: "2026-12-05",
+            released: false,
+            archived: false,
+            overdue: false,
+          },
+          { id: "v2", name: "Archived", archived: true, released: true, releaseDate: "2025-01-10" },
+        ]).json();
       if (path.endsWith("/WORK/issuetypes"))
         return Response.json({ issueTypes: [{ name: "Task", hierarchyLevel: 0 }] }).json();
       throw new Error("Optional Jira source unavailable");
@@ -29,7 +43,22 @@ test("option catalogs deduplicate projects, share requests, and keep per-endpoin
     priorities: [{ id: "1", name: "High" }],
     users: [{ id: "1", name: "Active user" }],
     labels: [],
-    versions: { EMPTY: [{ id: "v1", name: "Current" }], WORK: [] },
+    versions: {
+      EMPTY: [
+        {
+          id: "v1",
+          name: "Current",
+          description: "Spring release",
+          startDate: "2026-11-01",
+          releaseDate: "2026-12-05",
+          released: false,
+          archived: false,
+        },
+        // Kept, so issues still on it can name its date; the milestone picker leaves it out.
+        { id: "v2", name: "Archived", archived: true, released: true, releaseDate: "2025-01-10" },
+      ],
+      WORK: [],
+    },
     types: { EMPTY: [], WORK: [{ name: "Task", hierarchyLevel: 0 }] },
   });
   expect(options()).toBe(pending);

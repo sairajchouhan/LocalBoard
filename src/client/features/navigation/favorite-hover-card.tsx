@@ -14,7 +14,7 @@ import { useSortableDragging } from "@/client/components/sortable";
 import { useAnyDrag } from "@/client/components/drag-state";
 import { ordinalDate, shortDate } from "@/client/lib/due-date";
 import { statusOf, useStore } from "@/client/state/store";
-import { subIssueCount, type SubIssueCount } from "@/client/features/issue/sub-issue-model";
+import { subIssueCount } from "@/client/features/issue/sub-issue-model";
 import { IssueCard } from "@/client/features/issue/issue-hover-card";
 import { DocumentGlyph, documentEditor } from "@/client/features/issue/document-glyph";
 import { SavedViewIcon } from "@/client/features/views/saved-view-icon";
@@ -24,6 +24,7 @@ import { boardFor, onBoard } from "@/shared/board-membership";
 import { statusById } from "@/shared/board-catalog";
 import { isEpic } from "@/shared/epics";
 import { compareText } from "@/shared/compare";
+import { progressOf } from "@/shared/progress";
 import type { Board, Issue } from "@/shared/issue-model";
 import type { IssueResource } from "@/shared/issue-resource";
 import { AppLink, IssueKeyLink } from "./app-link";
@@ -108,14 +109,6 @@ export function FavoriteCard({ kind, thing }: { kind: FavoriteCardKind; thing: F
   return <TeamCard board={thing.board!} />;
 }
 
-/** Linear's project progress (`Nk` and `progressText`): the share of the project's issues that are done, whole percent, out of how
- *  many. An epic counts every issue under it at every level, as its Sub-issues section does. */
-export function epicProgress(count: SubIssueCount | undefined) {
-  const total = count?.total ?? 0,
-    done = count?.done ?? 0;
-  return { value: total ? done / total : 0, percent: `${total ? Math.round((100 * done) / total) : 0}%`, total };
-}
-
 /**
  * Linear's project card (`kA` in `TA`) for an epic: its key (mini, labelMuted), its icon and name (smallPlus, two lines at most),
  * its description (mini, labelMuted, two lines), then under the property line, 16px apart, `kA`'s order: status, team (its space),
@@ -127,7 +120,7 @@ function ProjectCard({ epic }: { epic: Issue }) {
   const status = statusOf(epic),
     space = useStore((s) => s.boards.find((b) => b.id === boardFor(epic, s.board))),
     count = useStore((s) => subIssueCount(s.issues, s.boards, epic.key, "descendants")),
-    progress = epicProgress(count);
+    progress = progressOf(count);
   return (
     <CardBody data-project-hover={epic.key}>
       <EntityIdentifier className="text-xs text-fg-3">{epic.key}</EntityIdentifier>

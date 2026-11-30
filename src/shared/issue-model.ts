@@ -367,10 +367,20 @@ export type IssueDraft = Partial<
    *  `filterOverrides.project.secondary`). Never saved to the issue. */
   suggestedEpics?: string[];
 };
+/** A Jira fix version (Linear's milestone) as its project lists it: dates are Jira's `YYYY-MM-DD`. */
+export type JiraVersion = {
+  id: string;
+  name: string;
+  description?: string;
+  startDate?: string;
+  releaseDate?: string;
+  released?: boolean;
+  archived?: boolean;
+};
 export type JiraOptions = {
   priorities: { id: string; name: string }[];
   users: User[];
   labels: string[];
-  versions: Record<string, { id: string; name: string }[]>;
+  versions: Record<string, JiraVersion[]>;
   types?: Record<string, { name: string; hierarchyLevel: number }[]>;
 };

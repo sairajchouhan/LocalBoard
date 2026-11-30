@@ -34,6 +34,7 @@ import { RouteTitle } from "@/client/features/navigation/route-title-updater";
 import { Preferences } from "@/client/features/navigation/preferences";
 import { BoardView } from "@/client/routes/board-view";
 import { InboxHost } from "@/client/routes/tree";
+import { EpicSwitcher } from "@/client/features/epics/epic-switcher";
 import { ViewPeek } from "@/client/features/views/view-peek";
 import {
   Sidebar,
@@ -155,7 +156,7 @@ function Shell({ children }: { children: ReactNode }) {
   const target = useStore((s) => s.target ?? s.selected);
   const current = useStore((s) => (target ? s.issues.get(target) : undefined));
   // The boards show unless an issue page, the inbox or the views list covers them.
-  const covered = useStore((s) => (s.panel && !!s.selected && (s.view === "page" || !!s.document)) || s.inbox);
+  const covered = useStore((s) => (s.panel && !!s.selected && (s.view === "page" || !!s.document)) || s.inbox || s.epics);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
   // Boards opened this session stay mounted (hidden) so switching back is instant; adjusted during render.
   const [visited, setVisited] = useState(() => new Set([boardId]));
@@ -215,6 +216,7 @@ function Shell({ children }: { children: ReactNode }) {
         {overlay === "search" && <IssueSearch />}
         {overlay === "shortcuts" && <ShortcutHelp />}
         {overlay === "add-board" && <AddBoard />}
+        {overlay === "epics" && <EpicSwitcher />}
         {overlay === "preferences" && <Preferences />}
         {overlay === "help" && <HelpMenu />}
         {overlay !== "help" && isPalettePage(overlay) && <CommandPalette page={overlay} />}

@@ -10,13 +10,14 @@ export const COMMAND_NAMES: Readonly<Record<string, string>> = {
   // `?` (mAt) and ⌘/ (`SHOW_KEYBOARD_SHORTCUTS_HELP_CENTER`).
   help: "Help",
   shortcuts: "Open Keyboard Shortcuts Cheat Sheet",
-  // The Open … pages (O then I, D, U, F, S, V).
+  // The Open … pages (O then I, D, U, F, S, V, P).
   "open-issue": "Open issue…",
   "open-document": "Open document…",
   "open-user": "Open user…",
   "favorite-open": "Open favorite…",
   "team-open": "Open space…",
   "view-open": "Open view…",
+  "epic-open": "Open epic…",
   // The issue's Rename, description focus and subscribers, as live ⌘K lists them.
   rename: "Rename issue…",
   description: "Focus issue description",

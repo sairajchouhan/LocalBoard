@@ -91,6 +91,9 @@ function listTitle(place: ListPlace, d: TitleData): string | undefined {
       return `${place.person ? d.personName(place.person) : "My issues"}${SEP}${tabLabel(place.tab)}`;
     case "inbox":
       return inboxTitle(d.unread);
+    // `/:orgKey/projects/all`: Linear's "Projects".
+    case "epics":
+      return "Epics";
   }
 }
 
@@ -106,6 +109,8 @@ function originOf(over: ListPlace, d: TitleData): string | undefined {
       return over.person ? undefined : tabLabel(over.tab);
     case "inbox":
       return "Inbox";
+    case "epics":
+      return "Epics";
     case "editor":
       return undefined;
   }

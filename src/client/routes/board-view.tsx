@@ -14,6 +14,8 @@ import { resultFeedback, type ResultPage } from "@/client/features/views/views-n
 import { PersonEmptyState, ScopeEmptyState } from "@/client/features/views/empty-states";
 import { useRegisterViewGroups } from "@/client/features/views/view-groups";
 import { GroupIcon } from "@/client/features/views/group-icon";
+import { MilestoneSummaryText } from "@/client/features/views/milestone-summary";
+import { milestoneSummaries, versionById, type MilestoneSummary } from "@/shared/milestones";
 import {
   memo,
   useEffect,
@@ -111,6 +113,12 @@ export const BoardView = memo(function BoardView({
     () => boardColumns(visible, board, prefs, universe),
     [visible, board, prefs, universe],
   );
+  const options = useStore((s) => s.options);
+  // A milestone group's header names its release date and how much of it is done, over the page's every issue.
+  const milestones = useMemo(
+    () => (d.columns === "milestone" ? milestoneSummaries(columns.map((c) => c.id), universe, board, options) : undefined),
+    [d.columns, columns, universe, board, options],
+  );
   const collapsed = prefs.collapsed[d.columns] ?? [];
   // One pass per data change: shown and hidden groups, a list's rows per group, a board's cards per lane and column.
   const groups = useMemo(() => groupVisibility(columns, prefs), [columns, prefs]);
@@ -192,6 +200,7 @@ export const BoardView = memo(function BoardView({
                 <GroupHeading
                   bucket={c}
                   display={d}
+                  milestone={milestones?.get(c.id)}
                   collapsed={collapsed.includes(c.id)}
                   toggle={() => collapse(c.id)}
                   toggleAll={() => toggleAllCollapsed(board.id, show.map((g) => g.id), c.id)}
@@ -243,6 +252,7 @@ export const BoardView = memo(function BoardView({
                           bucket={col}
                           count={col.issues.length}
                           display={d}
+                          milestone={milestones?.get(col.id)}
                           hide={() => hide(col.id)}
                           create={() => createIn(col)}
                         />
@@ -283,11 +293,19 @@ export const BoardView = memo(function BoardView({
                             issues={layout.cells[ri]![ci]!}
                             selected={selected}
                             display={d}
+                            milestone={milestones?.get(col.id)}
                             scroll={d.rows === "none" ? `board-${board.id}-column-${col.id}` : undefined}
                             header={d.rows === "none"}
                             hide={() => hide(col.id)}
                             create={() => createIn(col, d.rows === "none" ? undefined : row)}
-                            onDrop={(keys, before) => {
+                            onDrop={(dropped, before) => {
+                              // Milestones are read here, never written: a card reorders within its milestone group but never
+                              // moves into another one.
+                              const keys = dropped.filter(
+                                (key) =>
+                                  (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
+                                  (d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
+                              );
                               const groups = [
                                 { by: d.columns, id: col.id },
                                 ...(d.rows !== "none" ? [{ by: d.rows, id: row.id }] : []),
@@ -469,9 +487,11 @@ function GroupHeading({
   toggleAll,
   hide,
   create,
+  milestone,
 }: {
   bucket: Bucket;
   display: Display;
+  milestone?: MilestoneSummary;
   collapsed: boolean;
   toggle: () => void;
   /** Every group takes the opposite of this one's state (Collapse all, ⌥-click). */
@@ -502,8 +522,10 @@ function GroupHeading({
             <Icon name={collapsed ? "chevron" : "down"} />
           </span>
           {bucket.status && <StatusIcon status={bucket.status} />}
+          {display.columns === "milestone" && <GroupIcon bucket={bucket} by="milestone" />}
           <span>{bucket.name}</span>
           <span className="text-fg-3">{bucket.issues.length}</span>
+          {milestone && <MilestoneSummaryText summary={milestone} />}
         </button>
         <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create}>
           <Icon name="plus" />
@@ -545,12 +567,14 @@ function ColumnHeading({
   bucket,
   count,
   display,
+  milestone,
   hide,
   create,
 }: {
   bucket: Bucket;
   count: number;
   display: Display;
+  milestone?: MilestoneSummary;
   hide: () => void;
   create: () => void;
 }) {
@@ -567,6 +591,7 @@ function ColumnHeading({
         <Text variant="small" color="muted">
           {count}
         </Text>
+        {milestone && <MilestoneSummaryText summary={milestone} />}
         <GroupMenu name={bucket.name} entries={entries} />
         <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create} className="-ml-1.5">
           <Icon name="plus" />
@@ -589,6 +614,7 @@ function ColumnView({
   issues,
   selected,
   display,
+  milestone,
   scroll,
   onDrop,
   hide,
@@ -596,6 +622,7 @@ function ColumnView({
   header = true,
 }: {
   bucket: Bucket;
+  milestone?: MilestoneSummary;
   /** The cards' list name: the column, and the lane in swimlanes. */
   label: string;
   issues: Issue[];
@@ -624,6 +651,7 @@ function ColumnView({
           bucket={bucket}
           count={issues.length}
           display={display}
+          milestone={milestone}
           hide={hide}
           create={create}
         />
@@ -828,6 +856,21 @@ function IssueLabels({ issue, max }: { issue: Issue; max: number }) {
   );
 }
 
+/** A milestone badge: the fix version's name, with its release date in the tooltip once Jira lists it. */
+function MilestoneBadge({ issue, milestone }: { issue: Issue; milestone: { id: string; name: string } }) {
+  const version = useStore((s) => versionById(s.options, milestone.id)),
+    release = version?.releaseDate;
+  const when = release ? ` · ${version.released ? "Released" : "Release date"} ${shortDate(release)}` : "";
+  return (
+    <FieldBadge issue={issue} field="milestone" label="Milestone" title={`Jira fix version: ${milestone.name}${when}`}>
+      <Badge.Icon>
+        <Icon name="milestone" />
+      </Badge.Icon>
+      <Badge.Text>{milestone.name}</Badge.Text>
+    </FieldBadge>
+  );
+}
+
 /** The display's property badges after the title, in Linear's card order (`wd`); a row fits one label, a card five. A card ends with
  *  its sub-issue badge. */
 function IssueProperties({ issue, display: d, labels }: { issue: Issue; display: Display; labels: number }) {
@@ -862,14 +905,7 @@ function IssueProperties({ issue, display: d, labels }: { issue: Issue; display:
       )}
       {show("project") && <ProjectBadge issue={issue} />}
       {show("milestone") &&
-        issue.milestones?.map((v) => (
-          <FieldBadge key={v.id} issue={issue} field="milestone" label="Milestone" title={`Jira fix version: ${v.name}`}>
-            <Badge.Icon>
-              <Icon name="layers" />
-            </Badge.Icon>
-            <Badge.Text>{v.name}</Badge.Text>
-          </FieldBadge>
-        ))}
+        issue.milestones?.map((v) => <MilestoneBadge key={v.id} issue={issue} milestone={v} />)}
       {show("labels") && <IssueLabels issue={issue} max={labels} />}
       {show("pullRequests") && !!issue.prCount && <PullRequestBadge issue={issue} layout={d.layout} />}
       {show("links") && <LinkBadges issue={issue} />}

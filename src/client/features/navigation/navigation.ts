@@ -21,6 +21,8 @@ export type Screen = {
   panel: boolean;
   document: string | null;
   inbox: boolean;
+  /** The Epics page (Linear's Projects) is the main view instead of the board. */
+  epics: boolean;
   mine: boolean;
   /** On the personal page: whose issues (null is me, Linear's My issues; else Open user's profile) and which tab. */
   person: string | null;
@@ -50,6 +52,7 @@ export type Destination = {
   panel?: boolean;
   document?: string | null;
   inbox?: boolean;
+  epics?: boolean;
   /** The standalone My issues destination, not a board filter. */
   mine?: boolean;
   /** Another user's issues (with `mine`), or null for mine; a new person opens on Assigned. */
@@ -83,13 +86,14 @@ export type NavigationEvent =
   /** Show what an address names: a reload, a link, Back or Forward. `draft` is the editor draft saved for that address; `trail`
    *  the issue page's, kept only on Back and Forward (`restoredTrail`). */
   | { type: "restore"; place: Place; draft: ViewDraft | null; favorite?: string; trail?: Trail };
-/** A list screen: what a board, view, My issues or the inbox shows, with the issue open beside it. */
+/** A list screen: what a board, view, My issues, the inbox or the Epics page shows, with the issue open beside it. */
 export type ListPlace =
   | { to: "board"; board: number; scope: Scope; issue?: string }
   | { to: "view"; id: string; filter?: string; issue?: string }
   | { to: "editor"; id?: string; issue?: string }
   | { to: "person"; person: string | null; tab: PersonTab; issue?: string }
-  | { to: "inbox"; issue?: string };
+  | { to: "inbox"; issue?: string }
+  | { to: "epics" };
 /** What an address names (routes/tree.tsx maps each to its path). An issue page keeps the list it opened over, and how it was
  *  reached (its history entry's state, never its path). */
 export type Place = ListPlace | { to: "issue"; key: string; document?: string; over?: ListPlace; trail?: Trail };
@@ -128,11 +132,12 @@ function move(s: Screen, to: Destination): Screen {
   return {
     ...s,
     ...(changed ? { board: to.board } : {}),
-    mine: to.mine ?? (to.board !== undefined || to.inbox ? false : s.mine),
+    mine: to.mine ?? (to.board !== undefined || to.inbox || to.epics ? false : s.mine),
     person: to.person !== undefined ? to.person : to.mine ? null : s.person,
     personTab: to.personTab ?? (to.mine || to.person !== undefined ? "assigned" : s.personTab),
     ...(to.view ? { view: to.view } : {}),
-    inbox: to.inbox ?? (to.board !== undefined || to.mine ? false : s.inbox),
+    inbox: to.inbox ?? (to.board !== undefined || to.mine || to.epics ? false : s.inbox),
+    epics: to.epics ?? (to.board !== undefined || to.mine || to.inbox ? false : s.epics),
     selected,
     panel,
     document:
@@ -162,7 +167,9 @@ const listKey = (s: Screen) =>
       ? `view:${s.activeViewId}`
       : s.inbox
         ? "inbox"
-        : s.mine
+        : s.epics
+          ? "epics"
+          : s.mine
           ? "mine"
           : `board:${s.board}`;
 
@@ -209,7 +216,7 @@ function settle(prev: Screen, next: Screen, data: NavigationData, explicit: bool
  *  being opened) skips the leaving. `from` is the screen before any view or draft the step installed, to tell a new list. */
 function enter(screen: Screen, to: Destination, data: NavigationData, quiet: boolean, out: Transition, from = screen) {
   let s = screen;
-  if (!quiet && (to.board !== undefined || to.inbox === true || to.mine === true) && (s.activeViewId || s.editorDraft))
+  if (!quiet && (to.board !== undefined || to.inbox === true || to.epics === true || to.mine === true) && (s.activeViewId || s.editorDraft))
     s = { ...s, activeViewId: null, editorDraft: null };
   if (to.selected) to = { ...to, selected: data.currentKey(to.selected) };
   const next = move(s, to);
@@ -330,7 +337,7 @@ function step(screen: Screen, event: NavigationEvent, data: NavigationData): Tra
       const s = { ...screen, editorDraft: null, activeViewId: v.id };
       // The view's own board and openIn, as given: no renamed-key or board-default lookups.
       settle(s, move(s, { board: v.board, selected: null, panel: false, inbox: false, view: v.display.openIn }), data, false, out);
-      out.screen = { ...out.screen, mine: v.mine, inbox: false };
+      out.screen = { ...out.screen, mine: v.mine, inbox: false, epics: false };
       out.forgetDraft = !!screen.editorDraft;
       return out;
     }
@@ -338,7 +345,7 @@ function step(screen: Screen, event: NavigationEvent, data: NavigationData): Tra
       const draft = structuredClone(event.draft);
       const s = { ...screen, editorDraft: draft, activeViewId: null };
       enter(s, { board: draft.board, selected: null, panel: false, inbox: false }, data, true, out, screen);
-      out.screen = { ...out.screen, mine: draft.mine, inbox: false };
+      out.screen = { ...out.screen, mine: draft.mine, inbox: false, epics: false };
       return out;
     }
     case "discard-editor": {
@@ -377,7 +384,8 @@ function restore(screen: Screen, place: Place, saved: ViewDraft | null, data: Na
     if (named.children.length || data.pageFilters[key]) out.pageFilters = withPageFilter(data.pageFilters, key, named);
   }
   const person = list?.to === "person" ? list : undefined,
-    inbox = list?.to === "inbox";
+    inbox = list?.to === "inbox",
+    epics = list?.to === "epics";
   enter(
     s,
     {
@@ -386,6 +394,7 @@ function restore(screen: Screen, place: Place, saved: ViewDraft | null, data: Na
       panel: !!issue,
       document: issue && place.to === "issue" ? (place.document ?? null) : null,
       inbox,
+      epics,
       ...(person
         ? { mine: true, view: data.preferences[0]?.display.openIn ?? "side", person: person.person, personTab: person.tab }
         : {}),
@@ -398,7 +407,7 @@ function restore(screen: Screen, place: Place, saved: ViewDraft | null, data: Na
     screen,
   );
   const mine = editorDraft?.mine ?? active?.mine ?? !!person;
-  if (!inbox) out.screen = { ...out.screen, mine, inbox: false };
+  if (!inbox) out.screen = { ...out.screen, mine, inbox: false, epics };
   out.history = "none"; // A restore must never push, including settle reverting a link view.
   // The board's Issues tab is part of its address (/board/<id>/all|active|backlog, as Linear's /team/KEY/…).
   if (list?.to === "board" && list.board === out.screen.board) {
@@ -435,6 +444,7 @@ function listOf(s: Screen, scopeOf: (board: number) => Scope, open: string | und
       ...issue,
     };
   if (s.inbox) return { to: "inbox", ...issue };
+  if (s.epics) return { to: "epics" };
   if (s.mine) return { to: "person", person: s.person, tab: s.personTab, ...issue };
   return { to: "board", board: s.board, scope: scopeOf(s.board), ...issue };
 }
@@ -446,3 +456,6 @@ export const inboxShown = (s: Pick<Screen, "inbox" | "selected" | "panel" | "vie
 /** Saved views may also filter by assignee; only this screen is the sidebar destination. */
 export const isMyIssues = (s: Pick<Screen, "mine" | "inbox" | "activeViewId" | "editorDraft">) =>
   s.mine && !s.inbox && !s.activeViewId && !s.editorDraft;
+
+/** The Epics page shows, unless an epic is open over it as a page. */
+export const epicsShown = (s: Pick<Screen, "epics" | "selected" | "panel" | "view" | "document">) => s.epics && !pageIssue(s);

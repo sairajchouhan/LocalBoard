@@ -4,7 +4,7 @@ import { type Issue } from "@/shared/issue-model";
 import { COPY_FAILED, lastToastLink, showNotification } from "@/client/state/app-notifications";
 import { toasts } from "@/client/components/toast-queue";
 import { recentIssues } from "./recents";
-import { inboxShown, isMyIssues } from "./navigation";
+import { epicsShown, inboxShown, isMyIssues } from "./navigation";
 import { issueCrumbs, pageIssue, stepIssues } from "./issue-trail";
 import { useEffect, useState } from "react";
 import { VIEW_SHORTCUT_IDS, viewShortcutId } from "@/client/features/views/view-shortcut";
@@ -138,6 +138,7 @@ const order = () => visibleOrder(get(), ME.id);
 function move(direction: number, horizontal = false) {
   keyStepped();
   if (get().inbox && !horizontal) return moveRow(direction);
+  if (epicsShown(get())) return void command("epics-step", direction);
   const s = get(),
     cols = order(),
     flat = [...new Map(cols.flat().map((i) => [i.key, i])).values()];
@@ -508,6 +509,21 @@ export const shortcuts: Shortcut[] = [
     group: "Navigation",
     hotkey: ["G", "M"],
     run: () => scope("all", true),
+  },
+  // Linear's "Go to projects" (G then P, `Q1`) and "Open project…" (O then P, `V_r`): an epic is Linear's project.
+  {
+    id: "epics",
+    name: "Go to epics",
+    group: "Navigation",
+    hotkey: ["G", "P"],
+    run: () => navigate({ epics: true, selected: null, panel: false }),
+  },
+  {
+    id: "epic-open",
+    name: "Open epic",
+    group: "Navigation",
+    hotkey: ["O", "P"],
+    run: overlay("epics"),
   },
   {
     id: "favorite-open",
@@ -1082,7 +1098,7 @@ export const shortcuts: Shortcut[] = [
 ];
 /** Board filters and display act only while the board is on screen, not behind a full-page issue or a document. */
 function boardVisible(s = get()) {
-  return !s.document && (!s.panel || s.view !== "page");
+  return !s.document && !s.epics && (!s.panel || s.view !== "page");
 }
 /** The issue list or board itself is on screen: the board, not the Inbox's notification list in its place. */
 function listVisible(s = get()) {

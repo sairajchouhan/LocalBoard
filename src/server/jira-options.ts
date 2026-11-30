@@ -1,9 +1,20 @@
-import type { JiraOptions } from "@/shared/issue-model";
+import type { JiraOptions, JiraVersion } from "@/shared/issue-model";
 import { selectableJiraPeople, type JiraPerson } from "./jira-people";
 import type { jira as jiraRequest } from "./jira";
 
 const MAX_AGE_MS = 600_000;
-type JiraVersion = JiraOptions["versions"][string][number] & { archived?: boolean };
+
+/** A version's own fields, without Jira's links and counts. Archived versions stay, so issues still on one can name its dates;
+ *  pickers leave them out (`milestoneChoices`). */
+const versionOf = ({ id, name, description, startDate, releaseDate, released, archived }: JiraVersion): JiraVersion => ({
+  id,
+  name,
+  ...(description ? { description } : {}),
+  ...(startDate ? { startDate } : {}),
+  ...(releaseDate ? { releaseDate } : {}),
+  ...(released !== undefined ? { released } : {}),
+  ...(archived !== undefined ? { archived } : {}),
+});
 
 export function createJiraOptions({
   jira, projectKeys, now = Date.now,
@@ -36,9 +47,7 @@ export function createJiraOptions({
                 await jira<JiraVersion[]>(`/rest/api/3/project/${encodeURIComponent(key)}/versions`).catch(
                   () => [],
                 )
-              )
-                .filter((v) => !v.archived)
-                .map((v) => ({ id: v.id, name: v.name })),
+              ).map(versionOf),
             ] as const,
         ),
       ),

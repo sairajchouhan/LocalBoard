@@ -47,6 +47,7 @@ export type Overlay =
   | "issues"
   | "documents"
   | "users"
+  | "epics"
   | "add-board"
   | "customize-sidebar"
   | "preferences"
@@ -92,6 +93,8 @@ export type State = {
   person: string | null;
   personTab: PersonTab;
   inbox: boolean;
+  /** The Epics page is the main view instead of the board; see navigation.ts. */
+  epics: boolean;
   query: string;
   overlay: Overlay;
   perf: string;
@@ -182,6 +185,7 @@ let state: State = {
   person: null,
   personTab: "assigned",
   inbox: false,
+  epics: false,
   query: "",
   overlay: null,
   perf: "",

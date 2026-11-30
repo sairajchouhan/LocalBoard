@@ -21,7 +21,7 @@ import { DESCRIPTION_CONFLICT } from "../src/shared/jira-ops";
 import { descriptionBases, textToAdf } from "../src/shared/document";
 import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
 import { inverseKind } from "../src/shared/relations";
-import type { FixtureSettings, FixtureUpload, InboxPush, JiraChange, Refusal, Unanswered } from "./fixture-controls";
+import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, Refusal, Unanswered } from "./fixture-controls";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -258,14 +258,22 @@ let clientFailures = 0,
   pullRequests = false,
   pullRequestDelay = 0,
   /** The site's priority, label and user catalog (/api/options), beyond the values the issues hold. */
-  catalog: { priorities: string[]; labels: string[]; users: string[]; versions: string[] } = {
+  catalog: { priorities: string[]; labels: string[]; users: string[]; versions: FixtureVersion[] } = {
     priorities: [],
     labels: [],
     users: [],
     versions: [],
-  };
-/** Project TEST's fix versions (Linear's milestones), as `/api/options` and the mirror name them. */
-const versions = () => catalog.versions.map((name, i) => ({ id: String(10000 + i), name }));
+  },
+  /** Issues on fix versions from the start, by key: version names. */
+  startingMilestones: Record<string, string[]> = {};
+/** Project TEST's fix versions (Linear's milestones), as `/api/options` lists them. */
+const versions = () =>
+  catalog.versions.map((version, i) => ({ id: String(10000 + i), ...(typeof version === "string" ? { name: version } : version) }));
+/** The versions an issue is on, named as the mirror names them: id and name only. */
+const issueVersions = (keep: (v: { id: string; name: string }) => boolean) =>
+  versions()
+    .filter(keep)
+    .map(({ id, name }) => ({ id, name }));
 /** TEST-1's links as the mirror projects them: made-up keys and text in the shape work Jira sends. */
 const crossRelations = [
   {
@@ -374,7 +382,7 @@ function mirrored(key: string, fields: Record<string, any>) {
       ...fields.labelEdits.add,
     ];
   if (fields.milestones !== undefined)
-    out.milestones = versions().filter((v) => fields.milestones.includes(v.id));
+    out.milestones = issueVersions((v) => fields.milestones.includes(v.id));
   return out;
 }
 /** A new issue as Jira keeps it: only the fields the create set, on Jira's defaults otherwise. */
@@ -516,6 +524,9 @@ const listed = () =>
       ? { parent: parents.get(issue.key) ?? undefined, parentLevel: parents.get(issue.key) ? 1 : undefined }
       : {}),
     ...(pullRequests ? fixturePullRequestFields[issue.key] : {}),
+    ...(startingMilestones[issue.key]
+      ? { milestones: issueVersions((v) => startingMilestones[issue.key]!.includes(v.name)) }
+      : {}),
     ...edited.get(issue.key),
     ...(stamped.has(issue.key) ? { updated: stamped.get(issue.key) } : {}),
     ...(watchers.has(issue.key)
@@ -1459,6 +1470,7 @@ async function handle(req: Request) {
       users: settings.catalog?.users ?? [],
       versions: settings.catalog?.versions ?? [],
     };
+    startingMilestones = settings.milestones ?? {};
     inbox = freshInbox(settings.inboxExtra ?? 0, settings.inboxExtraUnread ?? false, settings.inboxRichOutside ?? false, settings.inboxPage ?? 0);
     inboxFail = settings.inboxFail ?? false;
     inboxNoAnswer = settings.inboxNoAnswer ?? 0;

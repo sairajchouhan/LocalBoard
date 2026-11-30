@@ -13,6 +13,7 @@ import type { Screen } from "./navigation";
 /** What a sidebar row opens. */
 export type SidebarPlace =
   | { to: "inbox" }
+  | { to: "epics" }
   | { to: "my-issues" }
   | { to: "board"; board: number }
   | { to: "view"; id: string }
@@ -20,7 +21,7 @@ export type SidebarPlace =
   | { to: "document"; id: string };
 export type SidebarScreen = Pick<
   Screen,
-  "board" | "selected" | "panel" | "document" | "inbox" | "mine" | "person" | "activeViewId" | "favorite"
+  "board" | "selected" | "panel" | "document" | "inbox" | "epics" | "mine" | "person" | "activeViewId" | "favorite"
 >;
 
 /** The screen shows this place: a list counts with an issue open over it (Linear's issueOrigin on the team row). */
@@ -28,10 +29,12 @@ export function shows(place: SidebarPlace, s: Omit<SidebarScreen, "favorite">): 
   switch (place.to) {
     case "inbox":
       return s.inbox;
+    case "epics":
+      return s.epics;
     case "my-issues":
       return s.mine && !s.person && !s.inbox && !s.activeViewId;
     case "board":
-      return !s.mine && !s.inbox && !s.activeViewId && s.board === place.board;
+      return !s.mine && !s.inbox && !s.epics && !s.activeViewId && s.board === place.board;
     case "view":
       return s.activeViewId === place.id;
     // Linear matches an issue favorite's path exactly: its documents and other issues don't light it.
@@ -75,6 +78,7 @@ export function keptFavorite(prev: SidebarScreen, next: Omit<SidebarScreen, "fav
     prev.activeViewId === next.activeViewId &&
     prev.mine === next.mine &&
     prev.person === next.person &&
-    prev.inbox === next.inbox;
+    prev.inbox === next.inbox &&
+    prev.epics === next.epics;
   return sameList && next.panel && next.selected !== null ? favorite : null;
 }

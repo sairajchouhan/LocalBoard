@@ -2,6 +2,10 @@
 import type { Op } from "../src/shared/jira-ops";
 
 /** `POST /__fixture`: resets the fake Jira. Every field left out resets to its default. */
+/** A catalog fix version: its name, or its name with the dates and state Jira lists it with. */
+export type FixtureVersion =
+  | string
+  | { name: string; description?: string; startDate?: string; releaseDate?: string; released?: boolean; archived?: boolean };
 export type FixtureSettings = Partial<{
   /** Jira accepts writes and uploads; without it every op answers 405 and none is recorded. */
   writable: boolean;
@@ -46,8 +50,10 @@ export type FixtureSettings = Partial<{
   pullRequests: boolean;
   pullRequestDelay: number;
   /** The site's catalog in `/api/options`, beyond the values the issues hold. `versions` are project TEST's fix versions
-   *  (Linear's milestones), with ids "10000", "10001"... in order. */
-  catalog: Partial<{ priorities: string[]; labels: string[]; users: string[]; versions: string[] }>;
+   *  (Linear's milestones), with ids "10000", "10001"... in order: a name, or a name with Jira's version dates. */
+  catalog: Partial<{ priorities: string[]; labels: string[]; users: string[]; versions: FixtureVersion[] }>;
+  /** Issues already on fix versions, by key: the catalog's version names. */
+  milestones: Record<string, string[]>;
   inboxExtra: number;
   inboxExtraUnread: boolean;
   inboxRichOutside: boolean;

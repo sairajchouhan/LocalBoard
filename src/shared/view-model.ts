@@ -16,7 +16,8 @@ export type Grouping =
   | "priority"
   | "label"
   | "parent"
-  | "type";
+  | "type"
+  | "milestone";
 export type Ordering =
   | "manual"
   | "title"
@@ -124,6 +125,7 @@ export const GROUPINGS: [Grouping, string][] = [
   ["label", "Label"],
   ["parent", "Parent issue"],
   ["type", "Issue type"],
+  ["milestone", "Milestone"],
 ];
 export const ORDERINGS: [Ordering, string][] = [
   ["manual", "Manual"],
@@ -670,6 +672,10 @@ function groupValues(
       return i.labels.length
         ? i.labels.map((l) => ({ id: l, name: l }))
         : [{ id: "$none", name: "No labels" }];
+    case "milestone":
+      return i.milestones?.length
+        ? i.milestones.map((m) => ({ id: m.id, name: m.name }))
+        : [{ id: "$none", name: "No milestone" }];
   }
 }
 
@@ -1097,6 +1103,10 @@ export function draftForGroup(
       return id === "$none" ? {} : { parent: id };
     case "label":
       return { labels: id === "$none" ? [] : [id] };
+    case "milestone": {
+      const milestone = issues.flatMap((i) => i.milestones ?? []).find((m) => m.id === id);
+      return { milestones: milestone ? [milestone] : [] };
+    }
     case "parent":
       return { parent: id === "$none" ? undefined : id };
     case "type":

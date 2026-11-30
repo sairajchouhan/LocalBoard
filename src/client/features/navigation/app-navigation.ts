@@ -149,6 +149,7 @@ const screen = (s = get()): Screen => ({
   panel: s.panel,
   document: s.document,
   inbox: s.inbox,
+  epics: s.epics,
   mine: s.mine,
   person: s.person,
   personTab: s.personTab,

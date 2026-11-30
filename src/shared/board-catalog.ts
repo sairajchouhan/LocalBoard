@@ -1,5 +1,5 @@
 import { compareText } from "@/shared/compare";
-import { type Board, type Issue, type Status, type User, type JiraOptions } from "@/shared/issue-model";
+import { type Board, type Issue, type Status, type User, type JiraOptions, type JiraVersion } from "@/shared/issue-model";
 /** What a board offers to pick from: its statuses, the people an issue can be assigned to, and known labels. */
 import { onBoard } from "./board-membership";
 import { priorityRank } from "./priority";
@@ -155,19 +155,20 @@ export function projectChoices(issues: Iterable<Issue>, board?: Pick<Board, "pro
   if (!own || (shown.size > 0 && !shown.has(own.key))) return [...shown.values()];
   return [own, ...[...shown.values()].filter((p) => p.key !== own.key)];
 }
+/** The milestones an issue in `project` can take: its project's unarchived fix versions with their dates, then any other one its
+ *  issues already name. */
 export function milestoneChoices(
   options: JiraOptions,
   issues: Iterable<Issue>,
   project: string | undefined,
-) {
-  return [
-    ...new Map([
-      ...(options.versions[project ?? ""] ?? []).map((m) => [m.id, m] as const),
-      ...Array.from(issues)
-        .filter((i) => i.project?.key === project)
-        .flatMap((i) => (i.milestones ?? []).map((m) => [m.id, m] as const)),
-    ]).values(),
-  ];
+): JiraVersion[] {
+  const choices = new Map<string, JiraVersion>(
+    (options.versions[project ?? ""] ?? []).filter((m) => !m.archived).map((m) => [m.id, m]),
+  );
+  for (const issue of issues)
+    if (issue.project?.key === project)
+      for (const m of issue.milestones ?? []) if (!choices.has(m.id)) choices.set(m.id, m);
+  return [...choices.values()];
 }
 /** Everyone known to the mirror, retaining the authoritative current-user and Jira records. */
 export function knownPeople(

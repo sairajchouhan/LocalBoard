@@ -4,7 +4,7 @@
  * reverse, for links and `navigate`. Old addresses redirect here (`legacyPlace`). Screens are lazy chunks, except the
  * boards, which the shell keeps mounted (App.tsx).
  */
-import { inboxChunk, issueDocumentChunk, issueViewChunk } from "./route-chunks";
+import { epicsChunk, inboxChunk, issueDocumentChunk, issueViewChunk } from "./route-chunks";
 import { preloadAtStartup, ROUTE_ORDER } from "@/client/lib/loadable";
 import {
   createRootRouteWithContext,
@@ -301,6 +301,18 @@ const inboxRoute = createRoute({
   },
   component: NoScreen,
 });
+/** The Epics page (Linear's Projects, `G` then `P`): every epic the mirror holds, each opening as its issue page. */
+const EpicsScreen = lazyRouteComponent(epicsChunk.load, "EpicsScreen");
+preloadAtStartup("epics", ROUTE_ORDER, () => EpicsScreen.preload?.());
+const epicsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/epics",
+  beforeLoad: ({ context, location, preload }) => {
+    if (!preload) context.show({ to: "epics" }, location);
+  },
+  loader: () => EpicsScreen.preload?.(),
+  component: EpicsScreen,
+});
 /** An issue page: a renamed key redirects to the current one, an unknown key is kept or not found. */
 function issuePage(key: string, context: RouteContext, location: ParsedLocation) {
   const current = context.currentKey(key);
@@ -352,6 +364,7 @@ export const routeTree = rootRoute.addChildren([
   myIssuesRoute,
   profileRoute,
   inboxRoute,
+  epicsRoute,
   issueRoute,
   documentRoute,
 ]);
@@ -423,6 +436,8 @@ export function locationOf(place: Place, context: Pick<RouteContext, "view">) {
       return place.issue
         ? ({ to: "/issue/$key/{-$slug}", params: { key: place.issue, slug: undefined }, state: { issueOrigin: "inbox" } } as const)
         : ({ to: "/inbox", search: {} } as const);
+    case "epics":
+      return { to: "/epics", search: {} } as const;
     case "issue": {
       const state = { ...(place.over ? { over: place.over } : {}), ...(place.trail ? { trail: place.trail } : {}) };
       return place.document

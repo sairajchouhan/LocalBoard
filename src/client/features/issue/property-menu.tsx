@@ -455,9 +455,10 @@ export function MilestoneMenu({
           key={m.id}
           value={m.name}
           current={value.some((v) => v.id === m.id)}
-          icon={<Icon name="calendar" />}
+          icon={<Icon name="milestone" />}
+          hint={m.releaseDate ? <span data-milestone-release={m.releaseDate}>{shortDate(m.releaseDate)}</span> : undefined}
           onSelect={() => {
-            onChange([m]);
+            onChange([{ id: m.id, name: m.name }]);
             close();
           }}
         >

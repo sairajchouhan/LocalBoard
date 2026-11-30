@@ -306,6 +306,31 @@ test("browser history restores issue selection without pushing another navigatio
   }
 });
 
+test("the Epics page is a list of its own: its address, an epic opened over it, Back to it, a reload and a board leaving it", async () => {
+  const { get } = await import("./store");
+  const { navigate } = await import("@/client/features/navigation/app-navigation");
+  const board = get().boards[0]!,
+    key = [...get().issues.keys()][0]!;
+  navigate({ inbox: true, selected: null, panel: false });
+  navigate({ epics: true, selected: null, panel: false });
+  expect(address()).toBe("/epics");
+  expect([get().epics, get().inbox, get().mine]).toEqual([true, false, false]);
+  navigate({ board: board.id, epics: true, selected: key, panel: true, view: "page" });
+  expect(router.history.location.pathname).toBe(`/issue/${key}`);
+  expect(router.history.location.state.over).toEqual({ to: "epics" });
+  await travel(-1);
+  expect(address()).toBe("/epics");
+  expect([get().epics, get().panel]).toEqual([true, false]);
+  await visit("/epics");
+  expect(get().epics).toBe(true);
+  navigate({ board: board.id, selected: null, panel: false });
+  expect(get().epics).toBe(false);
+  expect(address()).toStartWith(`/board/${board.id}/`);
+  navigate({ epics: true, selected: null, panel: false });
+  navigate({ mine: true, selected: null, panel: false });
+  expect([get().epics, get().mine]).toEqual([false, true]);
+});
+
 test("an issue page opened cold reads the issue's record alongside the app's load, as Linear's PageDataPreloader", async () => {
   const { get } = await import("./store");
   const { load } = await import("./app-load");

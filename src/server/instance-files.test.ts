@@ -18,7 +18,7 @@ describe("instance-files", () => {
   });
 
   test("prefers credentials.env, falls back to existing legacy .env, and defaults new instances to credentials.env", () => {
-    const dir = mkdtempSync(join(tmpdir(), "better-jira-instance-files-"));
+    const dir = mkdtempSync(join(tmpdir(), "localboard-instance-files-"));
     try {
       expect(credentialsPath(dir)).toBe(join(dir, "credentials.env"));
       writeFileSync(join(dir, ".env"), "JIRA_TOKEN=legacy\n");

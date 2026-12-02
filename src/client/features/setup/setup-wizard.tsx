@@ -168,7 +168,7 @@ export function SetupWizard({
           <div className="flex items-center gap-2.5">
             <SetupMark />
             <Text as="h1" variant="title2" color="title">
-              better-jira
+              Localboard
             </Text>
           </div>
           <Text variant="small" color="muted">
@@ -482,7 +482,7 @@ export function SetupWizard({
                   disabled={launching || totalSelected === 0}
                   icon={launching ? <GridLoader variant="pong" size="small" /> : undefined}
                 >
-                  {launching ? "Starting…" : "Launch better-jira"}
+                  {launching ? "Starting…" : "Launch Localboard"}
                 </Button>
               </div>
             </form>

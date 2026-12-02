@@ -16,12 +16,12 @@ import {
 } from "./setup-service";
 import { createSetupRoutes } from "./setup-routes";
 
-/** Starts better-jira on 127.0.0.1: either the full configured mirror, or setup mode that hot-reloads into the mirror. */
+/** Starts localboard on 127.0.0.1: either the full configured mirror, or setup mode that hot-reloads into the mirror. */
 export async function startServer(): Promise<Server<undefined>> {
   try {
     instanceHome();
   } catch (error) {
-    console.error(`better-jira can't start: ${error instanceof Error ? error.message : String(error)}`);
+    console.error(`localboard can't start: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);
   }
   loadLocalSettingsFromDisk();
@@ -39,7 +39,7 @@ export async function startServer(): Promise<Server<undefined>> {
       routes,
       development,
     });
-    console.log(`better-jira on ${server.url}`);
+    console.log(`localboard on ${server.url}`);
     return server;
   }
 
@@ -63,6 +63,6 @@ export async function startServer(): Promise<Server<undefined>> {
     }),
     development,
   });
-  console.log(`better-jira setup on ${server.url}`);
+  console.log(`localboard setup on ${server.url}`);
   return server;
 }

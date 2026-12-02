@@ -16,7 +16,7 @@ import { savedViewClient } from "@/client/features/views/saved-view-client";
 
 const tempDirs: string[] = [];
 function tempDbPath(name: string): string {
-  const dir = mkdtempSync(join(tmpdir(), `better-jira-db-${name}-`));
+  const dir = mkdtempSync(join(tmpdir(), `localboard-db-${name}-`));
   tempDirs.push(dir);
   return join(dir, "cache.db");
 }

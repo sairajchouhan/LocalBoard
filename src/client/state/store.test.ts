@@ -3067,11 +3067,11 @@ test("every issue is an issue: a drop into a Parent group follows Jira's hierarc
 
 test("saved page filters migrate legacy board filters only while the page key is missing", async () => {
   const { automationsKey, scopePreferences, savedPageFilters } = await import("./browser-preferences");
-  const previousScope = automationsKey().slice("better-jira:automations:v1:".length);
+  const previousScope = automationsKey().slice("localboard:automations:v1:".length);
   const scope = "storage-compatibility";
-  const viewsKey = `better-jira:views:v1:${scope}`;
-  const pageKey = `better-jira:page-filters:v1:${scope}`;
-  const ownerKey = "better-jira:preferences-owner";
+  const viewsKey = `localboard:views:v1:${scope}`;
+  const pageKey = `localboard:page-filters:v1:${scope}`;
+  const ownerKey = "localboard:preferences-owner";
   const previousOwner = localStorage.getItem(ownerKey);
   const filter: FilterGroup = { id: "group", join: "and", children: [{ id: "rule", field: "priority", op: "is", values: ["High"] }] };
   scopePreferences(scope);
@@ -3236,7 +3236,7 @@ test("space shortcut slots use the sidebar order for the current instance", asyn
   const { spaceAtSlot } = await import("@/client/features/navigation/sidebar-order");
   const boards = Array.from({ length: 9 }, (_, i) => ({ id: i + 1, name: String(i + 1), columns: [] }));
   const namespace = "slot-test";
-  const key = `better-jira:sidebar-order:v1:${namespace}:spaces`;
+  const key = `localboard:sidebar-order:v1:${namespace}:spaces`;
   localStorage.setItem(key, JSON.stringify(boards.map(b => String(b.id)).reverse()));
   try {
     expect(boards.map((_, i) => spaceAtSlot({ namespace, boards }, i)?.id)).toEqual([9, 8, 7, 6, 5, 4, 3, 2, 1]);

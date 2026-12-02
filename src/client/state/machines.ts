@@ -1,8 +1,8 @@
 import { type IssueDraft } from "@/shared/issue-model";
 /**
- * Every state machine in better-jira lives in this file, so you can read which event leads where.
+ * Every state machine in localboard lives in this file, so you can read which event leads where.
  * Each one can be pasted into https://stately.ai/viz to see it as a diagram.
- * Debug: run `localStorage.setItem("better-jira:debug","machines")` and reload. The console then logs
+ * Debug: run `localStorage.setItem("localboard:debug","machines")` and reload. The console then logs
  * every event and the state it leads to, and `window.machines` holds the running actors.
  *
  *   ui       what is on screen: location (board, issue, view), overlay, toolbar. Where you go is decided in
@@ -236,7 +236,7 @@ export const appMachine = setup({
             error: ({ event }) =>
               // fetch's own error: the request never got an answer.
               event.error instanceof TypeError
-                ? "Can't reach the better-jira server."
+                ? "Can't reach the localboard server."
                 : event.error instanceof Error
                   ? event.error.message
                   : "Could not load the Jira mirror.",
@@ -377,7 +377,7 @@ export const autosaveMachine = setup({
 
 let debugging = false;
 try {
-  debugging = localStorage.getItem("better-jira:debug") === "machines";
+  debugging = localStorage.getItem("localboard:debug") === "machines";
 } catch {
   /* no storage, no logging */
 }

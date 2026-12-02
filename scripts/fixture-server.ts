@@ -30,7 +30,7 @@ import { createJiraIssueSearch, jiraIssueSearchResponse } from "../src/server/ji
 import { epicOf, hierarchyLevel } from "../src/shared/epics";
 
 /** The fixture's own instance folder, for the trips to Jira the app records (the server keeps them in instances/<name>). */
-const home = mkdtempSync(join(tmpdir(), "better-jira-fixture-")),
+const home = mkdtempSync(join(tmpdir(), "localboard-fixture-")),
   tripsFile = join(home, "trips.jsonl");
 writeFileSync(tripsFile, "");
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));

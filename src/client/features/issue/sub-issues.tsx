@@ -188,7 +188,7 @@ export function SubIssues({ issue }: { issue: Issue }) {
     writable = useStore((s) => s.writable);
   const noPriority = writable ? "Default priority" : "No priority";
   const titleLimit = useTitleLimit();
-  const storageKey = `better-jira:sub-issues:v1:${namespace}`;
+  const storageKey = `localboard:sub-issues:v1:${namespace}`;
   const [display, setDisplay] = useStoredState(
     storageKey,
     parseDisplay,
@@ -200,7 +200,7 @@ export function SubIssues({ issue }: { issue: Issue }) {
     key: string;
   } | null>(null);
   // Linear keeps each issue's section collapsed across reloads.
-  const collapseKey = `better-jira:sub-issues-collapsed:v1:${namespace}:${issue.key}`;
+  const collapseKey = `localboard:sub-issues-collapsed:v1:${namespace}:${issue.key}`;
   const [collapsed, setCollapsed] = useStoredState(
     collapseKey,
     (raw) => raw === 1 || raw === true,
@@ -654,7 +654,7 @@ function RenameIssue({ issue, close }: { issue: Issue; close: () => void }) {
     </Dialog>
   );
 }
-const SUB_ISSUE_DRAG = "application/x-better-jira-sub-issue";
+const SUB_ISSUE_DRAG = "application/x-localboard-sub-issue";
 /** A dragged sub-issue row: its link for drops outside the app, its key for a drop among its siblings. */
 export const subIssueDragItem = (key: string) => dragItem(SUB_ISSUE_DRAG, key, issueKeyURL(key));
 const continues = (rows: { depth: number }[], index: number, level: number) => {

@@ -24,7 +24,7 @@ export type ProbeResult =
 
 const COMMANDS = new Set<CliCommand>(["start", "status", "open", "help", "version"]);
 
-/** Parses CLI arguments for the standalone `better-jira` binary. */
+/** Parses CLI arguments for the standalone `localboard` binary. */
 export function parseCliArgs(argv: readonly string[]): ParsedCli {
   let command: CliCommand | null = null;
   let instance = "default";
@@ -68,30 +68,30 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
     }
     if (!arg.startsWith("-") && !command) {
       if (!COMMANDS.has(arg as CliCommand)) {
-        throw new Error(`Unknown command "${arg}". Run "better-jira --help" for usage.`);
+        throw new Error(`Unknown command "${arg}". Run "localboard --help" for usage.`);
       }
       command = arg as CliCommand;
       continue;
     }
-    throw new Error(`Unknown option "${arg}". Run "better-jira --help" for usage.`);
+    throw new Error(`Unknown option "${arg}". Run "localboard --help" for usage.`);
   }
 
   return { command: command ?? "start", instance, port, home, noOpen };
 }
 
 function usage(): string {
-  return `better-jira v${CLI_VERSION} — Linear-speed UI for Jira Cloud
+  return `localboard v${CLI_VERSION} — Linear-speed UI for Jira Cloud
 
 Usage:
-  better-jira [command] [options]
+  localboard [command] [options]
 
 Commands:
-  start       Start better-jira and open it in your browser (default)
-  status      Show whether better-jira is running and where its config lives
-  open        Open better-jira in your default browser
+  start       Start localboard and open it in your browser (default)
+  status      Show whether localboard is running and where its config lives
+  open        Open localboard in your default browser
 
 Options:
-  -i, --instance <name>   Instance name under ~/.config/better-jira/instances/ (default: default)
+  -i, --instance <name>   Instance name under ~/.config/localboard/instances/ (default: default)
   -p, --port <port>       Local port to listen on (default: ${DEFAULT_PORT})
   --home <dir>            Explicit instance directory (overrides --instance)
   --no-open               Do not open the browser automatically
@@ -104,7 +104,7 @@ function resolvePort(parsed: ParsedCli, instanceDir: string): number {
   return parsed.port ?? portNumber(Number(process.env.PORT)) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
 }
 
-/** Probes `127.0.0.1:<port>/api/client` to tell running better-jira, setup mode, another process, and stopped apart. */
+/** Probes `127.0.0.1:<port>/api/client` to tell running localboard, setup mode, another process, and stopped apart. */
 export async function probeServer(port: number): Promise<ProbeResult> {
   try {
     const response = await fetch(`http://127.0.0.1:${port}/api/client`, {
@@ -153,7 +153,7 @@ async function main() {
     return;
   }
   if (parsed.command === "version") {
-    console.log(`better-jira v${CLI_VERSION}`);
+    console.log(`localboard v${CLI_VERSION}`);
     return;
   }
 
@@ -164,7 +164,7 @@ async function main() {
   if (parsed.command === "open") {
     const probe = await probeServer(port);
     if (probe.status === "down") {
-      console.error(`better-jira is not running on ${url}. Start it with: better-jira`);
+      console.error(`localboard is not running on ${url}. Start it with: localboard`);
       process.exit(1);
     }
     openBrowser(url);
@@ -198,22 +198,22 @@ async function main() {
   if (existing.status === "ready" || existing.status === "setup") {
     console.log(
       existing.status === "setup"
-        ? `better-jira is already waiting for setup on ${url}`
-        : `better-jira is already running on ${url}`,
+        ? `localboard is already waiting for setup on ${url}`
+        : `localboard is already running on ${url}`,
     );
     if (!parsed.noOpen) openBrowser(url);
     return;
   }
   if (existing.status === "other") {
     console.error(
-      `Port ${port} is already in use by another process.\nRun on another port: better-jira --port ${port + 1}`,
+      `Port ${port} is already in use by another process.\nRun on another port: localboard --port ${port + 1}`,
     );
     process.exit(1);
   }
 
   mkdirSync(paths.instanceDir, { recursive: true });
   mkdirSync(paths.cacheDir, { recursive: true });
-  process.env.BETTER_JIRA_HOME = paths.instanceDir;
+  process.env.LOCALBOARD_HOME = paths.instanceDir;
   process.env.PORT = String(port);
   process.env.NODE_ENV = "production";
   if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;

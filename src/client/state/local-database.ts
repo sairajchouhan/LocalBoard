@@ -201,7 +201,7 @@ export async function downloadLocalBackup() {
     const url = URL.createObjectURL(backupArchive(data, (await database?.fileBlobs()) ?? [])),
       a = document.createElement("a");
     a.href = url;
-    a.download = "better-jira-local-backup.tar";
+    a.download = "localboard-local-backup.tar";
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch {

@@ -48,7 +48,7 @@ function restore(edit: LocalEdit, snapshots: Snapshot[]) {
     });
   for (const key of edit.keys)
     try {
-      const prefix = `better-jira:resource-draft:${get().namespace}:${key}:`;
+      const prefix = `localboard:resource-draft:${get().namespace}:${key}:`;
       for (const name of Object.keys(localStorage))
         if (name.startsWith(prefix)) localStorage.removeItem(name);
     } catch {}

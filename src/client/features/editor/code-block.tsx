@@ -28,7 +28,7 @@ import { copyText } from "@/client/lib/clipboard";
 /** The display options, a view preference of this browser. Linear keeps line numbers as a user setting (on by default)
  *  and wrapping per block; Jira gives a block no stable id, so wrapping is one preference here too. */
 export type CodeDisplay = { lineWrap: boolean; lineNumbers: boolean };
-const DISPLAY_KEY = "better-jira:code-display:v1",
+const DISPLAY_KEY = "localboard:code-display:v1",
   displayListeners = new Set<() => void>();
 let display: CodeDisplay = readStored(
   DISPLAY_KEY,

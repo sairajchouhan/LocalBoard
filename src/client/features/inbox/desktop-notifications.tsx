@@ -55,7 +55,7 @@ function show(push: Push) {
   };
 }
 
-const CLAIMS = () => `better-jira:inbox-pushed:v1:${get().namespace}`;
+const CLAIMS = () => `localboard:inbox-pushed:v1:${get().namespace}`;
 /** The notifications no other tab has shown yet, now claimed for this one. */
 function claim(ids: string[]) {
   const claimed = readStored(
@@ -77,7 +77,7 @@ async function deliver(pushes: Push[]) {
     const fresh = claim(pushes.map((p) => p.note.id));
     for (const push of pushes) if (fresh.has(push.note.id)) show(push);
   };
-  if (navigator.locks) await navigator.locks.request("better-jira-inbox-push", run);
+  if (navigator.locks) await navigator.locks.request("localboard-inbox-push", run);
   else run();
 }
 

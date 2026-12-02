@@ -482,7 +482,7 @@ export class LocalDatabase {
     factory: IDBFactory = globalThis.indexedDB,
   ): Promise<LocalDatabase> {
     if (!factory) throw new Error("This browser does not provide local database storage.");
-    const open = factory.open(`better-jira:local:v1:${namespace}`, 1);
+    const open = factory.open(`localboard:local:v1:${namespace}`, 1);
     open.onupgradeneeded = () => {
       for (const name of ["state", "files", "recovery"])
         if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);

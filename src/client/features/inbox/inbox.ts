@@ -15,7 +15,7 @@ import { NoAnswer, Unreachable } from "@/client/state/jira-media";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
 
 const storageKey = (name: string) =>
-  `better-jira:inbox-${name}:v1:${get().namespace}`;
+  `localboard:inbox-${name}:v1:${get().namespace}`;
 export const statusOf = (key: string) => {
   const issue = get().issues.get(key);
   return issue && issueStatusOf(issue);

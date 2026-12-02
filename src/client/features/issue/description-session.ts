@@ -7,7 +7,7 @@ import { DESCRIPTION_CONFLICT } from "@/shared/jira-ops";
 /**
  * One issue description being edited: unsaved typing, its reload draft, and the conflict when Jira's text moves under
  * it. Typing saves 600ms after it stops and on flush; a reload in that window keeps it in localStorage
- * (`better-jira:description-draft:<namespace>:<key>`, as `{ doc, base }` or, from older pages, the bare document).
+ * (`localboard:description-draft:<namespace>:<key>`, as `{ doc, base }` or, from older pages, the bare document).
  */
 export type DescriptionSnapshot = {
   /** Bumps whenever the document under the editor is replaced; remount the editor on it. */
@@ -69,7 +69,7 @@ export function descriptionSession(
   { key, namespace, stored }: { key: string; namespace: string; stored: string },
   ports: DescriptionPorts,
 ) {
-  const draftKey = `better-jira:description-draft:${namespace}:${key}`;
+  const draftKey = `localboard:description-draft:${namespace}:${key}`;
   // `shown` is the text the editor started from (the base of unsaved typing), undefined until the issue loaded; `typed`
   // is the typing not yet saved.
   let shown: string | undefined = stored || undefined,

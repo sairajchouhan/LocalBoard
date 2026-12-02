@@ -499,7 +499,7 @@ test("sync review 2-2: an issue search can't find yet doesn't authorize a second
       const body = JSON.parse(String(init.body));
       issues.push({
         key: `K-${60 + issues.length}`,
-        properties: { "better-jira": body.properties[0].value },
+        properties: { "localboard": body.properties[0].value },
       });
       if (lose) throw new TypeError("socket closed");
       return { key: issues.at(-1).key };
@@ -610,7 +610,7 @@ test("sync review 2-6: reconciliation reads every page of comments and of search
       // 150 newer comments; the tagged one is on the second page.
       const all = [
         ...filler(150),
-        { id: "777", properties: [{ key: "better-jira", value: { client: "c40" } }] },
+        { id: "777", properties: [{ key: "localboard", value: { client: "c40" } }] },
       ];
       const startAt = Number(page[1]);
       return { comments: all.slice(startAt, startAt + 100), total: all.length, startAt };
@@ -622,7 +622,7 @@ test("sync review 2-6: reconciliation reads every page of comments and of search
     if (path === "/rest/api/3/search/jql") {
       const token = JSON.parse(String(init!.body)).nextPageToken;
       return token
-        ? { issues: [{ key: "K-77", properties: { "better-jira": { client: "K-NEW40@t" } } }] }
+        ? { issues: [{ key: "K-77", properties: { "localboard": { client: "K-NEW40@t" } } }] }
         : { issues: filler(100).map((i) => ({ key: `K-${i.id}` })), nextPageToken: "2" };
     }
     return jiraAnswers(path, init);
@@ -659,11 +659,11 @@ test("sync review 3-1: a create or comment whose answer is lost, or whose reconc
     }
     if (path === "/rest/api/3/search/jql") {
       if (searchDown) throw gateway(path);
-      return { issues: [{ key: "K-70", properties: { "better-jira": { client: "K-NEW50@t" } } }] };
+      return { issues: [{ key: "K-70", properties: { "localboard": { client: "K-NEW50@t" } } }] };
     }
     if (path.startsWith("/rest/api/3/issue/K-5/comment?"))
       return {
-        comments: [{ id: "55", properties: [{ key: "better-jira", value: { client: "c50" } }] }],
+        comments: [{ id: "55", properties: [{ key: "localboard", value: { client: "c50" } }] }],
         total: 1,
       };
     return jiraAnswers(path, init);

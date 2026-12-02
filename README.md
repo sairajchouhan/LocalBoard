@@ -3,10 +3,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/logo-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/logo-light.svg" />
-  <img alt="better-jira logo" src="docs/screenshots/logo-light.svg" width="52" height="52" />
+  <img alt="localboard logo" src="docs/screenshots/logo-light.svg" width="52" height="52" />
 </picture>
 
-<h1>better-jira</h1>
+<h1>localboard</h1>
 
 <p>
   <strong>A fast, Linear-inspired local UI for Jira Cloud Kanban boards.</strong><br />
@@ -33,7 +33,7 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png" />
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/board-light.png" />
-  <img alt="better-jira Kanban board view" src="docs/screenshots/board-dark.png" width="100%" />
+  <img alt="localboard Kanban board view" src="docs/screenshots/board-dark.png" width="100%" />
 </picture>
 
 <sub>Adapts automatically to dark and light mode. Active board issues load first while older history streams in the background.</sub>
@@ -42,7 +42,7 @@
 
 <br />
 
-## Why better-jira?
+## Why localboard?
 
 - **Local-first speed** — Mirrors your Jira Cloud boards into a local SQLite database (`cache.db`), so switching spaces, opening issues, filtering, and searching thousands of tickets happens in milliseconds instead of waiting on Jira page loads.
 - **Keyboard-first ergonomics** — Command palette (<kbd>⌘K</kbd>), single-key triage (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>P</kbd>, <kbd>L</kbd>), instant peek (<kbd>Space</kbd>), and saved views designed around Linear's workflow.
@@ -57,17 +57,17 @@ Install the standalone binary on **macOS** (`arm64` / `x64`) or **Linux** (`x64`
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sairajchouhan/better-jira/main/install.sh | sh
-better-jira
+localboard
 ```
 
-On first launch, `better-jira` opens a local setup wizard at `http://127.0.0.1:4747`:
+On first launch, `localboard` opens a local setup wizard at `http://127.0.0.1:4747`:
 
 1. Enter your **Jira Cloud site** (`https://your-team.atlassian.net`), **Atlassian email**, and a **Jira API token** (linked directly from the form).
 2. Search and select the **Jira spaces** (Kanban boards) you want in your sidebar, and choose whether edits write back to Jira or stay local-only.
-3. Click **Launch better-jira** — active issues load first so you can start working right away.
+3. Click **Launch localboard** — active issues load first so you can start working right away.
 
 <p align="center">
-  <img src="docs/screenshots/setup-wizard.png" alt="better-jira two-step setup wizard" width="82%" />
+  <img src="docs/screenshots/setup-wizard.png" alt="localboard two-step setup wizard" width="82%" />
 </p>
 
 Press <kbd>Ctrl+C</kbd> in your terminal to stop it anytime. Nothing runs in the background when you exit.
@@ -75,12 +75,12 @@ Press <kbd>Ctrl+C</kbd> in your terminal to stop it anytime. Nothing runs in the
 ### CLI commands
 
 ```sh
-better-jira                    # start on http://127.0.0.1:4747 and open your browser
-better-jira --port 4748        # run on another local port
-better-jira --instance work    # keep a separate Jira account/site under another profile
-better-jira --no-open          # start without opening a browser tab
-better-jira status             # show running status and config/cache paths
-better-jira open               # open the running instance in your browser
+localboard                    # start on http://127.0.0.1:4747 and open your browser
+localboard --port 4748        # run on another local port
+localboard --instance work    # keep a separate Jira account/site under another profile
+localboard --no-open          # start without opening a browser tab
+localboard status             # show running status and config/cache paths
+localboard open               # open the running instance in your browser
 ```
 
 ---
@@ -120,7 +120,7 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 - **Collaboration:** subscribing/watching an issue, marking inbox notifications read or unread
 - **GitHub PRs (optional):** displays PRs linked in Jira plus GitHub PRs mentioning the issue key using your local `gh auth token` or `GITHUB_TOKEN` (read-only; set `GITHUB_PR_SOURCES=off` to disable)
 
-> **Intentionally out of scope:** Sprints/cycles, story points, components, time tracking, bulk actions, templates, recurring issues, and real-time collaboration. `better-jira` is built specifically for fast Kanban workflows on Jira Cloud.
+> **Intentionally out of scope:** Sprints/cycles, story points, components, time tracking, bulk actions, templates, recurring issues, and real-time collaboration. `localboard` is built specifically for fast Kanban workflows on Jira Cloud.
 
 ---
 
@@ -141,14 +141,14 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 
 ## Local-First & Private
 
-`better-jira` separates credentials/config from rebuildable cache following XDG conventions:
+`localboard` separates credentials/config from rebuildable cache following XDG conventions:
 
 | Path | Contents | Notes |
 | :--- | :--- | :--- |
-| `~/.config/better-jira/instances/<name>/credentials.env` | `JIRA_EMAIL` and `JIRA_TOKEN` | Owner-only (`0600`) permissions |
-| `~/.config/better-jira/instances/<name>/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
-| `~/.cache/better-jira/instances/<name>/cache.db` | Local SQLite mirror of your boards | Safe to delete anytime for a clean re-sync |
-| `~/.cache/better-jira/instances/<name>/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
+| `~/.config/localboard/instances/<name>/credentials.env` | `JIRA_EMAIL` and `JIRA_TOKEN` | Owner-only (`0600`) permissions |
+| `~/.config/localboard/instances/<name>/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
+| `~/.cache/localboard/instances/<name>/cache.db` | Local SQLite mirror of your boards | Safe to delete anytime for a clean re-sync |
+| `~/.cache/localboard/instances/<name>/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
 
 - Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
 - Release binaries include SHA-256 checksums (`checksums.txt`) verified automatically by `install.sh`.
@@ -170,7 +170,7 @@ bun scripts/fixture-server.ts
 
 # Or build the standalone binary locally:
 bun run build:binary
-./dist/bin/better-jira
+./dist/bin/localboard
 ```
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for running unit tests, linting, Playwright E2E suites, and TLA+ sync model verification.

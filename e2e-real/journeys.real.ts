@@ -96,7 +96,7 @@ test("a title changed offline reaches Jira once the browser is back online, exac
 
   await page.context().setOffline(true);
   await retitle(page, title);
-  await expect(saveStatus(page)).toContainText("Can't reach the better-jira server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
   await expect(card(page, "SAM1-6", title, was.status.name)).toBeVisible();
   expect((await jira.now("SAM1-6")).summary).toBe(was.summary);
 

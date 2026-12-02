@@ -6,7 +6,7 @@ import { moveGroup } from "@/shared/view-model";
 type Section = "spaces" | "views";
 type SidebarItem = { id: string | number };
 
-const orderKey = (namespace: string, section: Section) => `better-jira:sidebar-order:v1:${namespace}:${section}`;
+const orderKey = (namespace: string, section: Section) => `localboard:sidebar-order:v1:${namespace}:${section}`;
 const parseOrder = (raw: unknown): string[] => Array.isArray(raw) ? raw.filter((id): id is string => typeof id === "string") : [];
 
 export function sidebarOrder<T extends SidebarItem>(items: T[], order: string[]): T[] {

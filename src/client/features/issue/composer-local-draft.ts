@@ -29,7 +29,7 @@ export type ComposerLocalDraft = {
 };
 
 /** One per account, as Linear's `draftName` is `<name>_<userId>`. */
-export const localDraftKey = (namespace: string) => `better-jira:create-issue-draft:v1:${namespace}`;
+export const localDraftKey = (namespace: string) => `localboard:create-issue-draft:v1:${namespace}`;
 
 /** How long after the last change the draft is written; a reload or close in between flushes it at once. */
 export const SAVE_WAIT = 400;
@@ -87,7 +87,7 @@ export function writeLocalDraft(namespace: string, draft: ComposerLocalDraft | u
 
 /** The drafts list ("Saved drafts (n)"), per account. */
 export type SavedComposerDraft = { id: string; title: string; fields: IssueDraft };
-export const savedDraftsKey = (namespace: string) => `better-jira:composer-drafts:v1:${namespace}`;
+export const savedDraftsKey = (namespace: string) => `localboard:composer-drafts:v1:${namespace}`;
 export const parseSavedDrafts = (raw: unknown): SavedComposerDraft[] =>
   Array.isArray(raw)
     ? raw.filter((d) => d && typeof d.id === "string" && typeof d.title === "string" && d.fields && typeof d.fields === "object")

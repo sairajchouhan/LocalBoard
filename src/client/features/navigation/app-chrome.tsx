@@ -50,7 +50,7 @@ import { SpaceIcon } from "@/client/components/space-icon";
 import { GridLoader } from "@/client/components/loader";
 
 /** Linear's sidebar preferences (BJ-76): collapsed sections, and when Inbox and My issues show (Customize sidebar). */
-const SIDEBAR_KEY = "better-jira:sidebar:v1";
+const SIDEBAR_KEY = "localboard:sidebar:v1";
 
 // --- chrome ---
 
@@ -160,7 +160,7 @@ export function Sidebar({ boards }: { boards: Board[] }) {
       >
         <div className="mb-1 flex h-11 items-center gap-2 px-2 text-fg">
           <NotchMark />
-          better-jira
+          Localboard
         </div>
         {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
           <ContextMenu

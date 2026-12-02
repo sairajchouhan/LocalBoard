@@ -144,7 +144,7 @@ export function boardFromInput(input: string, site: string): number {
     }
     if (url.origin !== site)
       throw new Error(
-        `That board is on ${url.host}, but better-jira is connected to ${new URL(site).host}.`,
+        `That board is on ${url.host}, but localboard is connected to ${new URL(site).host}.`,
       );
     id =
       url.pathname.match(/\/boards\/(\d+)(?:\/|$)/)?.[1] ?? url.searchParams.get("rapidView") ?? "";

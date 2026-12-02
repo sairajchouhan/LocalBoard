@@ -149,7 +149,7 @@ const stillThere = (path: string) =>
     },
   );
 /** The entity property a create carries its client id in, so a send whose answer was lost can be found in Jira. */
-const TAG = "better-jira";
+const TAG = "localboard";
 const tag = (client: string | undefined) =>
   client ? { properties: [{ key: TAG, value: { client } }] } : {};
 const tagged = (properties: any, client: string) =>
@@ -669,7 +669,7 @@ async function run(ctx: Context, op: Op) {
     }
     default:
       throw new UserError(
-        `BetterJira does not know how to send "${(op as { op?: string }).op}" to Jira.`,
+        `Localboard does not know how to send "${(op as { op?: string }).op}" to Jira.`,
       );
   }
 }

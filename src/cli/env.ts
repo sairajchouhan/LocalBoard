@@ -4,18 +4,18 @@ import { join, resolve } from "node:path";
 import { credentialsPath, isValidInstanceName } from "@/server/instance-files";
 import { portNumber } from "@/server/config";
 
-/** Root folder for standalone CLI config (`~/.config/better-jira`, or `$XDG_CONFIG_HOME/better-jira`). */
+/** Root folder for standalone CLI config (`~/.config/localboard`, or `$XDG_CONFIG_HOME/localboard`). */
 export function defaultConfigRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
-  if (env.BETTER_JIRA_CONFIG_DIR?.trim()) return resolve(env.BETTER_JIRA_CONFIG_DIR.trim());
-  if (env.XDG_CONFIG_HOME?.trim()) return join(resolve(env.XDG_CONFIG_HOME.trim()), "better-jira");
-  return join(homeDir, ".config", "better-jira");
+  if (env.LOCALBOARD_CONFIG_DIR?.trim()) return resolve(env.LOCALBOARD_CONFIG_DIR.trim());
+  if (env.XDG_CONFIG_HOME?.trim()) return join(resolve(env.XDG_CONFIG_HOME.trim()), "localboard");
+  return join(homeDir, ".config", "localboard");
 }
 
-/** Root folder for rebuildable cache (`~/.cache/better-jira`, or `$XDG_CACHE_HOME/better-jira`). */
+/** Root folder for rebuildable cache (`~/.cache/localboard`, or `$XDG_CACHE_HOME/localboard`). */
 export function defaultCacheRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
-  if (env.BETTER_JIRA_CACHE_DIR?.trim()) return resolve(env.BETTER_JIRA_CACHE_DIR.trim());
-  if (env.XDG_CACHE_HOME?.trim()) return join(resolve(env.XDG_CACHE_HOME.trim()), "better-jira");
-  return join(homeDir, ".cache", "better-jira");
+  if (env.LOCALBOARD_CACHE_DIR?.trim()) return resolve(env.LOCALBOARD_CACHE_DIR.trim());
+  if (env.XDG_CACHE_HOME?.trim()) return join(resolve(env.XDG_CACHE_HOME.trim()), "localboard");
+  return join(homeDir, ".cache", "localboard");
 }
 
 export type InstancePaths = {
@@ -30,7 +30,7 @@ export type InstancePaths = {
   tripsFile: string;
 };
 
-/** Resolves an instance's config (`~/.config/better-jira`) and rebuildable cache (`~/.cache/better-jira`). */
+/** Resolves an instance's config (`~/.config/localboard`) and rebuildable cache (`~/.cache/localboard`). */
 export function resolveInstancePaths(options: {
   instance?: string;
   home?: string;
@@ -45,7 +45,7 @@ export function resolveInstancePaths(options: {
   }
   const configRoot = options.configRoot ? resolve(options.configRoot) : defaultConfigRoot(homedir(), env);
   const cacheRoot = options.cacheRoot ? resolve(options.cacheRoot) : defaultCacheRoot(homedir(), env);
-  const explicitHome = options.home?.trim() || env.BETTER_JIRA_HOME?.trim();
+  const explicitHome = options.home?.trim() || env.LOCALBOARD_HOME?.trim();
   const instanceDir = explicitHome ? resolve(explicitHome) : join(configRoot, "instances", instance);
   const cacheDir = explicitHome ? instanceDir : join(cacheRoot, "instances", instance);
   const credentialsFile = credentialsPath(instanceDir);

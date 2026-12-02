@@ -18,7 +18,7 @@ export type SetupIO = {
 };
 type Environment = Record<string, string | undefined>;
 
-/** Jira's permissions an edit in better-jira needs, by what the teammate would see fail without it. */
+/** Jira's permissions an edit in localboard needs, by what the teammate would see fail without it. */
 const EDIT_PERMISSIONS: Record<string, string> = {
   EDIT_ISSUES: "edit issues",
   TRANSITION_ISSUES: "move issues between statuses",
@@ -94,7 +94,7 @@ export async function runSetup(
       const missing = await missingEditPermissions(read, project);
       if (missing.length)
         io.log(
-          `  Your account can't ${missing.join(", ")} in ${project}. better-jira shows the board, but those edits will fail in Jira.`,
+          `  Your account can't ${missing.join(", ")} in ${project}. localboard shows the board, but those edits will fail in Jira.`,
         );
     }
   }
@@ -107,12 +107,12 @@ export async function runSetup(
   }
   const writes = await answer(
     io,
-    () => io.ask(`Send your edits to Jira? Changes you make in better-jira are saved to ${host} as ${name} (yes/no)`, local.writes === false ? "no" : "yes"),
+    () => io.ask(`Send your edits to Jira? Changes you make in localboard are saved to ${host} as ${name} (yes/no)`, local.writes === false ? "no" : "yes"),
     yesNo,
   );
   await io.save({ email, token }, { ...local, site, boards, writes });
   io.log(`\nSetup saved. ${writeMode(canWrite(site, { site, writes }, { ...env, NODE_ENV: "production" }), host, name)}`);
-  io.log(`Run bun start ${instanceName(env.BETTER_JIRA_HOME)}, then open http://localhost:${config.port}.`);
+  io.log(`Run bun start ${instanceName(env.LOCALBOARD_HOME)}, then open http://localhost:${config.port}.`);
 }
 
 /** How \`bun start\` names the instance at `home`: its name in instances/, else its path. */

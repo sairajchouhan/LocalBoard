@@ -7,7 +7,7 @@ import { tripLog } from "./trip-log";
 
 describe("tripLog", () => {
   test("rejects non-arrays, filters invalid entries, creates parent directories, and writes valid JSONL", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "better-jira-trips-"));
+    const dir = mkdtempSync(join(tmpdir(), "localboard-trips-"));
     try {
       const target = join(dir, "nested", "trips.jsonl");
       const handler = tripLog(() => target);

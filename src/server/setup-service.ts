@@ -140,7 +140,7 @@ export async function saveInstanceSetup(
   const settingsFile = home ? join(targetHome, "settings.json") : settingsPath();
   await Bun.write(settingsFile, JSON.stringify(settings, null, 2) + "\n");
 
-  if (!home || targetHome === process.env.BETTER_JIRA_HOME) {
+  if (!home || targetHome === process.env.LOCALBOARD_HOME) {
     process.env.JIRA_EMAIL = credentials.email;
     process.env.JIRA_TOKEN = credentials.token;
     delete process.env.JIRA_URL;

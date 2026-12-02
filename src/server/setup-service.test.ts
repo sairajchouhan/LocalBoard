@@ -138,7 +138,7 @@ describe("verifySetupBoards", () => {
 
 describe("saveInstanceSetup", () => {
   test("writes 0600 credentials.env for new instances and writes settings.json", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "better-jira-setup-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "localboard-setup-test-"));
     try {
       await saveInstanceSetup(
         { email: "alex@team.com", token: "new-secret" },
@@ -159,7 +159,7 @@ describe("saveInstanceSetup", () => {
   });
 
   test("preserves unrelated keys in an existing legacy .env when re-saving", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "better-jira-setup-legacy-"));
+    const dir = mkdtempSync(join(tmpdir(), "localboard-setup-legacy-"));
     try {
       await Bun.write(join(dir, ".env"), 'GITHUB_TOKEN="ghp_keep"\nJIRA_TOKEN="old"\n');
       await saveInstanceSetup(

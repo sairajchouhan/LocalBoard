@@ -770,7 +770,7 @@ export function IssueSearch() {
   const [q, setQ] = useState("");
   const [filters, setFilters] = useState<SearchFilter[]>([]);
   const namespace = useStore((s) => s.namespace);
-  const [ordering, setOrdering] = useStoredState(`better-jira:search-ordering:v1:${namespace}`, isOrdering, "relevance");
+  const [ordering, setOrdering] = useStoredState(`localboard:search-ordering:v1:${namespace}`, isOrdering, "relevance");
   const site = useStore((s) => s.site);
   const named = pastedIn(q, site);
   const outside = named?.kind === "elsewhere";

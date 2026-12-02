@@ -6,19 +6,19 @@ import { defaultCacheRoot, defaultConfigRoot, loadCredentialsEnv, parseEnvText, 
 import { DEFAULT_PORT, parseCliArgs } from "./index";
 
 describe("CLI env & instance paths", () => {
-  test("splits config (~/.config/better-jira) and cache (~/.cache/better-jira) with credentials.env", () => {
+  test("splits config (~/.config/localboard) and cache (~/.cache/localboard) with credentials.env", () => {
     const configRoot = defaultConfigRoot("/Users/alice", {});
     const cacheRoot = defaultCacheRoot("/Users/alice", {});
-    expect(configRoot).toBe("/Users/alice/.config/better-jira");
-    expect(cacheRoot).toBe("/Users/alice/.cache/better-jira");
+    expect(configRoot).toBe("/Users/alice/.config/localboard");
+    expect(cacheRoot).toBe("/Users/alice/.cache/localboard");
 
     const paths = resolveInstancePaths({ configRoot, cacheRoot, env: {} });
     expect(paths.instance).toBe("default");
-    expect(paths.instanceDir).toBe("/Users/alice/.config/better-jira/instances/default");
-    expect(paths.cacheDir).toBe("/Users/alice/.cache/better-jira/instances/default");
-    expect(paths.credentialsFile).toBe("/Users/alice/.config/better-jira/instances/default/credentials.env");
-    expect(paths.cacheFile).toBe("/Users/alice/.cache/better-jira/instances/default/cache.db");
-    expect(paths.tripsFile).toBe("/Users/alice/.cache/better-jira/instances/default/trips.jsonl");
+    expect(paths.instanceDir).toBe("/Users/alice/.config/localboard/instances/default");
+    expect(paths.cacheDir).toBe("/Users/alice/.cache/localboard/instances/default");
+    expect(paths.credentialsFile).toBe("/Users/alice/.config/localboard/instances/default/credentials.env");
+    expect(paths.cacheFile).toBe("/Users/alice/.cache/localboard/instances/default/cache.db");
+    expect(paths.tripsFile).toBe("/Users/alice/.cache/localboard/instances/default/trips.jsonl");
 
     // Explicit --home keeps config and cache together in that folder.
     const explicit = resolveInstancePaths({ home: "/tmp/bj-test", env: {} });

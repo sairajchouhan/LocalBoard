@@ -33,7 +33,7 @@ const document = {
           attrs: {
             type: "file",
             id: "local-context-file",
-            collection: "better-jira",
+            collection: "localboard",
             width: 320,
             height: 480,
           },

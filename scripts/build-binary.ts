@@ -1,7 +1,7 @@
 /**
- * Compiles better-jira (CLI + server + bundled React/Tailwind web app) into a single self-contained native executable.
+ * Compiles localboard (CLI + server + bundled React/Tailwind web app) into a single self-contained native executable.
  * Usage:
- *   bun scripts/build-binary.ts [--target bun-darwin-arm64] [--out dist/bin/better-jira]
+ *   bun scripts/build-binary.ts [--target bun-darwin-arm64] [--out dist/bin/localboard]
  */
 import tailwind from "bun-plugin-tailwind";
 import { mkdirSync, statSync } from "node:fs";
@@ -10,7 +10,7 @@ import path from "node:path";
 type CompileTarget = Exclude<Bun.BuildConfig["compile"], boolean | string | undefined>["target"];
 
 let target: CompileTarget | undefined;
-let outfile = "dist/bin/better-jira";
+let outfile = "dist/bin/localboard";
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {

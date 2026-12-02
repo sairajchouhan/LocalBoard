@@ -5,7 +5,7 @@ import { createOutbox, type OutboxEvents } from "./outbox";
 import { get, set } from "./store";
 
 const tabId = crypto.randomUUID(),
-  TAB_LOCK = "better-jira-tab:";
+  TAB_LOCK = "localboard-tab:";
 /** Held while this tab is open, so other tabs know its saved changes are still being sent. */
 let tabLock: Promise<void> | undefined;
 /** Claims the saved changes of closed tabs and sends them (set once loaded, on a writable site with Web Locks). */
@@ -14,7 +14,7 @@ let takeOverClosed: (() => Promise<void>) | undefined;
 // next load. Its lock goes with the tab: waiting for it means the claim sees the tab closed (BJ-19).
 const tabChannel =
   typeof window !== "undefined" && typeof BroadcastChannel === "function"
-    ? new BroadcastChannel("better-jira-tabs")
+    ? new BroadcastChannel("localboard-tabs")
     : undefined;
 tabChannel?.addEventListener("message", ({ data }) => {
   if (typeof data?.discarded === "string") writes.discardCreate(data.discarded);
@@ -33,7 +33,7 @@ const holdTabLock = () =>
 type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved" | "discarded" | "takeOver">;
 let issueEffects: IssueWriteEffects;
 
-const UNREACHABLE = "Can't reach the better-jira server. Retrying…";
+const UNREACHABLE = "Can't reach the localboard server. Retrying…";
 const writes = createOutbox(
   {
     post: (key, body) =>
@@ -56,7 +56,7 @@ const writes = createOutbox(
       ...(typeof navigator !== "undefined" && navigator.locks
         ? {
             exclusive: (fn: (live: Set<string>) => Promise<void>) =>
-              navigator.locks.request("better-jira-outbox", async () => {
+              navigator.locks.request("localboard-outbox", async () => {
                 const held = (await navigator.locks.query()).held ?? [];
                 await fn(
                   new Set(

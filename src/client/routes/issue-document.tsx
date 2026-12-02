@@ -94,7 +94,7 @@ function DocumentProvider({
   resource: IssueResource;
   children: ReactNode;
 }) {
-  const draftKey = `better-jira:resource-draft:${get().namespace}:${issue.key}:${resource.id}`;
+  const draftKey = `localboard:resource-draft:${get().namespace}:${issue.key}:${resource.id}`;
   const read = (): Draft =>
     readStored(
       draftKey,

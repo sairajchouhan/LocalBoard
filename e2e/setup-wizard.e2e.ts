@@ -6,7 +6,7 @@ test("unconfigured server opens Setup Wizard, validates Jira credentials, picks 
 }) => {
   await app.seed({ needsSetup: true });
 
-  await expect(page.getByRole("heading", { name: "better-jira" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Localboard" })).toBeVisible();
   await expect(page.getByText("Connect your Jira Cloud account to get started.")).toBeVisible();
 
   const siteInput = page.getByLabel("Jira site");
@@ -36,7 +36,7 @@ test("unconfigured server opens Setup Wizard, validates Jira credentials, picks 
   await expect(page.getByText("1 space selected")).toBeVisible();
 
   // Launch transitions straight into the live board with no page reload.
-  await page.getByRole("button", { name: "Launch better-jira" }).click();
+  await page.getByRole("button", { name: "Launch Localboard" }).click();
   await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Second board" }),

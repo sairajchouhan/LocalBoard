@@ -241,7 +241,7 @@ export function gitHubClient(token: () => Promise<string | undefined>, fetcher: 
       requests++;
       return fetcher("https://api.github.com/graphql", {
         method: "POST",
-        headers: { Authorization: `bearer ${held}`, "Content-Type": "application/json", "User-Agent": "better-jira" },
+        headers: { Authorization: `bearer ${held}`, "Content-Type": "application/json", "User-Agent": "localboard" },
         body: JSON.stringify({ query, variables }),
       });
     };

@@ -167,7 +167,7 @@ export function ReactionPicker({
   close: () => void;
   choose: (emoji: string) => void;
 }) {
-  const storageKey = `better-jira:reactions:${get().namespace}`;
+  const storageKey = `localboard:reactions:${get().namespace}`;
   const [query, setQuery] = useState("");
   const [recent] = useState<string[]>(() =>
     readStored(

@@ -84,7 +84,7 @@ function serve(port: number, cache: string, dist: string) {
       PORT: String(port),
       JIRA_WRITES: site,
       JIRA_CACHE: cache,
-      BETTER_JIRA_DIST: dist,
+      LOCALBOARD_DIST: dist,
       JIRA_TRIPS: path.resolve(REPO_ROOT, dist, "trips.jsonl"),
     },
   });

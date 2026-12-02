@@ -1,9 +1,9 @@
 #!/bin/sh
 set -eu
 
-REPO="${BETTER_JIRA_REPO:-sairajchouhan/better-jira}"
-VERSION="${BETTER_JIRA_VERSION:-latest}"
-INSTALL_DIR="${BETTER_JIRA_INSTALL_DIR:-$HOME/.local/bin}"
+REPO="${LOCALBOARD_REPO:-sairajchouhan/better-jira}"
+VERSION="${LOCALBOARD_VERSION:-latest}"
+INSTALL_DIR="${LOCALBOARD_INSTALL_DIR:-$HOME/.local/bin}"
 
 say() {
   printf '%s\n' "$*"
@@ -37,10 +37,10 @@ case "$ARCH_RAW" in
   *)             fail "unsupported CPU architecture: $ARCH_RAW (arm64 and x64 are supported)" ;;
 esac
 
-ASSET="better-jira-${OS}-${ARCH}"
+ASSET="localboard-${OS}-${ARCH}"
 ARCHIVE="${ASSET}.tar.gz"
 DOWNLOAD_FILE=""
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/better-jira-install.XXXXXX")
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/localboard-install.XXXXXX")
 trap 'rm -rf "$TMP_DIR"' EXIT INT TERM
 
 fetch_silent() {
@@ -141,7 +141,7 @@ verify_checksum() {
   [ "$actual" = "$expected" ] || fail "checksum mismatch for ${DOWNLOAD_FILE} (expected ${expected}, got ${actual})"
 }
 
-say "Installing better-jira (${OS}/${ARCH}) from ${REPO} (${VERSION})..."
+say "Installing localboard (${OS}/${ARCH}) from ${REPO} (${VERSION})..."
 download_release_files
 verify_checksum
 
@@ -150,29 +150,29 @@ case "$DOWNLOAD_FILE" in
   *.tar.gz)
     mkdir -p "${TMP_DIR}/extract"
     tar -xzf "${TMP_DIR}/${DOWNLOAD_FILE}" -C "${TMP_DIR}/extract"
-    [ -f "${TMP_DIR}/extract/better-jira" ] || fail "archive ${DOWNLOAD_FILE} did not contain better-jira binary"
-    mv "${TMP_DIR}/extract/better-jira" "${INSTALL_DIR}/better-jira"
+    [ -f "${TMP_DIR}/extract/localboard" ] || fail "archive ${DOWNLOAD_FILE} did not contain localboard binary"
+    mv "${TMP_DIR}/extract/localboard" "${INSTALL_DIR}/localboard"
     ;;
   *)
-    mv "${TMP_DIR}/${DOWNLOAD_FILE}" "${INSTALL_DIR}/better-jira"
+    mv "${TMP_DIR}/${DOWNLOAD_FILE}" "${INSTALL_DIR}/localboard"
     ;;
 esac
-chmod 755 "${INSTALL_DIR}/better-jira"
+chmod 755 "${INSTALL_DIR}/localboard"
 
 say ""
-say "Installed better-jira to ${INSTALL_DIR}/better-jira"
+say "Installed localboard to ${INSTALL_DIR}/localboard"
 
 case ":${PATH}:" in
   *":${INSTALL_DIR}:"*)
     say ""
-    say "Run: better-jira"
+    say "Run: localboard"
     ;;
   *)
     say ""
-    say "Add ${INSTALL_DIR} to your PATH to run 'better-jira' from anywhere:"
+    say "Add ${INSTALL_DIR} to your PATH to run 'localboard' from anywhere:"
     say "  export PATH=\"${INSTALL_DIR}:\$PATH\""
     say ""
     say "Then run:"
-    say "  better-jira"
+    say "  localboard"
     ;;
 esac

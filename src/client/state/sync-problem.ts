@@ -3,7 +3,7 @@ import type { SyncHealth } from "@/shared/property-poll";
 /** The footer's warning: the server gone (the poll itself failed), else why the mirror can't read Jira; "" when all is well.
  *  Without it a stopped server, an expired token or a Jira outage leaves the app showing old data as if it were current. */
 export function syncProblem(health: SyncHealth | undefined, pollFailed: boolean): string {
-  if (pollFailed) return "Can't reach the better-jira server. Check that bun start is still running.";
+  if (pollFailed) return "Can't reach the localboard server. Check that bun start is still running.";
   return health?.errors.length ? `Not syncing with Jira: ${health.errors.join(" ")}` : "";
 }
 

@@ -641,7 +641,7 @@ function ColumnHeading({
 }
 
 /** Where every board card can be dragged to: any column or swimlane cell of the board. */
-const ISSUE_DRAG = "application/x-better-jira-issue";
+const ISSUE_DRAG = "application/x-localboard-issue";
 
 /** Linear's `clearSelection`: the board's multi-selection (a column's "Select all") goes. */
 const clearColumnSelection = () => set({ columnSelection: new Set() });

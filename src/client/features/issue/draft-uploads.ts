@@ -21,7 +21,7 @@ export type DraftUpload = {
 export const SETTLE_MS = 2 * 60_000;
 /** An upload whose send still has no answer after this long is given up on: the server can't say what it made. */
 export const PENDING_MAX_MS = 24 * 3600_000;
-const store = (namespace: string) => `better-jira:draft-uploads:${namespace}`;
+const store = (namespace: string) => `localboard:draft-uploads:${namespace}`;
 export function readDraftUploads(namespace: string): DraftUpload[] {
   return readStored(store(namespace), (list) => (Array.isArray(list) ? (list as DraftUpload[]) : []), []);
 }
@@ -62,7 +62,7 @@ export async function trackDraftUpload(
   settleDraftUpload(namespace, file.id, file.id);
 }
 
-const slot = (entry: DraftUpload) => `better-jira:upload:${entry.key}:${entry.local}`;
+const slot = (entry: DraftUpload) => `localboard:upload:${entry.key}:${entry.local}`;
 function uploaded(entry: DraftUpload): Uploaded | undefined {
   return readStored<Uploaded | undefined>(slot(entry), (value) => (value ? (value as Uploaded) : undefined), undefined);
 }

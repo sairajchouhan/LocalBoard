@@ -9,7 +9,7 @@ const undo: LocalEdit[] = [],
  *  ponytail: a duplicated tab copies sessionStorage and shares the history; mint a new id on `pageshow` duplicates if that matters. */
 const undoTab = (() => {
   try {
-    return (sessionStorage["better-jira:undo-tab"] ??= crypto.randomUUID()) as string;
+    return (sessionStorage["localboard:undo-tab"] ??= crypto.randomUUID()) as string;
   } catch {
     return crypto.randomUUID();
   }

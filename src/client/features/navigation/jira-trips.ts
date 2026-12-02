@@ -9,7 +9,7 @@ import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, parseTrip, type JiraMessage, t
  * server when it can be reached, as the write outbox does: a failed send waits and goes again, and sooner once back online.
  */
 
-const QUEUE = "better-jira:trips",
+const QUEUE = "localboard:trips",
   // ponytail: fixed 5 s wait between sends the server didn't take (the outbox's UNREACHABLE_WAIT); keeps at most 1,000.
   RETRY_WAIT = 5000,
   KEPT = 1000;

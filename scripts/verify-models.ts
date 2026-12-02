@@ -185,7 +185,7 @@ function runTlc(jar: string, spec: string, config: string, workdir: string) {
 
 const proveBugs = process.argv.includes("--prove-bugs");
 const jar = findJar();
-const workdir = mkdtempSync(join(tmpdir(), "better-jira-tlc-"));
+const workdir = mkdtempSync(join(tmpdir(), "localboard-tlc-"));
 
 try {
   for (const model of MODELS) {

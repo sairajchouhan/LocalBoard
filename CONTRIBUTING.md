@@ -1,4 +1,4 @@
-# Contributing to better-jira
+# Contributing to localboard
 
 Thanks for your interest in contributing!
 

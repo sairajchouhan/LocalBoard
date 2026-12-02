@@ -34,7 +34,7 @@ test("3. a first sync shows Syncing your Jira boards with its progress, then the
   await expect(waiting).toHaveCount(0);
 });
 
-test("4. the footer says when Jira or the better-jira server can't be reached", async ({ page, app }) => {
+test("4. the footer says when Jira or the localboard server can't be reached", async ({ page, app }) => {
   const footerAlert = page.getByRole("contentinfo").getByRole("alert", { name: "Jira sync status" });
 
   await app.seed({ syncErrors: ["Jira rejected the API token."] });
@@ -47,7 +47,7 @@ test("4. the footer says when Jira or the better-jira server can't be reached", 
   // The server goes away for the property poll only; the event stream stays up to make the poll run at once.
   await page.route("**/api/properties*", (route) => route.abort());
   await app.changeInJira({ key: "TEST-2", summary: "Changed while the server is down" });
-  await expect(footerAlert).toHaveText("Can't reach the better-jira server. Check that bun start is still running.");
+  await expect(footerAlert).toHaveText("Can't reach the localboard server. Check that bun start is still running.");
 
   await page.unroute("**/api/properties*");
   await expect(footerAlert).toHaveCount(0, { timeout: 15_000 });

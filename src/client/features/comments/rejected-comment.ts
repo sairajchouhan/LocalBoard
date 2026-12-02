@@ -7,7 +7,7 @@ import { adfToText } from "@/client/state/document-text";
 import { documentHasMedia, normalizeDocument, type AdfDocument } from "@/shared/document";
 import { get } from "@/client/state/store";
 
-const REJECTED = "better-jira:comment-rejected";
+const REJECTED = "localboard:comment-rejected";
 export type RejectedComment = {
   key: string;
   parentId?: string;
@@ -16,7 +16,7 @@ export type RejectedComment = {
 
 /** Where the issue's top-level comment box keeps its draft in this browser. */
 export const commentDraftKey = (issueKey: string) =>
-  `better-jira:comment-draft:${get().namespace}:${issueKey}`;
+  `localboard:comment-draft:${get().namespace}:${issueKey}`;
 
 /** Puts a refused comment back into the saved draft at `draftKey`, after anything typed since, and returns it. */
 export function restoreRejectedDraft(draftKey: string, body: AdfDocument): AdfDocument {

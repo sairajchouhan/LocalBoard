@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>better-jira</title>
+    <title>Localboard</title>
     <!-- Linear preloads its upright Inter file so text paints in Inter on the first frame (index.css @font-face). -->
     <link rel="preload" href="./assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
 
@@ -16,8 +16,8 @@
          interface theme match the app before first paint. -->
     <script>
       try {
-        if (localStorage.getItem("better-jira:sidebar") === "hidden") document.documentElement.classList.add("sidebar-hidden");
-        var t = localStorage.getItem("better-jira:theme");
+        if (localStorage.getItem("localboard:sidebar") === "hidden") document.documentElement.classList.add("sidebar-hidden");
+        var t = localStorage.getItem("localboard:theme");
         var r = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = r;
         document.querySelectorAll('meta[name="theme-color"]').forEach(function (m) {

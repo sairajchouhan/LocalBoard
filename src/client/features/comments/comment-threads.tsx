@@ -260,7 +260,7 @@ function Thread({
       point?: { x: number; y: number };
     } | null>(null),
     [reaction, setReaction] = useState<{ anchor: HTMLElement; id: string } | null>(null);
-  const draftKey = `better-jira:reply-draft:${get().namespace}:${issue.key}:${root.id}`,
+  const draftKey = `localboard:reply-draft:${get().namespace}:${issue.key}:${root.id}`,
     reply = commentDraft(draftKey);
   const restoreFocus = (id = root.id) =>
     requestAnimationFrame(() => {

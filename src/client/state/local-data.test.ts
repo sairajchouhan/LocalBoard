@@ -317,7 +317,7 @@ test("changes read back to take over keep what this tab changed since, even when
 });
 test("corrupt raw data is backed up and an unknown schema remains protected", async () => {
   const factory = new IDBFactory(),
-    name = "better-jira:local:v1:corrupt",
+    name = "localboard:local:v1:corrupt",
     db = await LocalDatabase.open("corrupt", factory);
   db.close();
   const raw = await new Promise<IDBDatabase>((resolve) => {
@@ -361,7 +361,7 @@ test("R2-palette-shortcuts-D2: a recovered record is copied once and its cleaned
     current.close();
   }
   const raw = await new Promise<IDBDatabase>((resolve) => {
-    const request = factory.open("better-jira:local:v1:once");
+    const request = factory.open("localboard:local:v1:once");
     request.onsuccess = () => resolve(request.result);
   });
   await new Promise<void>((resolve) => {
@@ -763,9 +763,9 @@ test("cleanDraftUploads ignores corrupt draft JSON entries and preserves files h
   const { cleanDraftUploads, SETTLE_MS } = await import("@/client/features/issue/draft-uploads");
   const prev = globalThis.localStorage;
   const entries = new Map<string, string>([
-    ["better-jira:comment-draft:corrupt", "{not valid json"],
+    ["localboard:comment-draft:corrupt", "{not valid json"],
     [
-      "better-jira:comment-draft:valid",
+      "localboard:comment-draft:valid",
       JSON.stringify({
         type: "doc",
         version: 1,
@@ -773,11 +773,11 @@ test("cleanDraftUploads ignores corrupt draft JSON entries and preserves files h
       }),
     ],
     [
-      "better-jira:draft-uploads:ns",
+      "localboard:draft-uploads:ns",
       JSON.stringify([{ id: "local-held-1", key: "TEST-1", name: "shot.png", size: 10, at: 0, local: "local-held-1" }]),
     ],
     [
-      "better-jira:upload:TEST-1:local-held-1",
+      "localboard:upload:TEST-1:local-held-1",
       JSON.stringify({
         attachment: { id: "77", name: "shot.png", type: "image/png", size: 10, url: "/a", mediaId: "m-77" },
         collection: "jira-1",
@@ -828,11 +828,11 @@ test("cleanDraftUploads never deletes an attachment matched with found: true aft
   const prev = globalThis.localStorage;
   const entries = new Map<string, string>([
     [
-      "better-jira:draft-uploads:ns",
+      "localboard:draft-uploads:ns",
       JSON.stringify([{ id: "local-found-1", key: "TEST-1", name: "found.png", size: 10, at: 0, local: "local-found-1" }]),
     ],
     [
-      "better-jira:upload:TEST-1:local-found-1",
+      "localboard:upload:TEST-1:local-found-1",
       JSON.stringify({
         attachment: { id: "88", name: "found.png", type: "image/png", size: 10, url: "/a", mediaId: "m-88", found: true },
         collection: "jira-1",

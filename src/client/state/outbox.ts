@@ -93,7 +93,7 @@ export type OutboxEvents = {
   pending(count: number): void;
   /** A status line for the footer. */
   status(text: string): void;
-  /** The better-jira server can't be reached while sending `key`'s write (it goes again until it can); null once it answers. */
+  /** The localboard server can't be reached while sending `key`'s write (it goes again until it can); null once it answers. */
   unreachable(key: string | null): void;
   /** Jira couldn't settle `key`'s write; it goes again later. `shown`: it has failed often enough to show as an error. */
   retrying(key: string, text: string, shown: boolean): void;

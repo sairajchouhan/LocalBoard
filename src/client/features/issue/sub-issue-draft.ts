@@ -12,7 +12,7 @@ import { defaultChildType, defaultIssueType } from "@/shared/issue-properties";
 
 
 /** Where one issue's inline sub-issue draft is kept across reloads. */
-const subIssueDraftPrefix = (namespace: string) => `better-jira:sub-issue-draft:v1:${namespace}:`;
+const subIssueDraftPrefix = (namespace: string) => `localboard:sub-issue-draft:v1:${namespace}:`;
 export const subIssueDraftKey = (namespace: string, parent: string) => `${subIssueDraftPrefix(namespace)}${parent}`;
 
 /** Drops a deleted parent's inline sub-issue draft and cancels any late media still resolving for it. Returns whether a draft existed. */

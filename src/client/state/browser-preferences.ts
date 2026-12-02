@@ -17,18 +17,18 @@ import type { View } from "./store";
 import { decodeStored, readStorage } from "@/client/lib/browser-storage";
 
 /** Whether the sidebar is hidden ("hidden" or "shown"), unscoped: index.html's head script reads it before first paint. */
-export const SIDEBAR_STATE_KEY = "better-jira:sidebar";
-const VIEWS = "better-jira:views:v1",
+export const SIDEBAR_STATE_KEY = "localboard:sidebar";
+const VIEWS = "localboard:views:v1",
   SIDEBAR = SIDEBAR_STATE_KEY,
-  FAVORITES = "better-jira:favorites:v1",
-  DEFAULTS = "better-jira:defaults:v1",
-  SAVED_VIEWS = "better-jira:saved-views:v1",
-  VIEW_DETAILS = "better-jira:view-details:v1",
-  AUTOMATIONS = "better-jira:automations:v1",
-  HOME_VIEW = "better-jira:home-view:v1",
-  LAST_VISITED = "better-jira:last-visited:v1",
-  FILTERS = "better-jira:page-filters:v1",
-  OWNER = "better-jira:preferences-owner";
+  FAVORITES = "localboard:favorites:v1",
+  DEFAULTS = "localboard:defaults:v1",
+  SAVED_VIEWS = "localboard:saved-views:v1",
+  VIEW_DETAILS = "localboard:view-details:v1",
+  AUTOMATIONS = "localboard:automations:v1",
+  HOME_VIEW = "localboard:home-view:v1",
+  LAST_VISITED = "localboard:last-visited:v1",
+  FILTERS = "localboard:page-filters:v1",
+  OWNER = "localboard:preferences-owner";
 let namespace = "";
 const scoped = (key: string) => (namespace ? `${key}:${namespace}` : key);
 const read = (key: string) => readStorage(scoped(key));

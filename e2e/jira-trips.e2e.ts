@@ -307,7 +307,7 @@ test("a trip made offline is kept, and sent once with its own time when the brow
   await openIssue(page);
   await page.context().setOffline(true);
   await page.locator("[data-trip=issue-key]").click();
-  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("better-jira:trips") ?? "[]") as { time: string }[]);
+  const kept = () => page.evaluate(() => JSON.parse(localStorage.getItem("localboard:trips") ?? "[]") as { time: string }[]);
   await expect.poll(async () => (await kept()).length).toBe(1);
   const { time } = (await kept())[0]!;
   expect(await app.trips()).toEqual([]);

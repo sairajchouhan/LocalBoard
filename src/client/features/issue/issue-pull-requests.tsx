@@ -9,7 +9,14 @@ import { PropertyTrigger } from "@/client/components/property-trigger";
 import { Text } from "@/client/components/text";
 import { useCollapsedState } from "@/client/lib/collapsed-state";
 import type { Issue } from "@/shared/issue-model";
-import { issuePullRequestOrder, pullRequestSections, reviewDecision, type PullRequest } from "@/shared/pull-requests";
+import {
+  issuePullRequestOrder,
+  linkedPullRequestEntries,
+  mergePullRequests,
+  pullRequestSections,
+  reviewDecision,
+  type PullRequest,
+} from "@/shared/pull-requests";
 import { PullRequestCard, pullRequestActions } from "./card-badges";
 import { usePullRequests } from "@/client/state/pull-requests";
 import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
@@ -17,11 +24,13 @@ import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
 /** Linear's "Diffs" section (`Cg`): nothing until the issue has a pull request. The list is the one the issue's badge, card and menu
  *  read (Jira's development panel and GitHub), read when the issue opens if Jira counts any. */
 export function IssueDiffs({ issue }: { issue: Issue }) {
-  const { data } = usePullRequests(issue, !!issue.prCount);
-  if (!data?.length) return null;
+  const linked = linkedPullRequestEntries(issue);
+  const { data } = usePullRequests(issue, !!issue.prCount || linked.length > 0);
+  const prs = mergePullRequests(data ?? [], linked);
+  if (!prs.length) return null;
   return (
     <IssueDetailsSection name="Diffs">
-      <PullRequestList key={issue.key} prs={issuePullRequestOrder(data)} collapseKey={`issue-diffs-${issue.key}`} />
+      <PullRequestList key={issue.key} prs={issuePullRequestOrder(prs)} collapseKey={`issue-diffs-${issue.key}`} />
     </IssueDetailsSection>
   );
 }

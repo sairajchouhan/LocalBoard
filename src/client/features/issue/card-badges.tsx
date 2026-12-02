@@ -16,6 +16,8 @@ import { fetchPullRequests, prefetchPullRequests, usePullRequests } from "@/clie
 import type { Issue } from "@/shared/issue-model";
 import {
   leadingStatus,
+  linkedPullRequestEntries,
+  mergePullRequests,
   pullRequestBadgeText,
   pullRequestDescription,
   pullRequestStatusText,
@@ -193,16 +195,18 @@ export function PullRequestsCardContent({ prs }: { prs: PullRequest[] }) {
 /** The badge's hover: the issue's pull requests as Linear's `Vhn` shows them, once read. */
 function PullRequestsCard({ issue }: { issue: Issue }) {
   const { data, isError } = usePullRequests(issue);
-  if (isError) return <span className="text-fg-3">Could not read the pull requests.</span>;
-  if (!data)
+  const linked = linkedPullRequestEntries(issue);
+  const merged = mergePullRequests(data ?? [], linked);
+  if (isError && !merged.length) return <span className="text-fg-3">Could not read the pull requests.</span>;
+  if (!data && !merged.length)
     return (
       <span className="inline-flex items-center gap-1.5 text-fg-3">
         <GridLoader variant="outlines" size="tiny" />
         <span>Loading pull requests…</span>
       </span>
     );
-  if (!data.length) return <span className="text-fg-3">No linked pull requests.</span>;
-  return <PullRequestsCardContent prs={data} />;
+  if (!merged.length) return <span className="text-fg-3">No linked pull requests.</span>;
+  return <PullRequestsCardContent prs={merged} />;
 }
 
 const pullRequestEntries = (prs: PullRequest[]): ActionEntry[] =>
@@ -258,6 +262,9 @@ export function pullRequestActions(pr: PullRequest): ActionEntry[] {
 /** Whether a pull request badge reads the issue's list as it mounts: only for one pull request whose number (or state, for an issue
  *  Jira's development index links but its Development field doesn't count) didn't come with the issue. Every other badge draws
  *  from the issue alone, as Linear's `mhn` draws from the models it holds, and reads the list on hover, click or menu. */
+export const hasPullRequests = (issue: Pick<Issue, "prCount" | "resources" | "links" | "linkTitles">) =>
+  !!issue.prCount || linkedPullRequestEntries(issue).length > 0;
+
 export const pullRequestBadgeReads = (issue: Pick<Issue, "prCount" | "prNumber" | "prStatus">) =>
   issue.prCount === 1 && (!issue.prNumber || !issue.prStatus);
 
@@ -270,9 +277,12 @@ export const pullRequestBadgeReads = (issue: Pick<Issue, "prCount" | "prNumber" 
  *  of the card's issue menu (`wO` with `lhn`); several leave the right-click to the card. */
 export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "board" | "list" }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const { data, isError } = usePullRequests(issue, pullRequestBadgeReads(issue));
+  const linked = linkedPullRequestEntries(issue);
+  const { data, isError } = usePullRequests(issue, pullRequestBadgeReads(issue) || linked.length > 0);
+  const merged = mergePullRequests(data ?? [], linked);
   const go = async (target: HTMLElement) => {
-    const prs = await fetchPullRequests(issue).catch(() => []);
+    const fetched = await fetchPullRequests(issue).catch(() => []);
+    const prs = mergePullRequests(fetched, linked);
     if (prs.length === 1) openExternal(prs[0]!.url);
     else setAnchor(target);
   };
@@ -283,8 +293,8 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
     void go(button.current);
     return true;
   });
-  const count = data?.length || (issue.prCount ?? 0);
-  const number = issue.prNumber ?? data?.[0]?.number;
+  const count = merged.length || (issue.prCount ?? 0);
+  const number = issue.prNumber ?? (merged.length === 1 ? merged[0]?.number : undefined);
   const text = pullRequestBadgeText(count, number);
   const room = count === 1 && !number && !data && !isError;
   const badge = (
@@ -298,7 +308,7 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
         onClick={(e) => (anchor ? setAnchor(null) : void go(e.currentTarget))}
       >
         <Badge.Icon>
-          <PullRequestStatusIcon status={(data?.length ? leadingStatus(data) : undefined) ?? issue.prStatus} />
+          <PullRequestStatusIcon status={(merged.length ? leadingStatus(merged) : undefined) ?? issue.prStatus} />
         </Badge.Icon>
         {text ? <Badge.Text>{text}</Badge.Text> : room ? <PullRequestNumberRoom /> : null}
       </Badge.Button>
@@ -310,7 +320,7 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
         <ContextMenu
           label="Pull request options"
           // Opened before the list arrives, the menu shows "Loading…" and takes the rows when it lands (keptRows).
-          entries={() => (data?.[0] ? pullRequestActions(data[0]) : [{ name: data ? "No linked pull requests" : "Loading pull requests…" }])}
+          entries={() => (merged[0] ? pullRequestActions(merged[0]) : [{ name: data ? "No linked pull requests" : "Loading pull requests…" }])}
         >
           {badge}
         </ContextMenu>
@@ -322,7 +332,7 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
           anchor={anchor}
           align={layout === "list" ? "end" : undefined}
           label={goToPullRequestsLabel(count)}
-          entries={data?.length ? pullRequestEntries(data) : [{ name: data ? "No linked pull requests" : "Loading pull requests…" }]}
+          entries={merged.length ? pullRequestEntries(merged) : [{ name: data ? "No linked pull requests" : "Loading pull requests…" }]}
           close={() => setAnchor(null)}
         />
       )}

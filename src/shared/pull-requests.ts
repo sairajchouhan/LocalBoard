@@ -180,6 +180,53 @@ export function withGitHubPullRequests<T extends PullRequestFields>(issue: T, gi
 /** The one pull request's number a list gives ("#12"), or "" when it lists none or several. */
 export const singlePullRequestNumber = (prs: Pick<PullRequest, "number">[]) => (prs.length === 1 ? prs[0]!.number : "");
 
+const GITHUB_PR_URL = /^https?:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#].*)?$/i;
+
+/** Parses a GitHub pull request URL into owner, repo, numeric PR id, and canonical PR URL. */
+export function parseGitHubPullRequestUrl(raw: string): { owner: string; repo: string; number: number; url: string } | null {
+  const match = GITHUB_PR_URL.exec(raw.trim());
+  if (!match) return null;
+  const [, owner, repo, num] = match;
+  const number = Number(num);
+  if (!Number.isSafeInteger(number) || number <= 0) return null;
+  return { owner: owner!, repo: repo!, number, url: `https://github.com/${owner}/${repo}/pull/${number}` };
+}
+
+/** Fallback PullRequest entry built from a manually linked GitHub PR URL before live GitHub data is fetched. */
+export function pullRequestFromLink(url: string, title?: string): PullRequest | null {
+  const parsed = parseGitHubPullRequestUrl(url);
+  if (!parsed) return null;
+  const cleanTitle = title?.trim();
+  return {
+    url: parsed.url,
+    title: cleanTitle && cleanTitle !== url && cleanTitle !== parsed.url ? cleanTitle : `${parsed.owner}/${parsed.repo}#${parsed.number}`,
+    number: `#${parsed.number}`,
+    status: "open",
+    repo: parsed.repo,
+    owner: parsed.owner,
+    tool: "GitHub",
+  };
+}
+
+/** Extracts manually linked GitHub PRs from an issue's resources and remote links, deduplicated by canonical PR URL. */
+export function linkedPullRequestEntries(issue: {
+  resources?: { url?: string; title?: string }[];
+  links?: string[];
+  linkTitles?: Record<string, string>;
+}): PullRequest[] {
+  const byUrl = new Map<string, PullRequest>();
+  for (const r of issue.resources ?? []) {
+    if (!r.url) continue;
+    const pr = pullRequestFromLink(r.url, r.title);
+    if (pr && !byUrl.has(pr.url)) byUrl.set(pr.url, pr);
+  }
+  for (const url of issue.links ?? []) {
+    const pr = pullRequestFromLink(url, issue.linkTitles?.[url]);
+    if (pr && !byUrl.has(pr.url)) byUrl.set(pr.url, pr);
+  }
+  return [...byUrl.values()];
+}
+
 /** An issue's `prNumber`: the number of its one pull request, carried with the count so the badge draws "#12" on its first paint
  *  as Linear's `mhn` does (it reads `prNumber` off the pull request model it already holds). GitHub's own row names it when GitHub
  *  links the one pull request; otherwise `jira` is the number Jira's development detail gave. Gone for none or several. */

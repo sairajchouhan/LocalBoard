@@ -270,6 +270,33 @@ export function gitHubClient(token: () => Promise<string | undefined>, fetcher: 
   }
   return { graphql, requests: () => requests };
 }
+
+const SINGLE_PR_QUERY = `query PullRequestByNumber($owner: String!, $repo: String!, $number: Int!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      url title number state isDraft merged headRefName baseRefName updatedAt mergedAt closedAt reviewDecision
+      repository { name owner { login } }
+      author { login }
+      latestReviews(first: 20) { nodes { state author { __typename login } } }
+    }
+  }
+}`;
+
+/** Reads one GitHub pull request by owner, repo and number for manually linked PR URLs. */
+export async function readGitHubPullRequest(
+  client: Pick<ReturnType<typeof gitHubClient>, "graphql">,
+  owner: string,
+  repo: string,
+  number: number,
+): Promise<PullRequest | null> {
+  const data = await client.graphql<{ repository?: { pullRequest?: GitHubNode | null } | null }>(SINGLE_PR_QUERY, {
+    owner,
+    repo,
+    number,
+  });
+  const node = data.repository?.pullRequest;
+  return node?.url ? withGitHubAuthorAvatar(gitHubPullRequest(node)) : null;
+}
 export type GitHubClient = ReturnType<typeof gitHubClient>;
 
 // ——— The source ———

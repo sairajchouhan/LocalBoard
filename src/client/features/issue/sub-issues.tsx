@@ -5,7 +5,7 @@ import { type Issue } from "@/shared/issue-model";
 import { Text } from "@/client/components/text";
 import { SubIssueProgressButton } from "@/client/components/sub-issue-progress-button";
 import "./issue-header.css";
-import { LinkBadges, PullRequestBadge } from "./card-badges";
+import { hasPullRequests, LinkBadges, PullRequestBadge } from "./card-badges";
 import { Dialog, ConfirmDialog } from "@/client/components/dialog";
 import { TextInput } from "@/client/components/field";
 import { Button, IconButton } from "@/client/components/button";
@@ -825,7 +825,7 @@ function SubIssueRow({
       )}
       {display.properties.includes("due") && child.due && <SubIssueDue issue={child} />}
       {/* Linear's sub-issue rows are its list rows: the same pull request (`mhn`, layout list) and link (`mt`) badges, in its order. */}
-      {display.properties.includes("pullRequests") && !!child.prCount && <PullRequestBadge issue={child} layout="list" />}
+      {display.properties.includes("pullRequests") && hasPullRequests(child) && <PullRequestBadge issue={child} layout="list" />}
       {display.properties.includes("links") && <LinkBadges issue={child} />}
       {display.properties.includes("assignee") &&
         control(

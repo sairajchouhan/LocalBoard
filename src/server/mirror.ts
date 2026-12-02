@@ -317,6 +317,7 @@ async function watchOpenIssues() {
         ]);
         if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
           db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
+          pullRequestMirror.reprojectKey(key);
           changed = true;
         }
         if (fields.updated === updated) continue;
@@ -449,8 +450,10 @@ const details = detailCache(db, async (key) => {
   detail.remotelinks = remotelinks.flatMap((l) =>
     l.object?.url ? [{ url: l.object.url, title: l.object.title ?? l.object.url }] : [],
   );
-  if (propertyCache.storeRemoteLinks(key, remoteLinkData(remotelinks)))
+  if (propertyCache.storeRemoteLinks(key, remoteLinkData(remotelinks))) {
+    pullRequestMirror.reprojectKey(key);
     notify();
+  }
   const comments = detail.fields.comment;
   if (comments?.total) {
     // The comment endpoint carries Jira's reply threads (parentId), and the comment property older replies from this app kept them in.

@@ -3,9 +3,11 @@ import type { IssueProjection } from "./issue-projection";
 import type { IssueStore } from "./issue-store";
 import type { jira as jiraRequest } from "./jira";
 import { linkedPullRequests, pullRequestNumbers, readPullRequests } from "./pull-requests";
-import { gitHubPullRequests, GitHubPaused, type GitHubOptions } from "./github-pull-requests";
+import { gitHubPullRequests, GitHubPaused, readGitHubPullRequest, type GitHubOptions } from "./github-pull-requests";
 import {
   mergePullRequests,
+  parseGitHubPullRequestUrl,
+  pullRequestFromLink,
   singlePullRequestNumber,
   withGitHubPullRequests,
   withPullRequestNumber,
@@ -36,16 +38,39 @@ export function createPullRequestMirror({
   /** The pull request URLs Jira's development panel lists, per issue, read where GitHub links the same issue, so a pull request both
    *  link counts once. */
   const jiraPrUrls = new Map<string, string[]>();
+  /** Live GitHub metadata cached for manually linked PR URLs (from Jira remote links), keyed by canonical PR URL. */
+  const MANUAL_PR_TTL_MS = 60_000;
+  const manualPrCache = new Map<string, { pr: PullRequest; at: number }>();
+  /** Manually linked GitHub PR URLs stored on the issue in `issue_properties` (remote links). */
+  function manualPullRequestsFor(key: string): PullRequest[] {
+    let raw: string | undefined;
+    try {
+      raw = db.query<{ data: string }, [string]>("SELECT data FROM issue_properties WHERE key = ?").get(key)?.data;
+    } catch {
+      return [];
+    }
+    if (!raw) return [];
+    const data = JSON.parse(raw) as { remoteLinks?: string[]; linkTitles?: Record<string, string> };
+    const out: PullRequest[] = [];
+    const seen = new Set<string>();
+    for (const url of data.remoteLinks ?? []) {
+      const fallback = pullRequestFromLink(url, data.linkTitles?.[url]);
+      if (!fallback || seen.has(fallback.url)) continue;
+      seen.add(fallback.url);
+      out.push(manualPrCache.get(fallback.url)?.pr ?? fallback);
+    }
+    return out;
+  }
   /** The number of each issue's one pull request by Jira's development detail, for its badge's first paint. */
   const prNumbers = pullRequestNumbers(db);
   /** An issue's pull requests by Jira alone: its Development field, with the development index's say on whether it has any. */
   const jiraSlimOf = (raw: unknown, boards: number[]) => linkedPrs.apply(projectIssue(raw), boards);
-  /** An issue as the board and search read it: Jira's pull requests, with GitHub's added, and the one pull request's number
+  /** An issue as the board and search read it: Jira's pull requests, with GitHub's and manually linked PRs added, and the one pull request's number
    *  (GitHub's, else Jira's detail's) in the same row as the count, so one board update brings both. `boards` hold it (pull
    *  request links are read per board). */
   const slimOf = (raw: unknown, boards: number[]) => {
     const slim = jiraSlimOf(raw, boards),
-      fromGitHub = github.forKey(slim.key);
+      fromGitHub = mergePullRequests(github.forKey(slim.key), manualPullRequestsFor(slim.key));
     return withPullRequestNumber(
       withGitHubPullRequests(slim, fromGitHub, jiraPrUrls.get(slim.key)),
       fromGitHub,
@@ -167,28 +192,57 @@ export function createPullRequestMirror({
       .finally(() => (githubBusy = false));
   }
 
-  /** The issue's pull requests from Jira's development panel and from GitHub, one per URL, read when a card's pull request badge
-   *  asks. Jira's list also settles the issue's count where both link the same pull request. When Jira can't answer, GitHub's stand. */
+  /** The issue's pull requests from Jira's development panel, GitHub, and manually linked PR remote links, one per URL, read when
+   *  a card's pull request badge or sidebar asks. Jira's list also settles the issue's count where both link the same pull request. */
   async function pullRequests(key: string) {
     const fromGitHub = github.forKey(key);
+    const manualFallback = manualPullRequestsFor(key);
     // Jira's count and state as they were when the detail was asked for: the number read is stored for them.
     const [row] = store.rowsByKeys([key]);
     const at = row && jiraSlimOf(JSON.parse(row.full), store.boardsOf(key));
     const fromJira = await readPullRequests(jira, key).catch((error) => {
-      if (!fromGitHub.length) throw error;
+      if (!fromGitHub.length && !manualFallback.length) throw error;
       return undefined;
     });
-    if (fromJira) {
-      if (fromGitHub.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
-      if (at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));
+    const knownUrls = new Set([...(fromJira ?? []), ...fromGitHub].map((pr) => pr.url));
+    const manualHydrated: PullRequest[] = [];
+    let manualChanged = false;
+    for (const fallback of manualFallback) {
+      if (knownUrls.has(fallback.url)) continue;
+      const cached = manualPrCache.get(fallback.url);
+      if (cached && Date.now() - cached.at < MANUAL_PR_TTL_MS) {
+        manualHydrated.push(cached.pr);
+        continue;
+      }
+      const parsed = parseGitHubPullRequestUrl(fallback.url);
+      const live = parsed && githubOptions.client
+        ? await readGitHubPullRequest(githubOptions.client, parsed.owner, parsed.repo, parsed.number).catch(() => null)
+        : null;
+      if (live) {
+        manualPrCache.set(fallback.url, { pr: live, at: Date.now() });
+        manualHydrated.push(live);
+        manualChanged = true;
+      } else {
+        manualHydrated.push(fallback);
+      }
+    }
+    const extra = mergePullRequests(fromGitHub, manualHydrated);
+    if (fromJira || manualChanged) {
+      if (fromJira && extra.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
+      if (fromJira && at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));
       if (reprojectPullRequests(store.rowsByKeys([key]))) notify();
     }
-    return mergePullRequests(fromJira ?? [], fromGitHub);
+    return mergePullRequests(fromJira ?? [], extra);
+  }
+
+  function reprojectKey(key: string) {
+    if (reprojectPullRequests(store.rowsByKeys([key]))) notify();
   }
 
   return {
     project: slimOf,
     refreshBoard: syncLinkedPullRequests,
+    reprojectKey,
     read: pullRequests,
     poll(boardsChanged: boolean) {
       syncGitHub();

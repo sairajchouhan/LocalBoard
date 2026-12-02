@@ -30,7 +30,7 @@ import {
 } from "react";
 import { Badge, IconMenuButton } from "@/client/components/badge";
 import { PropertyPicker, type IssueField } from "@/client/features/issue/personal-controls";
-import { LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/issue/card-badges";
+import { hasPullRequests, LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/issue/card-badges";
 import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot } from "@/client/components/icons";
 import { ME, get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
 import { actions, beginCreateInView, record } from "@/client/state/issue-actions";
@@ -946,7 +946,7 @@ function IssueProperties({ issue, display: d, labels }: { issue: Issue; display:
       {show("milestone") &&
         issue.milestones?.map((v) => <MilestoneBadge key={v.id} issue={issue} milestone={v} />)}
       {show("labels") && <IssueLabels issue={issue} max={labels} />}
-      {show("pullRequests") && !!issue.prCount && <PullRequestBadge issue={issue} layout={d.layout} />}
+      {show("pullRequests") && hasPullRequests(issue) && <PullRequestBadge issue={issue} layout={d.layout} />}
       {show("links") && <LinkBadges issue={issue} />}
       {/* Linear's card ends its badges with the sub-issues one, after links (IssueList `wd`); a row has it after its title. */}
       {d.layout === "board" && <SubIssueBadge issue={issue} layout="board" />}

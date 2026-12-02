@@ -430,8 +430,11 @@ export function StatusBar() {
     writeError = useStore((s) => s.writeError);
   const syncProblem = useStore((s) => s.syncProblem),
     firstSync = useStore((s) => s.firstSync);
+  const isProd = process.env.NODE_ENV === "production";
+  const hasNotice = !online || !!syncProblem || !!firstSync || !!writeError || storage.status === "error";
+  const hidden = isProd && !hasNotice;
   return (
-    <footer className="flex h-7 shrink-0 items-center gap-4 px-4 pb-2 text-[11px] whitespace-nowrap">
+    <footer className={hidden ? "sr-only" : "flex h-7 shrink-0 items-center gap-4 px-4 pb-2 text-[11px] whitespace-nowrap"}>
       {!online && (
         <button
           type="button"
@@ -522,7 +525,7 @@ export function StatusBar() {
           <Icon name="download" />
         </IconButton>
       </span>
-      <span className="ml-auto truncate font-mono text-emerald-500">{perf}</span>
+      {!isProd && <span className="ml-auto truncate font-mono text-emerald-500">{perf}</span>}
     </footer>
   );
 }

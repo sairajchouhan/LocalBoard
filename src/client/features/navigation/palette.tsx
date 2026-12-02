@@ -148,6 +148,7 @@ const COMMAND_ICONS: Record<string, IconName> = {
   grouping: "list",
   ordering: "sort-desc",
   "copy-page": "link",
+  "pull-request": "branch",
   "dismiss-toast": "close",
   "toast-open": "external",
   "open-issue": "external",

@@ -762,6 +762,17 @@ export const shortcuts: Shortcut[] = [
     },
   },
   {
+    id: "pull-request",
+    name: "Link pull request to issue",
+    group: "Issues",
+    issue: true,
+    run: () => {
+      post("issue-options-start", "pull-request");
+      navigate({ panel: true });
+      issueOverlay("options")();
+    },
+  },
+  {
     id: "sub-issue",
     name: "Create sub-issue",
     group: "Issues",

@@ -37,6 +37,7 @@ export const COMMAND_KEYWORDS: Readonly<Record<string, string>> = {
   grouping: "grouping",
   ordering: "order ordering",
   "copy-page": "url link",
+  "pull-request": "pr add link github pull request",
   "toast-open": "go to recently created last latest open recent notification",
   // Notifications.
   "inbox-snooze": "snooze reminder sleep",

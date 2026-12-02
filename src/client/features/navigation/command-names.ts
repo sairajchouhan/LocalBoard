@@ -24,6 +24,7 @@ export const COMMAND_NAMES: Readonly<Record<string, string>> = {
   subscribers: "Change subscribers…",
   // ctrl L, as live ⌘K lists it.
   link: "Add link…",
+  "pull-request": "Link pull request…",
   // zmt and uM (whose name has no contextual branch).
   "copy-id": "Copy issue ID",
   "copy-link": "Copy title as link",

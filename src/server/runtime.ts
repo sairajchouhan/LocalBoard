@@ -57,6 +57,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
       mark: inbox.mark,
       readAll: inbox.readAll,
       clearUnseen: inbox.clearUnseen,
+      version: inbox.inboxVersion,
       isNoAnswer: (error) => error instanceof inbox.NoAnswer,
     },
     issues: {

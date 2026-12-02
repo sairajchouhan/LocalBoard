@@ -34,7 +34,7 @@ const configuration = serverConfiguration();
 // `bun --hot` re-runs this module on every edit; the loops and the open tabs live on globalThis so they survive it.
 const g = globalThis as {
   syncing?: boolean;
-  live?: { clients: Set<Client>; wake: () => void };
+  live?: { clients: Set<Client>; wake: () => void; wakeInbox: () => void };
   boards?: number[];
 };
 /** Live: a board added in the app joins it, and the sync loop (which outlives a hot reload) reads the same array. */
@@ -46,6 +46,7 @@ let projection: IssueProjection;
 export let ESTIMATES: string[] = [];
 const ACTIVE_POLL_MS = 5_000; // a tab is open and visible
 const IDLE_POLL_MS = 60_000; // no tab open: keep the mirror warm
+const INBOX_POLL_MS = 10_000; // any tab (visible or hidden) is connected for live notifications
 const OPEN_ISSUE_POLL_MS = 3_000;
 const PROBE_MS = 30_000; // the deleted-issue count check
 const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
@@ -243,15 +244,22 @@ export const syncHealth = () =>
     (board) => !!getMeta(`full:${board}`),
   );
 
-type Client = { issue?: string; send: (kind?: "changed" | "inbox" | "boards" | "views") => void };
-const live = (g.live ??= { clients: new Set(), wake: () => {} });
-/** An open, visible tab, and the issue it shows. Jira is polled fast while one is connected; the first one syncs at once. Returns the disconnect. */
+type Client = { issue?: string; active?: boolean; send: (kind?: "changed" | "inbox" | "boards" | "views") => void };
+const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {} });
+const hasActiveClients = () => {
+  for (const client of live.clients) if (client.active !== false) return true;
+  return false;
+};
+/** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast only while a visible tab
+ *  is connected; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
 export function watch(client: Client) {
+  const hadClients = live.clients.size > 0;
   live.clients.add(client);
-  live.wake();
+  if (client.active !== false) live.wake();
+  if (!hadClients) live.wakeInbox();
   return () => void live.clients.delete(client);
 }
-/** Tells every open tab the mirror changed, so it refetches now instead of on its timer. */
+/** Tells every connected tab the mirror or inbox changed, so it refetches now instead of waiting on a timer. */
 const notify = (kind?: "inbox" | "boards" | "views") => {
   for (const client of live.clients) client.send(kind);
 };
@@ -270,14 +278,24 @@ async function loop() {
     );
     if (changed.includes(true)) notify();
     pullRequestMirror.poll(changed.includes(true));
-    void unseenChanged().then(
-      (moved) => moved && live.clients.size && notify("inbox"),
-      (e) => console.error("[inbox]", String(e).slice(0, 200)),
-    );
     void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
     await new Promise<void>((resolve) => {
       live.wake = resolve;
-      setTimeout(resolve, live.clients.size ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+      setTimeout(resolve, hasActiveClients() ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    });
+  }
+}
+
+/** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes. */
+async function watchInbox() {
+  for (;;) {
+    await unseenChanged().then(
+      (moved) => moved && live.clients.size && notify("inbox"),
+      (e) => console.error("[inbox]", String(e).slice(0, 200)),
+    );
+    await new Promise<void>((resolve) => {
+      live.wakeInbox = resolve;
+      setTimeout(resolve, live.clients.size ? INBOX_POLL_MS : IDLE_POLL_MS);
     });
   }
 }
@@ -343,6 +361,7 @@ export async function start() {
     g.syncing = true;
     loop();
     watchOpenIssues();
+    watchInbox();
   }
 }
 

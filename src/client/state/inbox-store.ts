@@ -267,6 +267,7 @@ export function createInboxStore(ports: InboxPorts) {
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     refetchInterval: 5 * 60_000, // backstop; the server's unseen-count poll pushes changes sooner
+    refetchIntervalInBackground: true,
   });
   // One subscription lifecycle (and polling timer) per category, shared by every view.
   const feeds = new Map<Category, InfiniteQueryObserver<Feed, Error, InfiniteData<Feed, string>, string[], string>>();

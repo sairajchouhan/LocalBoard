@@ -444,17 +444,35 @@ describe("createRuntimeRoutes", () => {
     });
     const routes = createRuntimeRoutes(base);
 
-    // SSE stream disables timeout, writes open + event frames, and unregisters on cancel.
+    // SSE stream disables timeout, writes open + hello version + event frames, and unregisters on cancel.
     const sse = await routes["/api/events"](localRequest("/api/events?issue=TEST-1"));
     expect(disabled).toBe(true);
     expect(sse.headers.get("Content-Type")).toBe("text/event-stream");
     const reader = sse.body!.getReader();
     const decode = new TextDecoder();
-    expect(decode.decode((await reader.read()).value)).toBe(": open\n\n");
+    expect(decode.decode((await reader.read()).value)).toBe(": open\n\nevent: hello\ndata: 0\n\n");
     sendEvent?.("boards");
     expect(decode.decode((await reader.read()).value)).toBe("data: boards\n\n");
     await reader.cancel();
     expect(stopped).toBe(true);
+
+    // Hidden tabs stay connected for inbox notifications with active: false and without pinning an open issue.
+    let watchedHidden: { issue?: string; active?: boolean } | undefined;
+    const hiddenRoutes = createRuntimeRoutes({
+      ...base,
+      inbox: { ...base.inbox, version: () => 7 },
+      events: {
+        watch: (client) => {
+          watchedHidden = { issue: client.issue, active: client.active };
+          return () => {};
+        },
+      },
+    });
+    const hiddenSse = await hiddenRoutes["/api/events"](localRequest("/api/events?hidden=1&issue=TEST-1"));
+    const hiddenReader = hiddenSse.body!.getReader();
+    expect(decode.decode((await hiddenReader.read()).value)).toBe(": open\n\nevent: hello\ndata: 7\n\n");
+    expect(watchedHidden).toEqual({ issue: undefined, active: false });
+    await hiddenReader.cancel();
 
     // Client request abort also unregisters the SSE watcher.
     stopped = false;

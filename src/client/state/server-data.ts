@@ -50,17 +50,27 @@ export const refetchProperties = () => void poll.refetch();
 const eventHandlers = new Map<"views", () => void>();
 /** Runs `handler` when the server's event stream sends `kind`: "views" when any tab saved, renamed or deleted a view. */
 export const onServerEvent = (kind: "views", handler: () => void) => void eventHandlers.set(kind, handler);
-/** The server pushes "changed" when Jira did, so the poll runs at once; the timer is only a backstop. A visible tab stays connected, naming its open issue,
- * which the server then checks every few seconds; a hidden tab disconnects, letting the server poll Jira slowly. */
-let events: EventSource | undefined, eventsFor: string | undefined;
+/** The server pushes "changed" when Jira did, so the poll runs at once; the timer is only a backstop. A visible tab names
+ *  its open issue so the server checks it every few seconds; a hidden tab stays connected with `hidden=1` so live "inbox"
+ *  events still arrive for background desktop notifications without keeping fast board polling active. */
+let events: EventSource | undefined,
+  eventsFor: string | undefined,
+  seenInboxVersion: number | undefined;
 function listen() {
-  const wanted = document.visibilityState === "visible" ? (get().selected ?? "") : undefined;
+  const hidden = document.visibilityState !== "visible";
+  const wanted = hidden ? "?hidden=1" : get().selected ? `?issue=${encodeURIComponent(get().selected!)}` : "";
   if (wanted === eventsFor) return;
   events?.close();
   events = undefined;
   eventsFor = wanted;
-  if (wanted === undefined) return;
-  events = new EventSource(`/api/events${wanted ? `?issue=${encodeURIComponent(wanted)}` : ""}`);
+  events = new EventSource(`/api/events${wanted}`);
+  events.addEventListener("hello", (e) => {
+    const version = Number((e as MessageEvent).data);
+    if (!Number.isFinite(version)) return;
+    if (seenInboxVersion !== undefined && version !== seenInboxVersion)
+      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+    seenInboxVersion = version;
+  });
   // "inbox": Jira's bell count moved; anything else is a mirror change.
   events.onmessage = (e) =>
     void (e.data === "inbox"
@@ -69,7 +79,9 @@ function listen() {
         ? refreshBoards().catch(() => {})
         : e.data === "views"
           ? eventHandlers.get("views")?.()
-          : poll.refetch());
+          : document.visibilityState === "visible"
+            ? poll.refetch()
+            : undefined);
 }
 /** Boards added or removed on the server since load, by this tab or another: the list, the new boards' issues (a removed
  *  board's leave), and their default view. */

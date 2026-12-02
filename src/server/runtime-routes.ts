@@ -90,6 +90,7 @@ export type RuntimeRoutesDeps<Index> = {
   events: {
     watch: (client: {
       issue?: string;
+      active?: boolean;
       send: (kind?: "changed" | "inbox" | "boards" | "views") => void;
     }) => () => void;
   };
@@ -104,6 +105,7 @@ export type RuntimeRoutesDeps<Index> = {
     mark: (groups: string[], read: boolean) => Promise<void>;
     readAll: (except: string[]) => Promise<string[]>;
     clearUnseen: () => Promise<void>;
+    version?: () => number;
     isNoAnswer: (error: unknown) => boolean;
   };
   issues: {
@@ -189,15 +191,19 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     },
     "/api/events": localOnly((req: Request) => {
       deps.disableTimeout(req);
-      const issue = new URL(req.url).searchParams.get("issue") || undefined,
+      const params = new URL(req.url).searchParams,
+        hidden = params.get("hidden") === "1",
+        issue = hidden ? undefined : params.get("issue") || undefined,
         bytes = new TextEncoder();
       let stop = () => {};
       return new Response(
         new ReadableStream({
           start(stream) {
-            stream.enqueue(bytes.encode(": open\n\n"));
+            const version = deps.inbox.version?.() ?? 0;
+            stream.enqueue(bytes.encode(`: open\n\nevent: hello\ndata: ${version}\n\n`));
             stop = deps.events.watch({
               issue,
+              active: !hidden,
               send: (kind = "changed") => {
                 try {
                   stream.enqueue(bytes.encode(`data: ${kind}\n\n`));

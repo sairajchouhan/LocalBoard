@@ -329,8 +329,10 @@ const PULSE = `query InboxPulse($ari: String) {
     }
   }
 }`;
-const g = globalThis as { inboxPulse?: string; inboxChecked?: number };
-/** Called from the mirror's poll loop: a cheap read, at most every 10 s. True when the feed or any unread group moved,
+const g = globalThis as { inboxPulse?: string; inboxChecked?: number; inboxVersion?: number };
+/** Monotonic counter bumped whenever Jira's inbox pulse moves; lets reconnecting tabs detect missed updates. */
+export const inboxVersion = () => g.inboxVersion ?? 0;
+/** Called from the mirror's inbox loop: a cheap read, at most every 10 s. True when the feed or any unread group moved,
  *  so the server refreshes its kept first page and tells open tabs to refetch. */
 export async function unseenChanged(): Promise<boolean> {
   if (Date.now() - (g.inboxChecked ?? 0) < 10_000) return false;
@@ -346,6 +348,9 @@ export async function unseenChanged(): Promise<boolean> {
   const pulse = `${Number(data.unseenNotificationCount) || 0}#${topSig}#${unreadSig}`;
   const changed = g.inboxPulse !== undefined && pulse !== g.inboxPulse;
   g.inboxPulse = pulse;
-  if (changed) refreshKept();
+  if (changed) {
+    g.inboxVersion = (g.inboxVersion ?? 0) + 1;
+    refreshKept();
+  }
   return changed;
 }

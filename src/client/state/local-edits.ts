@@ -204,13 +204,18 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
   for (const [key, entry] of Object.entries(entries)) {
     const issue = state.issues.get(key);
     heldRemovals.delete(key);
-    withPropertyText.add(key);
+    // The mirror's projection always sends a description (an empty one too). A row without one carries no search text, so it
+    // neither clears the text nor stops the deferred search text from filling it in.
+    const carriesText = "description" in entry;
+    if (carriesText) withPropertyText.add(key);
     const { errors: _errors, ...extra } = entry;
     const patch: Partial<Issue> = extra;
     // The row is the mirror's whole projection: a mirrored field it no longer sends (a parent, priority or estimate cleared in
     // Jira, a pull request number not read for a new count) is gone, not kept from an earlier poll or the saved data (BJ-394).
     // Fields edited here stay (below); enrichment's and this browser's own fields are never in the list.
-    if (issue) for (const field of MIRRORED_ISSUE_FIELDS) if (!(field in extra)) patch[field] = undefined;
+    if (issue)
+      for (const field of MIRRORED_ISSUE_FIELDS)
+        if (!(field in extra) && (carriesText || (field !== "description" && field !== "commentText"))) patch[field] = undefined;
     // Read-only sites keep their local attachments; only a writable site's list comes from Jira.
     if (state.writable && extra.attachments)
       extra.attachments = aliasAttachments(key, extra.attachments, issue?.attachments);

@@ -171,8 +171,11 @@ test("orders with the column header, groups, switches to Board, and remembers di
   const displayButton = page.getByRole("button", { name: "Display options" });
   const display = page.getByRole("dialog", { name: "Display options" });
   const choose = async (label: string, choice: string) => {
-    await display.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
+    const select = display.getByRole("button", { name: new RegExp(`^${label}:`) });
+    await select.click();
     await page.getByRole("option", { name: choice, exact: true }).click();
+    // The closed list hands focus back to its button; an Escape sent before that reaches no overlay.
+    await expect(select).toBeFocused();
   };
   await displayButton.click();
   await choose("Grouping", "Priority");

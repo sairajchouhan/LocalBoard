@@ -189,6 +189,8 @@ test("Search and Find in view include deferred issue descriptions and comments",
   });
   await page.route("**/api/search?*", (route) => route.abort());
   await app.seed();
+  // Jira holds the text the held search-text answer serves, so a full read of TEST-2 (a result's preview) agrees with it.
+  await app.changeInJira({ key: "TEST-2", description: "Deferred description", comment: { body: "Deferred comment" }, unseen: true });
   const { dialog, search } = await openSearch(page);
   try {
     await search.fill("deferred comment");

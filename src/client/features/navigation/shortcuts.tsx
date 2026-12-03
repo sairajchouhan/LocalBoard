@@ -20,7 +20,7 @@ import { forgetIssueIntents, post, run as command } from "./commands";
 import { canHaveSubIssues } from "@/shared/issue-properties";
 import { epicLocked, listsSubIssues, nestable, titleParentOf } from "@/shared/epics";
 import { childrenByParent } from "@/client/features/issue/sub-issue-model";
-import { getHotkeyManager, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
+import { getHotkeyManager, PUNCTUATION_CODE_MAP, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
 import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId } from "@/client/state/store";
 import { actions, beginCreate, beginCreateInView } from "@/client/state/issue-actions";
 import { currentKey } from "@/client/state/browser-outbox";
@@ -1220,12 +1220,14 @@ function hotkeyCouldMatch(filter: HotkeyFilter, event: KeyboardEvent): boolean {
   if (filter.ctrl && !event.ctrlKey) return false;
   if (filter.mod && !event.metaKey && !event.ctrlKey) return false;
   // Single-character hotkeys on macOS with Option/Alt can produce alternate `event.key` values (e.g. Option+V -> √);
-  // allow any matching modifier combination for Alt hotkeys, and match `event.key` or `event.code` otherwise.
+  // allow any matching modifier combination for Alt hotkeys, and otherwise fall back to `event.code` as the hotkey manager
+  // does for letters, digits and punctuation (Shift+. is ">" in `event.key`, but still `Period`).
   if (filter.alt) return true;
   if (filter.key === k) return true;
   if (filter.key === "space" && k === " ") return true;
-  if (filter.key.length === 1 && event.code.toLowerCase() === `key${filter.key}`) return true;
-  return false;
+  if (filter.key.length !== 1) return false;
+  const code = event.code.toLowerCase();
+  return code === `key${filter.key}` || code === `digit${filter.key}` || PUNCTUATION_CODE_MAP[event.code as keyof typeof PUNCTUATION_CODE_MAP] === filter.key;
 }
 /** Registers the keyboard map once. Which shortcuts are enabled is worked out from the store at each key press,
  *  before the hotkey listener sees it, so a store change (a Jira poll) re-renders and re-registers nothing. */

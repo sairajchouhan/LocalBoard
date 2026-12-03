@@ -3140,6 +3140,34 @@ test("late boot search text hydrates only issues whose live properties have not 
   }
 });
 
+test("a property row without a description carries no search text, so it neither clears nor blocks the deferred text", async () => {
+  const { applyPropertyPoll } = await import("./server-data");
+  const { forgetIssue, mergeBootSearchText } = await import("./local-edits");
+  const { get, set } = await import("./store");
+  const { issues, mirrorRevision, propertySync, searchTextStatus } = get();
+  const issue = writableIssue("SEARCH-3");
+  expect("description" in issue || "commentText" in issue).toBe(false);
+  const poll = (revision: number) =>
+    applyPropertyPoll({
+      kind: "delta", revision, progress: propertySync, sync: { errors: [], syncing: [] }, removed: [],
+      entries: { [issue.key]: { ...issue, summary: `Renamed ${revision}` } },
+    });
+  try {
+    set({ issues: new Map([[issue.key, issue]]), mirrorRevision: 1 });
+    poll(2);
+    mergeBootSearchText(new Map([[issue.key, ["Deferred description", "Deferred comment"]]]));
+    poll(3);
+    expect(get().issues.get(issue.key)).toMatchObject({
+      summary: "Renamed 3",
+      description: "Deferred description",
+      commentText: "Deferred comment",
+    });
+  } finally {
+    forgetIssue(issue.key);
+    set({ issues, mirrorRevision, propertySync, searchTextStatus });
+  }
+});
+
 test("SSE delta applies contiguous updates directly, flags gaps, and disables steady-state timer while connected", async () => {
   const { applyPropertyPoll, applySseDelta, pollDelay } = await import("./server-data");
   const { get, set } = await import("./store");

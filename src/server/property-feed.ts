@@ -1,4 +1,4 @@
-import type { PropertyEntries, PropertyPoll, SyncHealth } from "@/shared/property-poll";
+import type { PropertyEntries, PropertyPoll, PropertyProgress, SyncHealth } from "@/shared/property-poll";
 import { ISSUE_BATCH_SIZE } from "@/shared/issue-boot";
 import { projectProperty } from "./issue-projection";
 import type { IssueStore } from "./issue-store";
@@ -10,100 +10,99 @@ type BootRow = {
   boards: number[];
   value:
     | { kind: "row"; row: SnapshotRow }
-    | { kind: "json"; json: string; status: string; progress: ReturnType<typeof projectProperty>["status"] };
+    | { kind: "json"; json: string; status: string };
 };
 type IssueList = { revision: number; body: string };
 
+/** Keep the serialized boot payload only briefly for rapid/concurrent tab loads, then release it to save server RAM. */
+const BOOT_CACHE_TTL_MS = 2_000;
+
 function bootIssue(row: BootRow) {
   if (row.value.kind === "row") {
-    const { entry, status: progress } = projectProperty(row.value.row);
+    const { entry } = projectProperty(row.value.row);
     const { errors: _errors, description: _description, commentText: _comments, ...issue } = entry;
-    row.value = { kind: "json", json: JSON.stringify(issue), status: issue.status, progress };
+    row.value = { kind: "json", json: JSON.stringify(issue), status: issue.status };
   }
   return row.value;
 }
 
-/** Revision and rows are read together in one SQLite snapshot. Progress follows the same changed keys as the feed. */
+/** Revision and rows are read together in one SQLite snapshot. Progress is aggregated directly in SQLite. */
 export function propertyFeed(
-  { store, read, boards, pending, sync, onBootCache }: {
+  { store, read, boards, pending, sync, onBootCache, bootCacheTtlMs = BOOT_CACHE_TTL_MS }: {
     store: IssueStore;
     read: <T>(run: () => T) => T;
     boards: () => readonly number[];
     pending: () => number;
     sync: () => SyncHealth;
     onBootCache?: (hit: boolean) => void;
+    bootCacheTtlMs?: number;
   },
 ) {
-  let countedThrough = 0;
   let cachedBoot: { revision: number; rows: BootRow[]; list?: IssueList } | undefined;
-  let configuredRows: { revision: number; rows: SnapshotRow[] } | undefined;
-  const counts = { pending: 0, error: 0, complete: 0 };
-  const statusByKey = new Map<string, ReturnType<typeof projectProperty>["status"]>();
-  function count(key: string, status?: ReturnType<typeof projectProperty>["status"]) {
-    const previous = statusByKey.get(key);
-    if (previous) counts[previous]--;
-    if (status) {
-      statusByKey.set(key, status);
-      counts[status]++;
-    } else statusByKey.delete(key);
+  let bootTimer: ReturnType<typeof setTimeout> | undefined;
+  let cachedProgress: { revision: number; counts: PropertyProgress } | undefined;
+
+  function clearBootCache() {
+    if (bootTimer) {
+      clearTimeout(bootTimer);
+      bootTimer = undefined;
+    }
+    cachedBoot = undefined;
   }
-  const progress = () => ({
-    total: statusByKey.size,
-    pending: Math.max(pending(), counts.pending),
-    completed: counts.complete + counts.error,
-    errors: counts.error,
-  });
-  function snapshot(revision: number, rows = store.propertyRows(boards())): PropertyEntries {
-    statusByKey.clear();
-    counts.pending = counts.error = counts.complete = 0;
-    const entries = Object.fromEntries(rows.map((row) => {
-      const { entry, status } = projectProperty(row);
-      count(row.key, status);
-      return [row.key, entry];
-    }));
-    countedThrough = revision;
+
+  function touchBootCache() {
+    if (bootTimer) clearTimeout(bootTimer);
+    if (bootCacheTtlMs <= 0) return;
+    bootTimer = setTimeout(() => {
+      bootTimer = undefined;
+      cachedBoot = undefined;
+    }, bootCacheTtlMs);
+    bootTimer.unref?.();
+  }
+
+  function progress(revision: number): PropertyProgress {
+    if (cachedProgress?.revision !== revision) {
+      cachedProgress = { revision, counts: store.propertyProgress(boards()) };
+    }
+    const { total, pending: unenriched, completed, errors } = cachedProgress.counts;
+    return { total, pending: Math.max(pending(), unenriched), completed, errors };
+  }
+
+  function snapshot(): PropertyEntries {
+    const entries: PropertyEntries = Object.create(null);
+    for (const row of store.propertyRowsWithText(boards())) {
+      entries[row.key] = projectProperty(row).entry;
+    }
     return entries;
   }
+
   const boot = () => read(() => {
     const { revision } = store.revision();
     if (cachedBoot?.revision === revision) {
+      touchBootCache();
       onBootCache?.(true);
       return cachedBoot;
     }
-    // Capture immutable rows and membership under the cursor. Project only the first board before sending its frame.
-    const snapshotRows = configuredRows?.revision === revision ? configuredRows.rows : store.propertyRows(boards());
-    configuredRows = undefined;
-    const rows: BootRow[] = snapshotRows.map((row) => ({
+    const rows: BootRow[] = store.propertyRows(boards()).map((row) => ({
       key: row.key, boards: row.boards, value: { kind: "row", row },
     }));
     cachedBoot = { revision, rows };
+    touchBootCache();
     onBootCache?.(false);
     return cachedBoot;
   });
+
   return {
     configure() {
-      cachedBoot = undefined;
+      clearBootCache();
+      cachedProgress = undefined;
       store.setRevisionBoards(boards());
-      read(() => {
-        const { revision } = store.revision();
-        const rows = store.propertyRows(boards());
-        snapshot(revision, rows);
-        // Boot can reuse the rows read to initialize progress while this revision is still current.
-        configuredRows = { revision, rows };
-      });
     },
     revision: () => store.revision().revision,
     issues(): IssueList {
       const current = boot();
       if (current.list) return current.list;
-      statusByKey.clear();
-      counts.pending = counts.error = counts.complete = 0;
-      const issues = current.rows.map((row) => {
-        const { json, progress } = bootIssue(row);
-        count(row.key, progress);
-        return json;
-      });
-      countedThrough = current.revision;
+      const issues = current.rows.map((row) => bootIssue(row).json);
       return current.list = { revision: current.revision, body: `[${issues.join(",")}]` };
     },
     streamIssues({ board, visible, keys }: BootSelection) {
@@ -127,26 +126,18 @@ export function propertyFeed(
       const { revision, minRevision } = store.revision();
       const health = sync();
       if (!Number.isSafeInteger(after) || after < minRevision || after > revision) {
-        const entries = snapshot(revision);
-        return { kind: "snapshot", revision, entries, progress: progress(), sync: health };
+        const entries = snapshot();
+        return { kind: "snapshot", revision, entries, progress: progress(revision), sync: health };
       }
-      if (after === revision && countedThrough === revision)
-        return { kind: "unchanged", revision, progress: progress(), sync: health };
+      if (after === revision)
+        return { kind: "unchanged", revision, progress: progress(revision), sync: health };
       const entries: PropertyEntries = Object.create(null);
       const removed: string[] = [];
-      if (countedThrough < minRevision) snapshot(revision);
-      if (after < revision || countedThrough < revision) {
-        for (const { key, rev, row } of store.propertyChanges(boards(), Math.min(after, countedThrough))) {
-          const projected = row && projectProperty(row);
-          if (rev > countedThrough) count(key, projected?.status);
-          if (rev <= after) continue;
-          if (projected) entries[key] = projected.entry;
-          else removed.push(key);
-        }
-        countedThrough = revision;
+      for (const { key, row } of store.propertyChanges(boards(), after)) {
+        if (row) entries[key] = projectProperty(row).entry;
+        else removed.push(key);
       }
-      const meta = { revision, progress: progress(), sync: health };
-      return after === revision ? { kind: "unchanged", ...meta } : { kind: "delta", ...meta, entries, removed };
+      return { kind: "delta", revision, entries, removed, progress: progress(revision), sync: health };
     }),
   };
 }

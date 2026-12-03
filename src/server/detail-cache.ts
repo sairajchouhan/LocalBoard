@@ -83,7 +83,7 @@ export function detailCache(db: Database, load: (key: string) => Promise<IssueDe
     if (!raw) return;
     const value = JSON.parse(raw);
     parsed.set(key, { updated: revision.updated, value });
-    if (parsed.size > 32) parsed.delete(parsed.keys().next().value!);
+    if (parsed.size > 8) parsed.delete(parsed.keys().next().value!);
     return value;
   }
   return { read, readParsed };

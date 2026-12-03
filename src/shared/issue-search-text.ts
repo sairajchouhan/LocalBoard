@@ -10,7 +10,12 @@ export const issueCommentText = (issue: Issue, lookup?: SearchTextLookup) =>
   issue.commentText ?? lookup?.get(issue.key)?.[1] ?? "";
 
 type IndexedText = { title: string; text: string; headingEnd: number; descriptionEnd: number };
-const searchIndex = new WeakMap<Issue, IndexedText>();
+let searchIndex = new WeakMap<Issue, IndexedText>();
+
+/** Drops cached lowercased search strings once search surfaces close so large workspaces don't retain a duplicate copy. */
+export function clearSearchIndex() {
+  searchIndex = new WeakMap();
+}
 
 /** The issue store replaces changed records. Unchanged records share their search text across queries and board views. */
 export function indexedIssueText(issue: Issue, lookup?: SearchTextLookup): IndexedText {

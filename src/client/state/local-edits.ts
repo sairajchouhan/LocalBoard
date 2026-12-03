@@ -1,5 +1,5 @@
 import { replaceEqualDeep } from "@tanstack/query-core";
-import { indexedIssueText, type SearchText } from "@/shared/issue-search-text";
+import type { SearchText } from "@/shared/issue-search-text";
 import {
   copyFullField,
   copyIssueField,
@@ -36,6 +36,30 @@ import type { WriteResult } from "./outbox";
 import { get, ME, set } from "./store";
 import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, touch, writeTab } from "./browser-outbox";
 import { queueSave } from "./local-database";
+import { internIssue } from "./issue-intern";
+
+const MAX_FULL_CACHE = 16;
+
+function withBoundedFull(current: Map<string, Full>, key: string, full: Full, selected: string | null): Map<string, Full> {
+  const next = new Map(current);
+  next.delete(key);
+  next.set(key, full);
+  if (next.size <= MAX_FULL_CACHE) return next;
+  for (const [candidate, value] of next) {
+    if (next.size <= MAX_FULL_CACHE) break;
+    if (
+      candidate === key ||
+      candidate === selected ||
+      createdKeys.has(candidate) ||
+      fullFields.get(candidate)?.size ||
+      hasPendingWrite(candidate) ||
+      value.descriptionRejected !== undefined
+    )
+      continue;
+    next.delete(candidate);
+  }
+  return next;
+}
 
 const now = () => new Date().toISOString();
 /** Issue fields (`Issue`) and record fields (`Full.fields`) edited here and not yet Jira's, per issue. */
@@ -231,7 +255,7 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
         if (changedKeys.has(key) || creatingIssue()) heldEntries.add(key);
         else {
           heldEntries.delete(key);
-          (issues ??= new Map(state.issues)).set(key, extra);
+          (issues ??= new Map(state.issues)).set(key, internIssue(extra));
         }
       }
       continue;
@@ -252,7 +276,7 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
       delete extra.statusSince;
       delete extra.started;
     }
-    const next = replaceEqualDeep(issue, { ...issue, ...extra });
+    const next = replaceEqualDeep(issue, internIssue({ ...issue, ...extra }));
     if (next !== issue) (issues ??= new Map(state.issues)).set(key, next);
   }
   // Issues deleted in Jira, or moved off every board. Writes still in flight keep theirs.
@@ -356,7 +380,7 @@ export function mergeFull(key: string, record: Full) {
     };
     const next = replaceEqualDeep(issue, candidate);
     set({
-      full: new Map(state.full).set(key, full),
+      full: withBoundedFull(state.full, key, full, state.selected),
       ...(next !== issue ? { issues: new Map(state.issues).set(key, next) } : {}),
     });
   }
@@ -437,7 +461,6 @@ export function mergeBootSearchText(entries: ReadonlyMap<string, SearchText>) {
     if (desc === issue.description && comments === issue.commentText) continue;
     (issues ??= new Map(state.issues)).set(key, { ...issue, description: desc, commentText: comments });
   }
-  for (const issue of (issues ?? state.issues).values()) indexedIssueText(issue);
   set({ ...(issues && { issues }), searchTextStatus: "ready" });
 }
 

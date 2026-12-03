@@ -517,7 +517,7 @@ export const BoardView = memo(function BoardView({
                   milestone={milestones?.get(c.id)}
                   collapsed={collapsed.includes(c.id)}
                   selected={sections.some((sec) => holding(sec.rows, keyedRowKey, selected)) ? selected : null}
-                  shown={shownVersion}
+                  shown={active ? shownVersion : false}
                   actions={groupActions}
                 />
               );
@@ -592,7 +592,7 @@ export const BoardView = memo(function BoardView({
                               milestone={milestones?.get(col.id)}
                               scroll={d.rows === "none" ? `board-${board.id}-column-${col.id}` : undefined}
                               header={d.rows === "none"}
-                              shown={shownVersion}
+                              shown={active ? shownVersion : false}
                               actions={groupActions}
                             />
                           );

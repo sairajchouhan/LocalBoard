@@ -70,6 +70,7 @@ const db = new Database(cachePath(), { create: true, strict: true });
 // Every open tab re-reads the views when one changes; `notify` is defined below and only runs after a write.
 export const views = viewRepository(db, () => notify("views"));
 db.run("PRAGMA journal_mode = WAL");
+db.run("PRAGMA cache_size = -2000");
 /** Issues and the boards that hold them (an issue is on every board whose filter holds it). */
 const store = issueStore(db);
 /** Bumped when every board needs a full sync on its next turn: "5" came with per-board membership, whose migration kept only
@@ -496,10 +497,8 @@ export async function start() {
   // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
   if (getMeta("slim-version") !== SLIM_VERSION) {
     db.transaction(() => {
-      const rows = db
-        .query<{ key: string; full: string }, []>("SELECT key, full FROM issues")
-        .all();
-      for (const row of rows)
+      const rows = db.query<{ key: string; full: string }, []>("SELECT key, full FROM issues");
+      for (const row of rows.iterate())
         store.replaceSlim(row.key, pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key)));
       setMeta("slim-version", SLIM_VERSION);
     })();

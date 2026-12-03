@@ -73,6 +73,10 @@ export function issueProjection(siteFields: any[] | null) {
       for (const url of text(f.description).match(/https?:\/\/[^\s<>"\]|)]+/g) ?? []) link(url);
       const creator = f.creator ?? f.reporter;
       const prs = pullRequestSummary(f.customfield_10000);
+      const attachments = issueAttachments(i);
+      const milestones = f.fixVersions?.map((v: any) => ({ id: v.id, name: v.name }));
+      const linkList = [...links];
+      const relations = (f.issuelinks ?? []).flatMap((link: any) => linkRelation(link) ?? []);
       return {
         key: i.key,
         summary: f.summary,
@@ -85,7 +89,7 @@ export function issueProjection(siteFields: any[] | null) {
         priority: f.priority?.name,
         assignee: f.assignee && jiraUser(f.assignee),
         labels: f.labels,
-        attachments: issueAttachments(i),
+        attachments: attachments.length ? attachments : undefined,
         parent: f.parent?.key,
         level: f.issuetype?.hierarchyLevel,
         parentLevel: f.parent?.fields?.issuetype?.hierarchyLevel,
@@ -99,20 +103,20 @@ export function issueProjection(siteFields: any[] | null) {
           null,
         created: f.created,
         creator: creator ? jiraUser(creator) : null,
-        due: f.duedate ?? null,
-        watching: f.watches?.isWatching === true,
+        due: f.duedate ?? undefined,
+        watching: f.watches?.isWatching === true ? true : undefined,
         project: f.project
           ? { key: f.project.key, name: f.project.name }
           : { key: i.key.split("-")[0], name: i.key.split("-")[0] },
         description: text(f.description),
         /** Every comment's text, for search only (BJ-27); absent without comments. */
         commentText: (f.comment?.comments ?? []).map((c: any) => text(c.body)).join("\n").trim() || undefined,
-        milestones: f.fixVersions?.map((v: any) => ({ id: v.id, name: v.name })),
+        milestones: milestones?.length ? milestones : undefined,
         prCount: prs?.count,
         prStatus: prs?.status,
         estimate: estimates.map((id) => f[id]).find((v) => typeof v === "number"),
-        links: [...links],
-        relations: (f.issuelinks ?? []).flatMap((link: any) => linkRelation(link) ?? []),
+        links: linkList.length ? linkList : undefined,
+        relations: relations.length ? relations : undefined,
         // Exactly the mirrored fields: a tab clears one a row leaves out (shared/issue-model.ts `MIRRORED_ISSUE_FIELDS`, BJ-394).
       } satisfies Record<SlimField, unknown>;
     },
@@ -120,7 +124,7 @@ export function issueProjection(siteFields: any[] | null) {
 }
 export type IssueProjection = ReturnType<typeof issueProjection>;
 /** Bump when `slim`'s output changes: the mirror re-projects every stored issue on its next start. */
-export const SLIM_VERSION = "14";
+export const SLIM_VERSION = "15";
 
 /** The optional fields persisted by the enrichment worker. */
 export type PropertyEnrichment = Partial<
@@ -135,7 +139,16 @@ export function projectProperty(row: PropertyRow) {
   const slim: Issue = JSON.parse(row.slim);
   const fresh = row.source_updated === slim.updated;
   const data: PropertyEnrichment = fresh && row.data ? JSON.parse(row.data) : {};
-  const { remoteLinks = [], ...extra } = data;
-  const entry = { ...slim, ...extra, links: [...new Set([...(slim.links ?? []), ...remoteLinks])] };
+  const { remoteLinks = [], linkTitles, ...extra } = data;
+  const links = [...new Set([...(slim.links ?? []), ...remoteLinks])];
+  const hasLinkTitles = linkTitles && Object.keys(linkTitles).length > 0;
+  const entry: Issue & { errors?: string[] } = {
+    ...slim,
+    ...extra,
+    ...(row.description !== undefined ? { description: row.description } : {}),
+    ...(row.comment_text ? { commentText: row.comment_text } : {}),
+    ...(hasLinkTitles ? { linkTitles } : {}),
+    links,
+  };
   return { entry, status: !fresh ? "pending" : data.errors?.length ? "error" : "complete" } as const;
 }

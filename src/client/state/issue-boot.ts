@@ -2,6 +2,7 @@ import { ISSUE_BATCH_SIZE, ISSUE_STREAM_TYPE, type IssueBootFrame } from "@/shar
 import type { ResolvedHomePlace } from "@/shared/home-view";
 import type { Board, Issue } from "@/shared/issue-model";
 import type { Preferences } from "@/shared/view-model";
+import { internIssue } from "./issue-intern";
 
 export function issueBootPath(
   address: URL,
@@ -42,9 +43,9 @@ function parseFrame(line: string): IssueBootFrame {
     throw new Error("Invalid issue stream frame");
   if (frame.kind === "initial" && "total" in frame && typeof frame.total === "number" &&
       Number.isSafeInteger(frame.total) && frame.total >= frame.issues.length)
-    return { kind: frame.kind, total: frame.total, issues: frame.issues };
+    return { kind: frame.kind, total: frame.total, issues: frame.issues.map(internIssue) };
   if (frame.kind === "batch" && frame.issues.length > 0 && frame.issues.length <= ISSUE_BATCH_SIZE)
-    return { kind: frame.kind, issues: frame.issues };
+    return { kind: frame.kind, issues: frame.issues.map(internIssue) };
   throw new Error("Invalid issue stream frame");
 }
 
@@ -76,7 +77,7 @@ export async function readIssueBoot(response: Response) {
   if (!response.headers.get("Content-Type")?.startsWith(ISSUE_STREAM_TYPE)) {
     const data: unknown = await response.json();
     if (!Array.isArray(data)) throw new Error("Invalid issue list");
-    const issues: Issue[] = data;
+    const issues: Issue[] = data.map(internIssue);
     return { kind: "list", issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 } as const;
   }
   if (!response.body || !Number.isSafeInteger(revision) || revision <= 0) throw new Error("Missing issue stream revision");

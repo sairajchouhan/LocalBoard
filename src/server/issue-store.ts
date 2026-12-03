@@ -7,7 +7,27 @@ export type PropertyRow = {
   slim: string;
   data: string | null;
   source_updated: string | null;
+  description?: string;
+  comment_text?: string;
 };
+
+/** Separates heavy search text (`description`, `commentText`) out of the `slim` JSON blob so boot/property scans stay small. */
+function splitSlim(slim: unknown): { slim: string; hasText: boolean; description: string; commentText: string } {
+  if (!slim || typeof slim !== "object" || Array.isArray(slim))
+    return { slim: JSON.stringify(slim), hasText: false, description: "", commentText: "" };
+  const record = slim as Record<string, unknown>;
+  const hasDesc = Object.hasOwn(record, "description");
+  const hasComment = Object.hasOwn(record, "commentText");
+  if (!hasDesc && !hasComment)
+    return { slim: JSON.stringify(slim), hasText: false, description: "", commentText: "" };
+  const { description, commentText, ...rest } = record;
+  return {
+    slim: JSON.stringify(rest),
+    hasText: true,
+    description: typeof description === "string" ? description : "",
+    commentText: typeof commentText === "string" ? commentText : "",
+  };
+}
 
 type Held<Row> = Row & { held: string | null };
 
@@ -28,10 +48,12 @@ export function issueStore(db: Database) {
   migrateIssueRevisions(db);
   const upsert = db.query(
     // A poll page fetched before a write must not replace the newer row the write's refresh saved.
-    `INSERT INTO issues (key, slim, full) VALUES ($key, $slim, $full)
+    `INSERT INTO issues (key, slim, full, description, comment_text) VALUES ($key, $slim, $full, $description, $comment_text)
      ON CONFLICT(key) DO UPDATE SET
        slim=CASE WHEN COALESCE(json_extract(excluded.slim,'$.updated'),'')>=COALESCE(json_extract(issues.slim,'$.updated'),'') THEN excluded.slim ELSE issues.slim END,
-       full=CASE WHEN COALESCE(json_extract(excluded.slim,'$.updated'),'')>=COALESCE(json_extract(issues.slim,'$.updated'),'') THEN excluded.full ELSE issues.full END`,
+       full=CASE WHEN COALESCE(json_extract(excluded.slim,'$.updated'),'')>=COALESCE(json_extract(issues.slim,'$.updated'),'') THEN excluded.full ELSE issues.full END,
+       description=CASE WHEN COALESCE(json_extract(excluded.slim,'$.updated'),'')>=COALESCE(json_extract(issues.slim,'$.updated'),'') THEN excluded.description ELSE issues.description END,
+       comment_text=CASE WHEN COALESCE(json_extract(excluded.slim,'$.updated'),'')>=COALESCE(json_extract(issues.slim,'$.updated'),'') THEN excluded.comment_text ELSE issues.comment_text END`,
   );
   const member = db.query<{ seen: number }, [string, number]>("SELECT seen FROM issue_boards WHERE key = ? AND board = ?");
   const see = db.query(
@@ -43,6 +65,7 @@ export function issueStore(db: Database) {
     "SELECT json_extract(slim,'$.updated') AS updated FROM issues WHERE key = ?",
   );
   const updateSlim = db.query("UPDATE issues SET slim = ? WHERE key = ?");
+  const updateSlimWithText = db.query("UPDATE issues SET slim = ?, description = ?, comment_text = ? WHERE key = ?");
   const boardsOf = (key: string) => boardsOfKey.all(key).map((r) => r.board);
   const inList = (boards: readonly number[]) => boards.map((b) => Number(b)).filter(Number.isFinite).join(",") || "NULL";
   const heldBy = (boards: string) =>
@@ -101,10 +124,19 @@ export function issueStore(db: Database) {
     /** Saves the issue's content when it is new or no older than the saved copy. A board's sync says first that the board holds
      *  it (`see`); saved alone, an issue no board holds is kept on none. */
     put(row: { key: string; slim: unknown; full: unknown }) {
-      upsert.run({ key: row.key, slim: JSON.stringify(row.slim), full: JSON.stringify(row.full) });
+      const split = splitSlim(row.slim);
+      upsert.run({
+        key: row.key,
+        slim: split.slim,
+        full: JSON.stringify(row.full),
+        description: split.description,
+        comment_text: split.commentText,
+      });
     },
     replaceSlim(key: string, slim: unknown) {
-      updateSlim.run(JSON.stringify(slim), key);
+      const split = splitSlim(slim);
+      if (split.hasText) updateSlimWithText.run(split.slim, split.description, split.commentText, key);
+      else updateSlim.run(split.slim, key);
     },
     updated: (key: string) => updatedOf.get(key)?.updated ?? "",
     boardsOf,
@@ -172,17 +204,38 @@ export function issueStore(db: Database) {
     slims: (boards: readonly number[]) => listed<{ key: string; slim: string }>(boards, "i.key, i.slim").map((r) => r.slim),
     searchText(boards: readonly number[]): SearchTextEntries {
       const rows = db.query<{ key: string; description: string; comments: string }, []>(
-        `SELECT i.key, COALESCE(json_extract(i.slim, '$.description'), '') AS description,
-                      COALESCE(json_extract(i.slim, '$.commentText'), '') AS comments
-         FROM issues i WHERE (${visible(inList(boards))}) AND (description <> '' OR comments <> '')`,
+        `SELECT i.key, i.description, i.comment_text AS comments
+         FROM issues i WHERE (${visible(inList(boards))}) AND (i.description <> '' OR i.comment_text <> '')`,
       ).all();
       return Object.fromEntries(rows.map(({ key, description, comments }) => [key, [description, comments]]));
     },
-    /** The same issues with what enrichment stored for them (see `propertyEntries`). */
+    /** Enrichment progress computed directly in SQLite without reading or parsing every slim row in JS. */
+    propertyProgress(boards: readonly number[]) {
+      const row = db
+        .query<{ total: number; pending: number; errors: number }, []>(
+          `SELECT
+             count(*) AS total,
+             COALESCE(sum(CASE WHEN p.source_updated IS NULL OR p.source_updated <> COALESCE(json_extract(i.slim, '$.updated'), '') THEN 1 ELSE 0 END), 0) AS pending,
+             COALESCE(sum(CASE WHEN p.source_updated = COALESCE(json_extract(i.slim, '$.updated'), '') AND COALESCE(json_array_length(p.data, '$.errors'), 0) > 0 THEN 1 ELSE 0 END), 0) AS errors
+           FROM issues i
+           LEFT JOIN issue_properties p ON p.key = i.key
+           WHERE ${visible(inList(boards))}`,
+        )
+        .get()!;
+      return { total: row.total, pending: row.pending, completed: row.total - row.pending, errors: row.errors };
+    },
+    /** The same issues with what enrichment stored for them (see `propertyEntries`), without heavy search text. */
     propertyRows: (boards: readonly number[]) =>
       listed<PropertyRow>(
         boards,
         "i.key, i.slim, p.data, p.source_updated",
+        "LEFT JOIN issue_properties p ON p.key = i.key",
+      ),
+    /** Full property rows including search text, used only for the rare full-snapshot poll fallback. */
+    propertyRowsWithText: (boards: readonly number[]) =>
+      listed<PropertyRow>(
+        boards,
+        "i.key, i.slim, i.description, i.comment_text, p.data, p.source_updated",
         "LEFT JOIN issue_properties p ON p.key = i.key",
       ),
     propertyChanges(boards: readonly number[], after: number) {
@@ -190,16 +243,18 @@ export function issueStore(db: Database) {
       const order = boardOrder(boards);
       return db
         .query<Held<Omit<PropertyRow, "slim"> & { slim: string | null; rev: number }>, [number]>(
-          `SELECT r.key, r.rev, i.slim, p.data, p.source_updated, ${heldBy(ids)}
+          `SELECT r.key, r.rev, i.slim, i.description, i.comment_text, p.data, p.source_updated, ${heldBy(ids)}
            FROM issue_revisions r
            LEFT JOIN issues i ON i.key = r.key AND r.deleted = 0 AND (${visible(ids)})
            LEFT JOIN issue_properties p ON p.key = i.key
            WHERE r.rev > ?`,
         )
         .all(after)
-        .map(({ key, rev, slim, data, source_updated, held }) => ({
+        .map(({ key, rev, slim, description, comment_text, data, source_updated, held }) => ({
           key, rev,
-          row: slim === null ? undefined : { key, slim: withBoards(slim, orderedBoards(held, order)), data, source_updated },
+          row: slim === null
+            ? undefined
+            : { key, slim: withBoards(slim, orderedBoards(held, order)), description, comment_text, data, source_updated },
         }));
     },
   };
@@ -225,7 +280,9 @@ export const withBoards = (slim: string, boards: readonly number[]) =>
  * one kept only the last board's claim to a shared issue, so every board needs a full sync to find the rest.
  */
 export function migrateIssueStore(db: Database) {
-  db.run("CREATE TABLE IF NOT EXISTS issues (key TEXT PRIMARY KEY, slim TEXT NOT NULL, full TEXT NOT NULL)");
+  db.run(
+    "CREATE TABLE IF NOT EXISTS issues (key TEXT PRIMARY KEY, slim TEXT NOT NULL, full TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', comment_text TEXT NOT NULL DEFAULT '')",
+  );
   db.run(
     "CREATE TABLE IF NOT EXISTS issue_boards (key TEXT NOT NULL, board INTEGER NOT NULL, seen INTEGER NOT NULL, PRIMARY KEY (key, board)) WITHOUT ROWID",
   );
@@ -234,6 +291,19 @@ export function migrateIssueStore(db: Database) {
     .query<{ name: string }, []>("SELECT name FROM pragma_table_info('issues')")
     .all()
     .map((c) => c.name);
+  if (!columns.includes("description")) {
+    db.transaction(() => {
+      db.run("ALTER TABLE issues ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+      db.run("ALTER TABLE issues ADD COLUMN comment_text TEXT NOT NULL DEFAULT ''");
+      db.run(
+        `UPDATE issues SET
+           description = COALESCE(json_extract(slim, '$.description'), ''),
+           comment_text = COALESCE(json_extract(slim, '$.commentText'), ''),
+           slim = json_remove(slim, '$.description', '$.commentText')
+         WHERE json_type(slim, '$.description') IS NOT NULL OR json_type(slim, '$.commentText') IS NOT NULL`,
+      );
+    })();
+  }
   if (!columns.includes("board")) return false;
   db.transaction(() => {
     db.run("INSERT OR IGNORE INTO issue_boards (key, board, seen) SELECT key, board, seen FROM issues");
@@ -268,8 +338,14 @@ function migrateIssueRevisions(db: Database) {
             ON CONFLICT(key) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted;
         END
       `);
+    db.run("DROP TRIGGER IF EXISTS track_issue_update");
     track("issue_insert", "INSERT ON issues", "NEW.key");
-    track("issue_update", "UPDATE OF slim ON issues", "NEW.key", "OLD.slim IS NOT NEW.slim");
+    track(
+      "issue_update",
+      "UPDATE OF slim, description, comment_text ON issues",
+      "NEW.key",
+      "OLD.slim IS NOT NEW.slim OR OLD.description IS NOT NEW.description OR OLD.comment_text IS NOT NEW.comment_text",
+    );
     track("issue_delete", "DELETE ON issues", "OLD.key", "", 1);
     track("board_insert", "INSERT ON issue_boards", "NEW.key", "EXISTS (SELECT 1 FROM issues WHERE key = NEW.key)");
     track("board_delete", "DELETE ON issue_boards", "OLD.key", "EXISTS (SELECT 1 FROM issues WHERE key = OLD.key)");

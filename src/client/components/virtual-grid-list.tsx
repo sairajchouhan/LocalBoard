@@ -3,6 +3,7 @@ import {
   memo,
   startTransition,
   use,
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -402,6 +403,13 @@ function GridListWindow<T>({
     return result;
   }, [keys, heights, estimate]);
   const isShown = shown !== false;
+  const [rowsMounted, setRowsMounted] = useState(isShown);
+  if (isShown && !rowsMounted) setRowsMounted(true);
+  useEffect(() => {
+    if (isShown) return;
+    const timer = setTimeout(() => startTransition(() => setRowsMounted(false)), 150);
+    return () => clearTimeout(timer);
+  }, [isShown]);
   const mounted = range ?? (column && isShown && typeof window !== "undefined"
     ? windowOf(offsets, 0, window.innerHeight)
     : null);
@@ -554,16 +562,29 @@ function GridListWindow<T>({
     },
   });
 
-  // Every item is in the collection, each its own memoised element: a scroll, a measure or a selection never builds it again.
+  // Only mount rows in the visible window (plus selected/focused/dragged pinned rows) into React Aria's collection,
+  // avoiding thousands of offscreen GridListItem fibers and collection nodes on large boards. When the list is on a hidden
+  // board/screen (`!isShown`), unmount its rows while keeping measured heights and scroll position intact.
   const draggable = !!drop;
+  const visibleIndices = useMemo(
+    () =>
+      rowsMounted
+        ? mountedIndices(
+            start,
+            end,
+            [own, focused, ...dragged].map((key) => (key == null ? -1 : (index.get(key) ?? -1))),
+          )
+        : [],
+    [rowsMounted, start, end, own, focused, dragged, index],
+  );
   // A row re-renders only when its own selected or dragged state flips; memoising the list keeps hides/scrolls from recreating elements.
   const rows = useMemo(
     () =>
-      items.map((item, i) => (
+      visibleIndices.map((i) => (
         <Row
           key={keys[i]}
           id={keys[i]!}
-          item={item}
+          item={items[i]!}
           text={itemText}
           subscribeText={subscribeText}
           className={rowClassName}
@@ -573,7 +594,7 @@ function GridListWindow<T>({
           content={children}
         />
       )),
-    [items, keys, itemText, subscribeText, rowClassName, draggable, chosen, dragged, children],
+    [visibleIndices, items, keys, itemText, subscribeText, rowClassName, draggable, chosen, dragged, children],
   );
   return (
     <div

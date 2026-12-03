@@ -15,8 +15,9 @@ import { queryClient, get, set, subscribe, useStore, type State } from "./store"
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
 import { useEffect } from "react";
-import type { SearchText } from "@/shared/issue-search-text";
+import { clearSearchIndex, type SearchText } from "@/shared/issue-search-text";
 import { readIssueBoot } from "./issue-boot";
+import { internIssue } from "./issue-intern";
 
 /** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
 export const pollDelay = (failed: boolean, pending = 0, connected = false): number | false =>
@@ -59,7 +60,10 @@ export function startPoll(effects: MirrorEffects) {
       if (result.isError && problem !== get().syncProblem) set({ syncProblem: problem });
     });
     listen();
-    subscribe(listen);
+    subscribe(() => {
+      listen();
+      syncSearchIndexRetention();
+    });
     document.addEventListener("visibilitychange", listen);
   }
 }
@@ -84,6 +88,26 @@ let events: EventSource | undefined,
   seenInboxVersion: number | undefined,
   needsCatchupOnHello = false,
   missedEvents = true;
+let searchIndexEvictTimer: ReturnType<typeof setTimeout> | undefined;
+function syncSearchIndexRetention() {
+  const { overlay, findInView } = get();
+  const active = overlay === "search" || overlay === "palette" || findInView;
+  if (active) {
+    if (searchIndexEvictTimer) {
+      clearTimeout(searchIndexEvictTimer);
+      searchIndexEvictTimer = undefined;
+    }
+    return;
+  }
+  if (!searchIndexEvictTimer) {
+    searchIndexEvictTimer = setTimeout(() => {
+      searchIndexEvictTimer = undefined;
+      const current = get();
+      if (current.overlay !== "search" && current.overlay !== "palette" && !current.findInView)
+        clearSearchIndex();
+    }, 2000);
+  }
+}
 function listen() {
   const hidden = document.visibilityState !== "visible";
   const { panel, selected } = get();
@@ -225,7 +249,7 @@ export const fetchJson = <T>(path: string) => json<T>(path);
 export async function fetchIssueList() {
   const response = await read("/api/issues");
   const revision = Number(response.headers.get("X-Mirror-Revision"));
-  const issues: Issue[] = await response.json();
+  const issues: Issue[] = ((await response.json()) as Issue[]).map(internIssue);
   return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
 }
 export const fetchBoardIssueBoot = async (path: string) =>
@@ -401,12 +425,9 @@ let searchTextRequest: Promise<void> | undefined;
 let searchBoot = 0;
 
 export function scheduleSearchText() {
-  const boot = ++searchBoot;
+  ++searchBoot;
   searchTextRequest = undefined;
   set({ searchTextStatus: "idle" });
-  setTimeout(() => {
-    if (searchBoot === boot) void loadSearchText().catch(() => {});
-  }, 1500);
 }
 
 function isSearchText(value: unknown): value is SearchText {

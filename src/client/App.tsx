@@ -6,6 +6,7 @@ import { AppRouterProvider } from "@/client/features/navigation/app-link";
 import { ReminderPicker, ReminderDelivery } from "@/client/features/reminders/reminders";
 import { InboxPushDelivery } from "@/client/features/inbox/desktop-notifications";
 import { get, useStore } from "@/client/state/store";
+import { countRender } from "@/client/lib/render-counts";
 import type { Board } from "@/shared/issue-model";
 import { chunkReload } from "@/client/lib/chunk-reload";
 import { loadable, preloadAtIdle } from "@/client/lib/loadable";
@@ -149,6 +150,7 @@ const overlayLabel = (overlay: string | null) => (overlay ? overlay[0]!.toUpperC
  *  `children` is the matched route: a side panel, an issue page or a document. It reads no selection: j/k re-renders the
  *  boards and the overlay host, never the sidebar or the chrome. */
 function Shell({ children }: { children: ReactNode }) {
+  countRender("Shell");
   const boards = useStore((s) => s.boards);
   const covered = useStore(boardsCovered);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
@@ -195,6 +197,7 @@ const boardsCovered = (s: ReturnType<typeof get>) =>
 
 /** Boards opened this session stay mounted (hidden) so switching back is instant; only the active one shows the selection. */
 const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; covered: boolean }) {
+  countRender("Boards");
   const boardId = useStore((s) => s.board);
   const selected = useStore((s) => s.selected);
   // Adjusted during render.
@@ -224,6 +227,7 @@ const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; cove
 
 /** The overlay open now; a render error in it, above its own surface's boundary too, closes it with a toast. */
 function Overlays() {
+  countRender("Overlays");
   const overlay = useStore((s) => s.overlay);
   // A menu opened by a shortcut over a sub-issue row changes that row's issue; with no overlay open, nothing is read.
   const target = useStore((s) => (s.overlay ? (s.target ?? s.selected) : null));

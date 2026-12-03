@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ComponentProps,
   type FocusEvent,
   type KeyboardEvent,
@@ -341,6 +342,7 @@ function GridListWindow<T>({
   items,
   itemKey,
   itemText,
+  subscribeText,
   rowClassName,
   selected,
   selectedKeys,
@@ -354,10 +356,12 @@ function GridListWindow<T>({
   children,
 }: {
   "aria-label": string;
-  items: T[];
+  items: readonly T[];
   itemKey: (item: T) => string;
   /** A row's accessible name. */
   itemText: (item: T) => string;
+  /** Optional external-store subscribe function when `itemText` reads live store data per row. */
+  subscribeText?: (onStoreChange: () => void) => () => void;
   /** Each row's own classes, around its content (a card's 8px gap). */
   rowClassName?: string;
   /** The app's selected item (Linear's focused one): kept mounted, scrolled to, and shown selected. */
@@ -561,6 +565,7 @@ function GridListWindow<T>({
           id={keys[i]!}
           item={item}
           text={itemText}
+          subscribeText={subscribeText}
           className={rowClassName}
           draggable={draggable}
           chosen={chosen.has(keys[i]!)}
@@ -568,7 +573,7 @@ function GridListWindow<T>({
           content={children}
         />
       )),
-    [items, keys, itemText, rowClassName, draggable, chosen, dragged, children],
+    [items, keys, itemText, subscribeText, rowClassName, draggable, chosen, dragged, children],
   );
   return (
     <div
@@ -615,10 +620,13 @@ function GridListWindow<T>({
 
 const GROW = { flexGrow: 1 };
 
+const NOOP_SUBSCRIBE = () => () => {};
+
 type RowProps<T> = {
   id: string;
   item: T;
   text: (item: T) => string;
+  subscribeText?: (onStoreChange: () => void) => () => void;
   className?: string;
   draggable: boolean;
   /** In the app's selection: drawn as React Aria draws its own (`data-selected`, `aria-selected`). */
@@ -632,7 +640,42 @@ type RowProps<T> = {
  *  unchanged item never tells React Aria's collection anything new. Draggable rows carry React Aria's drag button, visually
  *  hidden, for screen readers; the keyboard moves rows with the app's ⌥ arrow commands, as Linear's board does. React Aria
  *  writes its own `data-selected` and `data-dragging` last, so the row's element (`render`) sets the app's over them. */
-const Row = memo(function Row<T>({ id, item, text, className, draggable, chosen, dragging, content }: RowProps<T>) {
+const RowElement = memo(function RowElement<T>({
+  domProps,
+  item,
+  text,
+  subscribeText,
+  chosen,
+  dragging,
+}: {
+  domProps: Record<string, unknown>;
+  item: T;
+  text: (item: T) => string;
+  subscribeText?: (onStoreChange: () => void) => () => void;
+  chosen: boolean;
+  dragging: boolean;
+}) {
+  const readText = () => text(item);
+  const textValue = useSyncExternalStore(subscribeText ?? NOOP_SUBSCRIBE, readText, readText);
+  return (
+    <div
+      {...domProps}
+      aria-label={subscribeText ? textValue : (domProps["aria-label"] as string | undefined)}
+      data-selected={chosen || undefined}
+      aria-selected={chosen}
+      data-dragging={dragging || (domProps as { "data-dragging"?: boolean })["data-dragging"] || undefined}
+    />
+  );
+}) as <T>(props: {
+  domProps: Record<string, unknown>;
+  item: T;
+  text: (item: T) => string;
+  subscribeText?: (onStoreChange: () => void) => () => void;
+  chosen: boolean;
+  dragging: boolean;
+}) => ReactNode;
+
+const Row = memo(function Row<T>({ id, item, text, subscribeText, className, draggable, chosen, dragging, content }: RowProps<T>) {
   return (
     <GridListItem
       id={id}
@@ -640,11 +683,13 @@ const Row = memo(function Row<T>({ id, item, text, className, draggable, chosen,
       textValue={text(item)}
       className={`ui-virtual-row ${className ?? ""}`}
       render={(props) => (
-        <div
-          {...props}
-          data-selected={chosen || undefined}
-          aria-selected={chosen}
-          data-dragging={dragging || (props as { "data-dragging"?: boolean })["data-dragging"] || undefined}
+        <RowElement
+          domProps={props as Record<string, unknown>}
+          item={item}
+          text={text}
+          subscribeText={subscribeText}
+          chosen={chosen}
+          dragging={dragging}
         />
       )}
     >

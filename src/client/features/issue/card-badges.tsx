@@ -10,7 +10,8 @@ import { SiteIcon } from "@/client/components/link-icon";
 import { ActionMenu, ContextMenu, type ActionEntry } from "@/client/components/action-menu";
 import { hotkeyOf } from "@/client/features/navigation/shortcuts";
 import { COPY_FAILED, showNotification } from "@/client/state/app-notifications";
-import { useStore } from "@/client/state/store";
+import { get, useStore } from "@/client/state/store";
+import { countRender } from "@/client/lib/render-counts";
 import { useCommand } from "@/client/features/navigation/commands";
 import { fetchPullRequests, prefetchPullRequests, usePullRequests } from "@/client/state/pull-requests";
 import type { Issue } from "@/shared/issue-model";
@@ -276,6 +277,7 @@ export const pullRequestBadgeReads = (issue: Pick<Issue, "prCount" | "prNumber" 
  *  the same. Hover shows the card. One pull request's badge opens Linear's pull request menu on right-click, at the pointer, in place
  *  of the card's issue menu (`wO` with `lhn`); several leave the right-click to the card. */
 export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "board" | "list" }) {
+  countRender("PullRequestBadge", issue.key);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const linked = linkedPullRequestEntries(issue);
   const { data, isError } = usePullRequests(issue, pullRequestBadgeReads(issue) || linked.length > 0);
@@ -362,24 +364,27 @@ const PullRequestNumberRoom = () => (
  * (Linear's `Ir` titled "Sub-issue"); with more, the action's name and ⌘⇧↓ as the tooltip.
  */
 export function SubIssueBadge({ issue, layout }: { issue: Issue; layout: "board" | "list" }) {
-  const count = useStore((s) => subIssueCount(s.issues, s.boards, issue.key, layout === "board" ? "children" : "descendants"));
-  const children = useStore((s) => childrenByParent(s.issues).get(issue.key));
+  countRender("SubIssueBadge", issue.key);
+  const scope = layout === "board" ? "children" : "descendants";
+  const done = useStore((s) => subIssueCount(s.issues, s.boards, issue.key, scope)?.done ?? -1);
+  const total = useStore((s) => subIssueCount(s.issues, s.boards, issue.key, scope)?.total ?? 0);
+  // A count of one, at either depth, is one direct sub-issue; only subscribe to that single child when total === 1.
+  const only = useStore((s) => (total === 1 ? childrenByParent(s.issues).get(issue.key)?.[0] : undefined));
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (!count) return null;
-  // A count of one, at either depth, is one direct sub-issue.
-  const only = count.total === 1 ? children?.[0] : undefined;
+  if (!total) return null;
   const badge = (
     <SubIssueProgressButton
       variant="badge"
-      completed={count.done}
-      total={count.total}
-      aria-label={`Sub-issues of ${issue.key}: ${count.done} of ${count.total} done`}
+      completed={done}
+      total={total}
+      aria-label={`Sub-issues of ${issue.key}: ${done} of ${total} done`}
       aria-haspopup="dialog"
       aria-expanded={!!anchor}
       title={only ? undefined : shortcutTitle("Open sub-issue…", hotkeyOf("child-open"))}
       onClick={(e) => {
         if (anchor) return setAnchor(null);
         // Linear opens a lone direct sub-issue on a click, and lists it when the keyboard pressed the badge (`keyboardInvoked`).
+        const children = childrenByParent(get().issues).get(issue.key);
         if (children?.length === 1 && e.detail > 0) openSubIssue(children[0]!, issue.key);
         else setAnchor(e.currentTarget);
       }}

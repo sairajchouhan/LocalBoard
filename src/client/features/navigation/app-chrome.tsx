@@ -13,6 +13,7 @@ import { isMyIssues } from "./navigation";
 import { PERSON_TABS } from "@/shared/people";
 import { Icon } from "@/client/components/icons";
 import { set, timed, useStore } from "@/client/state/store";
+import { countRender } from "@/client/lib/render-counts";
 import { actions, beginCreateInView } from "@/client/state/issue-actions";
 import { retryLocalStorage } from "@/client/state/app-load";
 import { dismissWriteError } from "@/client/state/jira-sync";
@@ -109,6 +110,7 @@ export const spaceTip = (name: string, index: number) => sidebarTip(name, hotkey
 
 /** Memoised: it reads no selection, so j/k and an overlay opening never re-render it. */
 export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
+  countRender("Sidebar");
   const spaces = useSidebarOrder("spaces", boards);
   const views = useSidebarOrder("views", useSavedViews());
   const hidden = useStore((s) => s.sidebarHidden);
@@ -602,7 +604,8 @@ function ViewTab({ on, onClick, children }: { on: boolean; onClick: () => void; 
   );
 }
 
-export function BoardHeader() {
+export const BoardHeader = memo(function BoardHeader() {
+  countRender("BoardHeader");
   const activeView = useActiveView();
   const savedViews = useSavedViews();
   const board = useStore((s) => s.boards.find((b) => b.id === s.board));
@@ -719,7 +722,7 @@ export function BoardHeader() {
       {board && <ViewFilterBar board={board} />}
     </header>
   );
-}
+});
 
 // --- board ---
 

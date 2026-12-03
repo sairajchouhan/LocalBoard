@@ -151,14 +151,16 @@ export function restoreSnapshots(keys: string[], snapshots: Snapshot[]) {
 
 /** Jira's remote links as link resources. A writable site takes Jira's set (unless a write is queued); a read-only one only adds links it lacks. */
 export function withJiraLinks(
-  resources: Issue["resources"] = [],
+  resources: Issue["resources"],
   links: { url: string; title: string }[] | undefined,
   replace: boolean,
 ): Issue["resources"] {
   if (!links) return resources;
+  const list = resources ?? [];
+  if (!links.length && !list.length) return resources;
   const jira = new Map(links.map((l) => [l.url, l])),
     have = new Set<string>();
-  const kept = resources.flatMap((r) => {
+  const kept = list.flatMap((r) => {
     if (r.kind === "document" || !r.url) return [r];
     const link = jira.get(r.url);
     if (!link) return replace ? [] : [r];
@@ -333,28 +335,31 @@ export function mergeFull(key: string, record: Full) {
     full = { ...full, descriptionBase: local.descriptionBase };
   needsFullRefresh.delete(key);
   const issue = state.issues.get(key);
-  if (issue)
+  if (issue) {
+    const candidate: Issue = {
+      ...issue,
+      ...(hasPendingWrite(key)
+        ? {}
+        : { resources: withJiraLinks(issue.resources, full.remotelinks, state.writable) }),
+      ...(full.fields.comment
+        ? {
+            comments: visibleCommentTotal(
+              full.fields.comment.total ?? (full.fields.comment.comments ?? []).length,
+              full.fields.comment.comments ?? [],
+              issue.commentStates,
+            ),
+          }
+        : {}),
+      ...(!localFields.get(key)?.has("description")
+        ? { description: adfToText(full.fields.description) }
+        : {}),
+    };
+    const next = replaceEqualDeep(issue, candidate);
     set({
       full: new Map(state.full).set(key, full),
-      issues: new Map(state.issues).set(key, {
-        ...issue,
-        ...(hasPendingWrite(key)
-          ? {}
-          : { resources: withJiraLinks(issue.resources, full.remotelinks, state.writable) }),
-        ...(full.fields.comment
-          ? {
-              comments: visibleCommentTotal(
-                full.fields.comment.total ?? (full.fields.comment.comments ?? []).length,
-                full.fields.comment.comments ?? [],
-                issue.commentStates,
-              ),
-            }
-          : {}),
-        ...(!localFields.get(key)?.has("description")
-          ? { description: adfToText(full.fields.description) }
-          : {}),
-      }),
+      ...(next !== issue ? { issues: new Map(state.issues).set(key, next) } : {}),
     });
+  }
 }
 
 // --- Writes to Jira ---

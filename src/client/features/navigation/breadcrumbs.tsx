@@ -14,6 +14,7 @@ import { IconButton } from "@/client/components/button";
 import { ContextMenu } from "@/client/components/action-menu";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { set, useStore, issueBoardId, issueBoard } from "@/client/state/store";
+import { countRender } from "@/client/lib/render-counts";
 import { issueStatus } from "@/shared/board-catalog";
 import { issueURL } from "@/client/features/issue/issue-urls";
 import { copyEntries, issueBreadcrumbEntries } from "@/client/features/issue/issue-menu";
@@ -302,13 +303,9 @@ type ListCrumb =
   | { kind: "personal"; label: string };
 function useListCrumb(): ListCrumb {
   const mine = useStore((s) => s.mine);
-  const person = useStore((s) => s.person);
-  const issues = useStore((s) => s.issues);
   // Open user's page names its person, as Linear's profile does; mine is My issues.
-  const personal = useMemo(
-    () => (person ? personName(issues.values(), person) : "My issues"),
-    [person, issues],
-  );
+  // Derive the primitive label in the selector so board/view renders never re-run on unrelated issue updates.
+  const personal = useStore((s) => (s.person ? personName(s.issues.values(), s.person) : "My issues"));
   const activeView = useActiveView();
   const draft = useStore((s) => s.editorDraft);
   const saved = useSavedViews().find((v) => v.id === draft?.id);
@@ -319,6 +316,7 @@ function useListCrumb(): ListCrumb {
 
 /** A board, My issues, a person's issues or a view: `Space`, `Space › View`, or `My issues`. */
 export function BoardBreadcrumbs({ board }: { board: Board }) {
+  countRender("BoardBreadcrumbs");
   const list = useListCrumb();
   return (
     <CrumbBar>

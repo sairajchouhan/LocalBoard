@@ -4,7 +4,8 @@ import { favoritePlace } from "@/client/features/navigation/sidebar-active";
 import { useState, type ReactNode } from "react";
 import { Icon } from "@/client/components/icons";
 import { Avatar } from "@/client/components/avatar";
-import { ME, useStore } from "@/client/state/store";
+import { get, ME, useStore } from "@/client/state/store";
+import { countRender } from "@/client/lib/render-counts";
 import { moveFavorite } from "@/client/features/navigation/favorites";
 import { boardURL, favoriteEntries } from "@/client/features/navigation/sidebar-menus";
 import { placeURL } from "@/client/features/navigation/app-navigation";
@@ -28,8 +29,25 @@ import { FavoriteHoverCard, FavoriteIcon } from "@/client/features/navigation/fa
 import { SavedViewIcon } from "./saved-view-icon";
 export { SavedViewIcon };
 export function ViewFavorites({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+  countRender("ViewFavorites");
   const favorites = useStore(s => s.favorites), views = useSavedViews();
-  const boards = useStore(s => s.boards), issues = useStore(s => s.issues), current = useStore(s => s.board);
+  const boards = useStore(s => s.boards), current = useStore(s => s.board);
+  // Subscribe only to the issues/documents actually in favorites, so editing or moving other issues never re-renders the sidebar.
+  useStore((s) => {
+    let sig = "";
+    for (const id of s.favorites) {
+      if (id.startsWith("view:") || id.startsWith("board:")) continue;
+      if (id.startsWith("document:")) {
+        const doc = findIssueDocument(s.issues.values(), id.slice(9));
+        sig += `|doc:${id}:${doc?.issue.key ?? ""}:${doc?.resource.title ?? ""}:${doc?.resource.updated ?? ""}`;
+      } else {
+        const issue = s.issues.get(id);
+        sig += `|iss:${id}:${issue ? `${issue.updated}:${issue.summary}:${issue.status}:${issue.type ?? ""}:${issue.priority ?? ""}:${issue.boards.join(",")}` : ""}`;
+      }
+    }
+    return sig;
+  });
+  const issues = get().issues;
   const rows = favorites.flatMap(id => {
     const view = views.find(v => `view:${v.id}` === id);
     const document = id.startsWith("document:") ? findIssueDocument(issues.values(), id.slice(9)) : undefined;

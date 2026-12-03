@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ActionMenu, type ActionEntry } from "@/client/components/action-menu";
-import { Button } from "@/client/components/button";
+import { Button, IconButton } from "@/client/components/button";
 import { DisplayProperties, SelectRow, ViewOptions } from "@/client/components/display-options";
 import { FilterBar, FilterBlock } from "@/client/components/filter-block";
 import { Icon, type IconName } from "@/client/components/icons";
@@ -30,17 +30,16 @@ export function EpicDisplayButton({ display, onChange }: { display: EpicDisplay;
   const patch = (change: Partial<EpicDisplay>) => onChange({ ...display, ...change });
   return (
     <>
-      <Button
+      <IconButton
         ref={trigger}
-        variant="secondary"
-        size="small"
-        aria-label="Display options"
+        label="Display options"
+        tooltip="Display options"
         aria-expanded={open}
-        icon={<Icon name="display" />}
+        variant="muted"
         onClick={() => ui.send({ type: "toolbar.toggle", toolbar: "display" })}
       >
-        Display
-      </Button>
+        <Icon name="display" />
+      </IconButton>
       {open && (
         <ViewOptions.Popover label="Display options" trigger={trigger} close={closeDisplay}>
           <ViewOptions.Content>
@@ -146,19 +145,17 @@ export function EpicFilters({
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Temporary filters">
-      <Button
+      <IconButton
         ref={trigger}
-        variant="secondary"
-        size="small"
-        aria-label="Add filter"
-        aria-expanded={menu?.kind === "add"}
-        icon={<Icon name="filter" />}
+        label="Add filter"
         tooltip="Filter"
         shortcut="F"
+        aria-expanded={menu?.kind === "add"}
+        variant="muted"
         onClick={(event) => setMenu({ kind: "add", anchor: event.currentTarget })}
       >
-        Filter
-      </Button>
+        <Icon name="filter" />
+      </IconButton>
       {filters.length > 0 && (
         <FilterBar.Blocks>
           {filters.map((filter) => {

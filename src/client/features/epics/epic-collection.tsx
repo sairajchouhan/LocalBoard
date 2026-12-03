@@ -1,6 +1,6 @@
 import { memo, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Avatar } from "@/client/components/avatar";
-import { Badge, IconMenuButton } from "@/client/components/badge";
+import { IconMenuButton } from "@/client/components/badge";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { DueIcon, Icon, PriorityIcon, ProgressRing, StatusIcon } from "@/client/components/icons";
 import { SectionDisclosure } from "@/client/components/section-disclosure";
@@ -22,9 +22,9 @@ function listColumns(properties: EpicDisplay["properties"]): Column[] {
   const columns = [NAME_COLUMN];
   if (properties.includes("priority")) columns.push({ name: "Priority", width: 64, sort: "priority" });
   if (properties.includes("lead")) columns.push({ name: "Lead", width: 44 });
-  if (properties.includes("due")) columns.push({ name: "Target date", width: 100, sort: "due" });
-  if (properties.includes("status")) columns.push({ name: "Status", width: properties.includes("issues") ? 205 : 118, sort: "status" });
-  else if (properties.includes("issues")) columns.push({ name: "Issues", width: 108 });
+  if (properties.includes("due")) columns.push({ name: "Target date", width: 108, sort: "due" });
+  if (properties.includes("issues")) columns.push({ name: "Issues", width: 56 });
+  if (properties.includes("status")) columns.push({ name: "Status", width: 156, sort: "status" });
   return columns;
 }
 
@@ -163,8 +163,8 @@ const EpicItem = memo(function EpicItem({
       }}
       onContextMenu={(event) => openOptions(event, key)}
       className={card
-        ? "relative flex flex-col gap-3 rounded-lg border border-line bg-panel px-3 py-3 text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel"
-        : `relative ${LIST_GRID} min-h-11 border-b border-line text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel`}
+        ? "group relative flex flex-col gap-3 rounded-lg border border-line bg-panel px-3 py-3 text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel"
+        : `group relative ${LIST_GRID} min-h-11 text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel`}
       style={card ? undefined : { gridTemplateColumns }}
     >
       <EpicLink ref={(node) => register(key, node)} row={row} properties={properties} card={card} />
@@ -201,15 +201,15 @@ function EpicLink({
             <EntityIdentifier className="shrink-0 text-fg-3">{epic.key}</EntityIdentifier>
           )}
           {properties.includes("milestone") && milestone && (
-            <Badge
+            <span
               data-epic-milestones={milestones.length}
-              className="max-w-36"
+              className="flex min-w-0 max-w-48 items-center gap-1.5 text-xs text-fg-3"
               title={milestones.map(({ name, progress }) => `${name} · ${progressOf(progress).percent} · ${progress.done} of ${progress.total} issues complete`).join("\n")}
             >
-              <Badge.Icon><Icon name="milestone" /></Badge.Icon>
-              <Badge.Text>{milestone.name}</Badge.Text>
-              {milestones.length > 1 && <span className="shrink-0 text-fg-3">+{milestones.length - 1}</span>}
-            </Badge>
+              <span className="flex shrink-0"><Icon name="milestone" /></span>
+              <span className="truncate">{milestone.name}</span>
+              {milestones.length > 1 && <span className="shrink-0">+{milestones.length - 1}</span>}
+            </span>
           )}
         </span>
       )}
@@ -245,16 +245,6 @@ function EpicProperties({ row: { epic, status, progress }, properties, card }: {
   const shown = progressOf(progress);
   const showStatus = properties.includes("status");
   const showIssues = properties.includes("issues");
-  const progressLabel = `${shown.total} ${shown.total === 1 ? "issue" : "issues"}`;
-  const progressContent = (
-    <span className="flex shrink-0 items-center gap-1 text-fg-3 tabular-nums">
-      <span className="flex items-center gap-1" data-epic-progress={shown.percent}>
-        <ProgressRing value={shown.value} />
-        {shown.percent}
-      </span>
-      <span>{progressLabel}</span>
-    </span>
-  );
   const controls = (
     <>
       {properties.includes("priority") && (
@@ -272,19 +262,29 @@ function EpicProperties({ row: { epic, status, progress }, properties, card }: {
           <span className="flex items-center gap-1 whitespace-nowrap" data-epic-due={epic.due ?? undefined}>
             {epic.due ? (
               <><DueIcon due={epic.due} resolved={epic.resolved} />{shortDate(epic.due)}</>
-            ) : <span className="text-fg-3"><Icon name="calendar" /></span>}
+            ) : <span className="text-fg-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"><Icon name="calendar" /></span>}
           </span>
         </EpicField>
       )}
-      {showStatus ? (
+      {showIssues && (
+        <span className="text-xs text-fg-2 tabular-nums" title={`${progress.done} of ${shown.total} issues complete`}>
+          {shown.total}
+        </span>
+      )}
+      {showStatus && (
         <EpicField epic={epic} field="status" label="Status" title={status?.name ?? "Set status"}>
           <span className="flex min-w-0 items-center gap-1.5">
             {status ? <StatusIcon status={status} /> : <Icon name="status" />}
             <span className="truncate">{status?.name ?? "Unknown"}</span>
-            {showIssues && progressContent}
+            {showIssues && (
+              <span className="flex shrink-0 items-center gap-1 text-fg-3 tabular-nums" data-epic-progress={shown.percent}>
+                <ProgressRing value={shown.value} />
+                {shown.percent}
+              </span>
+            )}
           </span>
         </EpicField>
-      ) : showIssues && <span className="text-xs">{progressContent}</span>}
+      )}
     </>
   );
   const hasControls = showStatus || showIssues || properties.some((p) => p === "priority" || p === "lead" || p === "due");

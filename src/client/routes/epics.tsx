@@ -67,12 +67,14 @@ export function EpicsScreen() {
         <PageHeader className="gap-1">
           <SidebarToggle />
           <Text as="h2" variant="smallPlus" color="base" className="px-2.5">Epics</Text>
-          <span className="rounded-md bg-btn px-2.5 py-1 text-xs font-medium text-fg-2" aria-current="page">All epics</span>
           <NewEpicButton namespace={namespace} />
         </PageHeader>
-        <div className="flex min-h-10 items-start gap-2 border-b border-line px-3 py-2">
+        <div className="flex min-h-10 items-center gap-2 border-b border-line px-4 py-1.5">
+          <Button variant="tab" size="medium" aria-pressed={true} data-active="" className="shrink-0">
+            All epics
+          </Button>
           <EpicFilters rows={rows} filters={filters} onChange={setFilters} />
-          <div className="ml-auto flex shrink-0 items-center gap-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <FindField.Presence open={finding}>
               <FindField
                 ref={findRef}

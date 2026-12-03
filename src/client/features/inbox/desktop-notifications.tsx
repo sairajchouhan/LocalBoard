@@ -13,6 +13,67 @@ export type PushPermission = NotificationPermission | "unsupported";
 export const pushPermission = (): PushPermission =>
   typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
+let swRegistration: Promise<ServiceWorkerRegistration | null> | undefined;
+let swMessageBound = false;
+
+/** Registers Localboard's notification-only Service Worker (`/sw.js`) so Chrome uses persistent worker notifications. */
+async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  if (!swMessageBound) {
+    swMessageBound = true;
+    navigator.serviceWorker.addEventListener("message", (event) => {
+      const data = (event as MessageEvent).data as { type?: string; item?: InboxItem } | undefined;
+      if (data?.type === "open-push" && data.item) {
+        window.focus();
+        openPush(data.item);
+      }
+    });
+  }
+  swRegistration ??= navigator.serviceWorker
+    .register("/sw.js")
+    .then(async (reg) => {
+      try {
+        await navigator.serviceWorker.ready;
+      } catch {
+        /* use returned registration */
+      }
+      return reg;
+    })
+    .catch(() => {
+      swRegistration = undefined;
+      return null;
+    });
+  return swRegistration;
+}
+
+type DesktopNotifyOptions = NotificationOptions & {
+  renotify?: boolean;
+  item?: InboxItem;
+};
+
+/** Delivers an OS notification via ServiceWorkerRegistration.showNotification when available (Chrome's reliable worker path),
+ *  falling back to `new Notification` where Service Workers aren't available (e.g. unit tests). */
+export async function postDesktopNotification(title: string, options: DesktopNotifyOptions = {}): Promise<"worker" | "window"> {
+  const { item, ...rest } = options;
+  const safeTitle = title || "Localboard";
+  const reg = await ensureNotificationWorker();
+  if (reg?.showNotification) {
+    await reg.showNotification(safeTitle, {
+      ...rest,
+      ...(item ? { data: { item } } : {}),
+    });
+    return "worker";
+  }
+  const note = new Notification(safeTitle, rest);
+  note.onclick = (event) => {
+    event.preventDefault();
+    window.focus();
+    note.close();
+    if (item) openPush(item);
+  };
+  return "window";
+}
+
 /** Linear's `subscribeUser`: turning desktop notifications on is what asks the browser, so the prompt follows a click. When
  *  the browser refuses, Linear's "Error subscribing" toast says where to allow it, and the setting stays off. */
 export async function enableDesktopNotifications() {
@@ -20,19 +81,10 @@ export async function enableDesktopNotifications() {
   if (permission === "default") permission = await Notification.requestPermission();
   if (permission === "granted") {
     inbox.changePush({ enabled: true });
-    try {
-      const note = new Notification("Localboard", {
-        body: "Desktop notifications are enabled.",
-        tag: "localboard-test",
-      });
-      note.onclick = (event) => {
-        event.preventDefault();
-        window.focus();
-        note.close();
-      };
-    } catch {
-      /* browser/OS blocked constructor */
-    }
+    void postDesktopNotification("Localboard", {
+      body: "Desktop notifications are enabled.",
+      tag: `localboard-enabled-${Date.now()}`,
+    }).catch(() => {});
     return;
   }
   showNotification({
@@ -55,23 +107,18 @@ export async function sendTestDesktopNotification() {
     return;
   }
   try {
-    const note = new Notification("Localboard", {
+    const channel = await postDesktopNotification("Localboard", {
       body: "Desktop notifications are working.",
-      tag: "localboard-test",
+      tag: `localboard-test-${Date.now()}`,
     });
-    note.onclick = (event) => {
-      event.preventDefault();
-      window.focus();
-      note.close();
-    };
     showNotification({
-      text: "Test notification sent",
+      text: `Test notification sent (${channel})`,
       detail: "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
     });
-  } catch {
+  } catch (error) {
     showNotification({
       text: "Could not send notification",
-      detail: "Check browser and OS notification settings for Google Chrome.",
+      detail: error instanceof Error ? error.message : "Check browser and OS notification settings for Google Chrome.",
     });
   }
 }
@@ -94,18 +141,12 @@ function openPush(item: InboxItem) {
 
 function show(push: Push) {
   const { title, body } = pushContent(push);
-  try {
-    // One per row: a newer notification on the same issue replaces the last one, in every tab, instead of stacking.
-    const note = new Notification(title || "Localboard", { body, tag: push.item.id });
-    note.onclick = (event) => {
-      event.preventDefault();
-      window.focus();
-      note.close();
-      openPush(push.item);
-    };
-  } catch {
-    /* ignore OS/browser notification errors so remaining pushes still attempt */
-  }
+  void postDesktopNotification(title, {
+    body,
+    tag: push.item.id,
+    renotify: true,
+    item: push.item,
+  }).catch(() => {});
 }
 
 const CLAIMS = () => `localboard:inbox-pushed:v1:${get().namespace}`;
@@ -158,6 +199,9 @@ export function shouldDeliverDesktopPush(
  *  `newPushes` lets through, unless this tab is actively focused on the Inbox itself. */
 export function InboxPushDelivery() {
   const { data, dataUpdatedAt } = useFeed("all");
+  useEffect(() => {
+    if (pushPermission() === "granted") void ensureNotificationWorker();
+  }, []);
   useEffect(() => {
     // The feed shown from storage at load isn't Jira's yet.
     if (!dataUpdatedAt) return;

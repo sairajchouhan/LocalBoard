@@ -15,6 +15,25 @@ import { localWritableOnly, retryWriteResponse, writeJsonResponse } from "./writ
 const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
 
+/** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications. */
+const NOTIFICATION_SW = `self.addEventListener("install", () => { self.skipWaiting(); });
+self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const item = event.notification.data && event.notification.data.item;
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
+      const target = list.find((c) => c.focused) || list[0];
+      if (target) {
+        if (item) target.postMessage({ type: "open-push", item });
+        return target.focus();
+      }
+      return self.clients.openWindow("/");
+    }),
+  );
+});
+`;
+
 export type UploadedAttachmentResult = {
   id: string;
   found: boolean;
@@ -146,6 +165,15 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     localWritableOnly(deps.canWrite, handler);
 
   return localApiRoutes({
+    "/sw.js": localOnly(
+      () =>
+        new Response(NOTIFICATION_SW, {
+          headers: {
+            "Content-Type": "application/javascript; charset=utf-8",
+            "Cache-Control": "no-cache",
+          },
+        }),
+    ),
     "/*": deps.index,
     "/api/views": localOnly(async (req: Request) =>
       deps.views.handle(req, (await deps.clientInfo()).namespace),

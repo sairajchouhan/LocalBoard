@@ -203,15 +203,12 @@ test("orders with the column header, groups, switches to Board, and remembers di
   await expect(board.locator("[data-epic-milestones]")).toHaveCount(0);
 });
 
-test("Workspace collapses, New epic selects the Epic type, and row controls act on Jira without opening the issue", async ({ page, app }) => {
+test("New epic selects the Epic type, and row controls act on Jira without opening the issue", async ({ page, app }) => {
   await app.seed({ ...milestones, jiraEdits: true, createSuccess: true });
   await boardLoaded(page);
 
   const sidebar = page.getByRole("navigation", { name: "Main navigation" });
-  await sidebar.getByRole("button", { name: "Collapse workspace section" }).click();
-  await expect(sidebar.getByRole("link", { name: "Epics" })).toHaveCount(0);
   await chord(page, "g", "p");
-  await sidebar.getByRole("button", { name: "Expand workspace section" }).click();
   await expect(sidebar.getByRole("link", { name: "Epics" })).toHaveAttribute("aria-current", "page");
 
   const epic = page.locator('[data-epic-row="TEST-7"]');

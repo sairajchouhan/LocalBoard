@@ -19,6 +19,7 @@ import { MilestoneSummaryText } from "@/client/features/views/milestone-summary"
 import { milestoneSummaries, versionById, type MilestoneSummary } from "@/shared/milestones";
 import {
   memo,
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -47,14 +48,17 @@ import {
   drawnGroups,
   groupLayout,
   groupVisibility,
+  boardIssues,
+  hiddenByDisplay,
   layoutOrder,
   listRows,
-  selectIssues,
-  displayHiddenCount,
+  listSections,
   resultsFeedback,
   statusDuration,
   type Bucket,
   type Display,
+  type FilterGroup,
+  type Preferences,
   type Property,
 } from "@/shared/view-model";
 import { BoardDetails, GroupMenu, groupMenuEntries } from "@/client/features/issue/personal-controls";
@@ -69,9 +73,51 @@ import { dropAll, dropPlan } from "./board-drop";
 import "./board-column.css";
 import { onBoard } from "@/shared/board-membership";
 import { issueKeyURL } from "@/client/features/issue/issue-urls";
+/** How long the j/k selection rests before its details and its neighbours' load: stepping through cards fires no reads. */
+const PREFETCH_DELAY = 150;
+const NO_ISSUES: ReadonlyMap<string, Issue> = new Map();
+
+/** What a board derives its groups from. */
+type Inputs = {
+  issues: ReadonlyMap<string, Issue>;
+  board: Board;
+  prefs: Preferences;
+  who: false | ((i: Issue) => boolean);
+  mine: boolean;
+  query: string;
+  personal: boolean;
+  activeView: ReturnType<typeof useActiveView>;
+  overlay: FilterGroup;
+  options: ReturnType<typeof get>["options"];
+};
+
+/** The inputs a board derives from: the live ones while it shows, else the ones it last showed with (no issues before it
+ *  first shows). A hidden board re-derives nothing on a store change, and keeps its DOM, scroll and measured rows, until it
+ *  shows again; then it takes the live inputs in the same render (a render-phase update), deriving them once. */
+function useShownInputs(shown: boolean, live: Inputs): Inputs {
+  const [held, hold] = useState(() => (shown ? live : { ...live, issues: NO_ISSUES }));
+  if (shown && (Object.keys(live) as (keyof Inputs)[]).some((key) => live[key] !== held[key])) hold(live);
+  return held;
+}
+
+/** `selected` when `items` hold it, else null: a list without the selection renders nothing new as it moves elsewhere. */
+const holding = <T,>(items: readonly T[], key: (item: T) => string, selected: string | null) =>
+  selected !== null && items.some((item) => key(item) === selected) ? selected : null;
+const listRowKey = (row: { issue: Issue }) => row.issue.key;
+
+/** What a board's groups and cards do, stable while its groups are: j/k re-renders only the lists that hold the selection. */
+type BoardActions = {
+  hide: (id: string) => void;
+  collapse: (id: string) => void;
+  /** Every group takes the opposite of this one's state (Collapse all, ⌥-click). */
+  collapseAll: (from: string) => void;
+  create: (col: Bucket, lane?: Bucket) => void;
+  drop: (col: Bucket, lane: Bucket | undefined, cell: Issue[], dropped: string[], before?: string) => void;
+};
+
 // Memoised: an overlay opening (⌘K) re-renders App, and must not re-render every board.
 export const BoardView = memo(function BoardView({
-  board,
+  board: source,
   active,
   shown,
   selected,
@@ -81,40 +127,54 @@ export const BoardView = memo(function BoardView({
   shown: boolean;
   selected: string | null;
 }) {
-  const issues = useStore((s) => s.issues);
-  const personal = useStore(isMyIssues);
+  const liveIssues = useStore((s) => s.issues);
+  const livePersonal = useStore(isMyIssues);
   const boards = useStore(s => s.boards);
-  board = useMemo(() => personal ? myIssuesBoard(boards, board) : board, [personal, boards, board]);
-  const activeView = useActiveView();
+  const liveBoard = useMemo(() => livePersonal ? myIssuesBoard(boards, source) : source, [livePersonal, boards, source]);
+  const liveView = useActiveView();
   const draft = useStore(s => s.editorDraft);
   const editedView = useStore(s => s.savedViews.find(v => v.id === draft?.id));
-  const detailView = draft && editedView ? { ...editedView, ...draft, id: editedView.id } : activeView;
-  const overlay = useOverlayFilters();
-  const mine = useEffectiveMine();
+  const liveOverlay = useOverlayFilters();
+  const liveMine = useEffectiveMine();
   const person = useStore((s) => s.person);
   const personTab = useStore((s) => s.personTab);
   // The personal page lists the open person's tab: my Assigned issues by default (BJ-28), or another user's (BJ-77).
-  const who = useMemo(
-    () => (personal ? personIssues(person ?? ME.id, personTab, ME.id) : false),
-    [personal, person, personTab],
+  const liveWho = useMemo(
+    () => (livePersonal ? personIssues(person ?? ME.id, personTab, ME.id) : false),
+    [livePersonal, person, personTab],
   );
-  const query = useStore((s) => s.query);
+  const liveQuery = useStore((s) => s.query);
   const details = useStore((s) => s.details);
   const panel = useStore((s) => s.panel);
-  const prefs = useEffectiveSettings(board.id);
+  const livePrefs = useEffectiveSettings(liveBoard.id);
+  const liveOptions = useStore((s) => s.options);
+  const { issues, board, prefs, who, mine, query, personal, activeView, overlay, options } = useShownInputs(shown, {
+    issues: liveIssues,
+    board: liveBoard,
+    prefs: livePrefs,
+    who: liveWho,
+    mine: liveMine,
+    query: liveQuery,
+    personal: livePersonal,
+    activeView: liveView,
+    overlay: liveOverlay,
+    options: liveOptions,
+  });
+  const detailView = draft && editedView ? { ...editedView, ...draft, id: editedView.id } : activeView;
   const d = prefs.display;
   const [hiddenOpen, setHiddenOpen] = useState(true);
   const all = useMemo(() => [...issues.values()], [issues]);
-  const visible = useMemo(
-    () => selectIssues(all, board, prefs, who || mine, query, ME.id, Date.now(), personal),
+  // One pass over the issues: the visible ones in order, and those the display options alone hide.
+  const selection = useMemo(
+    () => boardIssues(all, board, prefs, who || mine, query, ME.id, Date.now(), personal),
     [all, board, prefs, who, mine, query, personal],
   );
+  const visible = selection.visible;
   const universe = useMemo(() => personal ? all : all.filter((i) => onBoard(i, board.id)), [all, board.id, personal]);
   const columns = useMemo(
     () => boardColumns(visible, board, prefs, universe),
     [visible, board, prefs, universe],
   );
-  const options = useStore((s) => s.options);
   // A milestone group's header names its release date and how much of it is done, over the page's every issue.
   const milestones = useMemo(
     () => (d.columns === "milestone" ? milestoneSummaries(columns.map((c) => c.id), universe, board, options) : undefined),
@@ -127,6 +187,8 @@ export const BoardView = memo(function BoardView({
     () => ({ ...groups, ...groupLayout(groups.show, visible, board, d, universe) }),
     [groups, visible, board, d, universe],
   );
+  // A list's rows, nested sub-issues included, built once for what it draws and for the prefetch order.
+  const listed = useMemo(() => listSections(layout, prefs, universe), [layout, prefs, universe]);
   // The Group ordering panel lists the groups this view shows (Linear's ViewOptionsGroupsContext), even while a filter
   // leaves none to draw.
   useRegisterViewGroups(
@@ -138,42 +200,66 @@ export const BoardView = memo(function BoardView({
     [all, board, prefs, activeView, overlay, query, mine, who],
   );
   // One answer for what the results say; any zero state (all but a partial result) stands in for the groups.
-  const displayHidden = useMemo(
-    () => displayHiddenCount(all, board, prefs, who || mine, query, ME.id, Date.now(), personal),
-    [all, board, prefs, who, mine, query, personal],
-  );
+  const displayHidden = useMemo(() => hiddenByDisplay(selection.eligible, groups.show), [selection, groups]);
   const page: ResultPage = activeView ? "view" : personal ? "person" : "tab";
   const result = resultFeedback(visible.length, feedback.baseline, page, feedback.temporary, displayHidden);
   const zeroState = !!result && result.kind !== "partial";
-  const { hidden, hiddenIds, show } = drawnGroups(layout, zeroState);
+  const { hidden, hiddenIds, show } = useMemo(() => drawnGroups(layout, zeroState), [layout, zeroState]);
   // The prefetch order follows the cards and rows just laid out, so which groups show is decided once.
-  const order = useMemo(() => layoutOrder(layout.show, layout, prefs, universe), [layout, prefs, universe]);
+  const order = useMemo(() => layoutOrder(layout.show, layout, prefs, universe, listed), [layout, prefs, universe, listed]);
   useEffect(() => {
     if (!active || !selected) return;
-    if (!get().fullErrors.get(selected)) loadFull(selected);
+    const key = selected;
+    // An open issue loads at once (its route preloads it too); a j/k step waits for the keys to rest.
+    if (get().panel && !get().fullErrors.get(key)) void loadFull(key);
     // The j/k selection is the issue likely to open next: its history too, once the keys stop (only the selection's, not its
     // neighbours': each is a Jira changelog read).
-    historyWarmer.warmSoon(selected);
-    const flat = order.flat();
-    const i = flat.findIndex((x) => x.key === selected);
-    if (i >= 0)
-      for (const offset of [-2, -1, 1, 2]) {
-        const near = flat[i + offset];
-        if (near) loadFull(near.key);
-      }
+    historyWarmer.warmSoon(key);
+    const timer = setTimeout(() => {
+      if (!get().fullErrors.get(key)) void loadFull(key);
+      const flat = order.flat();
+      const i = flat.findIndex((x) => x.key === key);
+      if (i >= 0)
+        for (const offset of [-2, -1, 1, 2]) {
+          const near = flat[i + offset];
+          if (near) void loadFull(near.key);
+        }
+    }, PREFETCH_DELAY);
+    return () => clearTimeout(timer);
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
-  const hide = (id: string) =>
-    hideGroup(board.id, id);
+  const groupActions = useMemo<BoardActions>(
+    () => ({
+      hide: (id) => hideGroup(board.id, id),
+      collapse: (id) => toggleCollapsed(board.id, [id]),
+      collapseAll: (from) => toggleAllCollapsed(board.id, show.map((g) => g.id), from),
+      create: (bucket, lane) =>
+        beginCreateInView({
+          ...draftForGroup(d.columns, bucket.id, board, universe, prefs.scope),
+          ...(lane ? draftForGroup(d.rows, lane.id, board, universe, prefs.scope) : {}),
+        }),
+      drop: (col, row, cell, dropped, before) => {
+        // Milestones are read-only here: a card reorders within its milestone group but never moves into another one.
+        const keys = dropped.filter(
+          (key) =>
+            (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
+            (!row || d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
+        );
+        const groups = [{ by: d.columns, id: col.id }];
+        if (row && d.rows !== "none") groups.push({ by: d.rows, id: row.id });
+        const now = get().issues;
+        dropAll(
+          dropPlan(cell, keys, before, { manual: d.ordering === "manual", descending: d.descending }, now),
+          ({ key, ...place }) => actions.drop(key, personal ? issueBoardId(now.get(key)) : board.id, groups, place),
+          record,
+        );
+      },
+    }),
+    [board, d, universe, prefs.scope, personal, show],
+  );
   // Linear offers Show only for a column the user hid; an empty column comes back only through Show empty columns.
   const reveal = (id: string) => showGroup(board.id, id);
-  const collapse = (id: string) => toggleCollapsed(board.id, [id]);
-  const createIn = (bucket: Bucket, row?: Bucket) =>
-    beginCreateInView({
-      ...draftForGroup(d.columns, bucket.id, board, universe, prefs.scope),
-      ...(row ? draftForGroup(d.rows, row.id, board, universe, prefs.scope) : {}),
-    });
   const clearAll = () => {
     clearFilters(board.id);
     ui.send({ type: "query.set", query: "" });
@@ -185,21 +271,6 @@ export const BoardView = memo(function BoardView({
     ? <PersonEmptyState tab={personTab} person={person} />
     : <ScopeEmptyState scope={prefs.scope} />;
   const results = <ResultsFeedback feedback={result} empty={empty} clear={clearAll} layout={d.layout} />;
-  const dropInto = (col: Bucket, row: Bucket | undefined, cell: Issue[], dropped: string[], before?: string) => {
-    // Milestones are read-only here: a card reorders within its milestone group but never moves into another one.
-    const keys = dropped.filter(
-      (key) =>
-        (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
-        (!row || d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
-    );
-    const groups = [{ by: d.columns, id: col.id }];
-    if (row && d.rows !== "none") groups.push({ by: d.rows, id: row.id });
-    dropAll(
-      dropPlan(cell, keys, before, { manual: d.ordering === "manual", descending: d.descending }, issues),
-      ({ key, ...place }) => actions.drop(key, personal ? issueBoardId(issues.get(key)) : board.id, groups, place),
-      record,
-    );
-  };
   const boardScroller = useRef<HTMLDivElement>(null);
   useDragAutoScroll(boardScroller);
   return (
@@ -212,39 +283,18 @@ export const BoardView = memo(function BoardView({
                 it (ListCell's header row `marginBottom: e.marginBottom ?? 2`), and each group and sub-group ends on a 2px padding,
                 collapsed or not. The scroller pads 0 above the first header and 8px below the last row (live). */}
             {show.map((c, ci) => (
-              <section key={c.id} className="pb-0.5">
-                <GroupHeading
-                  bucket={c}
-                  onDropIssues={keys => dropInto(c, undefined, c.issues, keys, c.issues[0]?.key)}
-                  display={d}
-                  milestone={milestones?.get(c.id)}
-                  collapsed={collapsed.includes(c.id)}
-                  toggle={() => collapse(c.id)}
-                  toggleAll={() => toggleAllCollapsed(board.id, show.map((g) => g.id), c.id)}
-                  hide={() => hide(c.id)}
-                  create={() => createIn(c)}
-                />
-                {!collapsed.includes(c.id) &&
-                  layout.sections[ci]!.map((r) => (
-                      <div key={r.id} className={d.rows !== "none" ? "pb-0.5" : undefined}>
-                        {/* Linear's sub-group divider is listHeaderHeight tall too (IssueList `heightPerLevel` [36, 36, 44]) and,
-                            with `stickyHeaderLevels: 1`, scrolls with its rows: only the group header sticks. */}
-                        {d.rows !== "none" && (
-                          <GroupDrop onDropIssues={keys => dropInto(c, r, r.issues, keys, r.issues[0]?.key)} aria-label={r.name} data-list-subgroup={r.name} className="mb-0.5 flex h-9 items-center border-b border-line bg-col px-8 text-[12px] text-fg-3">
-                            {r.name} <span className="ml-2">{r.issues.length}</span>
-                          </GroupDrop>
-                        )}
-                        <IssueList
-                          label={d.rows !== "none" ? `${c.name}, ${r.name}` : c.name}
-                          issues={r.issues}
-                          onDrop={(cell, keys, before) => dropInto(c, r, cell, keys, before)}
-                          universe={universe}
-                          display={d}
-                          selected={selected}
-                        />
-                      </div>
-                    ))}
-              </section>
+              <ListGroup
+                key={c.id}
+                bucket={c}
+                sections={layout.sections[ci]!}
+                listed={listed[ci]!}
+                display={d}
+                milestone={milestones?.get(c.id)}
+                collapsed={collapsed.includes(c.id)}
+                selected={listed[ci]!.some((rows) => holding(rows, listRowKey, selected)) ? selected : null}
+                shown={shown}
+                actions={groupActions}
+              />
             ))}
             {/* Linear's list footer scrolls with the rows, right after the last one. */}
             {visible.length > 0 && results}
@@ -271,8 +321,7 @@ export const BoardView = memo(function BoardView({
                           count={col.issues.length}
                           display={d}
                           milestone={milestones?.get(col.id)}
-                          hide={() => hide(col.id)}
-                          create={() => createIn(col)}
+                          actions={groupActions}
                         />
                       </div>
                     ))}
@@ -295,7 +344,7 @@ export const BoardView = memo(function BoardView({
                               label={`New issue in ${row.name}`}
                               variant="muted"
                               size="small"
-                              onClick={() => createIn(show[0]!, row)}
+                              onClick={() => groupActions.create(show[0]!, row)}
                             >
                               <Icon name="plus" />
                             </IconButton>
@@ -307,16 +356,16 @@ export const BoardView = memo(function BoardView({
                           <ColumnView
                             key={col.id}
                             bucket={col}
+                            lane={row}
                             label={d.rows !== "none" ? `${col.name}, ${row.name}` : col.name}
                             issues={layout.cells[ri]![ci]!}
-                            selected={selected}
+                            selected={holding(layout.cells[ri]![ci]!, issueKey, selected)}
                             display={d}
                             milestone={milestones?.get(col.id)}
                             scroll={d.rows === "none" ? `board-${board.id}-column-${col.id}` : undefined}
                             header={d.rows === "none"}
-                            hide={() => hide(col.id)}
-                            create={() => createIn(col, d.rows === "none" ? undefined : row)}
-                            onDrop={(keys, before) => dropInto(col, row, layout.cells[ri]![ci]!, keys, before)}
+                            shown={shown}
+                            actions={groupActions}
                           />
                         ))}
                       </div>
@@ -486,6 +535,71 @@ function GroupDrop({ onDropIssues, ...props }: DropZoneProps & { onDropIssues: (
   />;
 }
 
+/** A list group: its header and, unless collapsed, its sub-groups' rows. Memoised, so j/k re-renders only the group that
+ *  holds the selection. */
+const ListGroup = memo(function ListGroup({
+  bucket: c,
+  sections,
+  listed,
+  display: d,
+  milestone,
+  collapsed,
+  selected,
+  shown,
+  actions,
+}: {
+  bucket: Bucket;
+  sections: Bucket[];
+  /** Each section's rows (listSections). */
+  listed: ListRow[][];
+  display: Display;
+  milestone?: MilestoneSummary;
+  collapsed: boolean;
+  selected: string | null;
+  /** The board shows: each list measures its window again as it does. */
+  shown: boolean;
+  actions: BoardActions;
+}) {
+  return (
+    <section className="pb-0.5">
+      <GroupHeading
+        bucket={c}
+        onDropIssues={keys => actions.drop(c, undefined, c.issues, keys, c.issues[0]?.key)}
+        display={d}
+        milestone={milestone}
+        collapsed={collapsed}
+        toggle={() => actions.collapse(c.id)}
+        toggleAll={() => actions.collapseAll(c.id)}
+        hide={() => actions.hide(c.id)}
+        create={() => actions.create(c)}
+      />
+      {!collapsed &&
+        sections.map((r, ri) => (
+            <div key={r.id} className={d.rows !== "none" ? "pb-0.5" : undefined}>
+              {/* Linear's sub-group divider is listHeaderHeight tall too (IssueList `heightPerLevel` [36, 36, 44]) and,
+                  with `stickyHeaderLevels: 1`, scrolls with its rows: only the group header sticks. */}
+              {d.rows !== "none" && (
+                <GroupDrop onDropIssues={keys => actions.drop(c, r, r.issues, keys, r.issues[0]?.key)} aria-label={r.name} data-list-subgroup={r.name} className="mb-0.5 flex h-9 items-center border-b border-line bg-col px-8 text-[12px] text-fg-3">
+                  {r.name} <span className="ml-2">{r.issues.length}</span>
+                </GroupDrop>
+              )}
+              <IssueList
+                label={d.rows !== "none" ? `${c.name}, ${r.name}` : c.name}
+                col={c}
+                lane={r}
+                issues={r.issues}
+                rows={listed[ri]!}
+                display={d}
+                selected={holding(listed[ri]!, listRowKey, selected)}
+                shown={shown}
+                actions={actions}
+              />
+            </div>
+          ))}
+    </section>
+  );
+});
+
 /** A list group's header; right-click opens Linear's list group menu (useListContextualActions `h`). Linear's list header has no ⋯.
  *  ⌥-click toggles every group from this one's state; the chevron's tooltip says so (CollapseListGroupButton `x`, `S`).
  *  It is `listHeaderHeight` (36px, startup-root `CM`) tall and sticks to the top of the list while its rows scroll under it
@@ -554,25 +668,33 @@ const issueKey = (issue: Issue) => issue.key;
 /** A row's accessible name: the issue's key and summary. */
 const issueText = (issue: Issue) => `${issue.key} ${issue.summary}`;
 
-function IssueList({
+type ListRow = ReturnType<typeof listRows>[number];
+
+const IssueList = memo(function IssueList({
   label,
+  col,
+  lane,
   issues,
-  universe,
+  rows,
   display,
   selected,
-  onDrop,
+  shown,
+  actions,
 }: {
-  onDrop: (cell: Issue[], keys: string[], before?: string) => void;
   label: string;
+  col: Bucket;
+  lane: Bucket;
+  /** The section's own issues; `rows` may add nested children shown from other groups. */
   issues: Issue[];
-  universe: Issue[];
+  rows: ListRow[];
   display: Display;
   selected: string | null;
+  shown: boolean;
+  actions: BoardActions;
 }) {
-  const rows = useMemo(() => listRows(issues, universe, display.subIssues ? display.nested : "none"), [issues, universe, display.subIssues, display.nested]);
   // A group's "Select all" shows on its rows as the selection does.
   const columnSelection = useStore((s) => s.columnSelection);
-  const drop: ListDrop = {
+  const drop = useMemo<ListDrop>(() => ({
     type: ISSUE_DRAG,
     onDrop(keys, before) {
       // A nested child shown from another group cannot anchor this group's Jira rank.
@@ -580,7 +702,7 @@ function IssueList({
       const cell = rows.map(row => row.issue).filter(issue => members.has(issue));
       const at = rows.findIndex(row => row.issue.key === before);
       const anchor = at < 0 ? undefined : rows.slice(at).find(row => members.has(row.issue))?.issue.key;
-      onDrop(cell, keys, anchor);
+      actions.drop(col, lane, cell, keys, anchor);
     },
     clearSelection: clearColumnSelection,
     link: issueKeyURL,
@@ -592,31 +714,31 @@ function IssueList({
         </div>
       );
     },
-  };
+  }), [issues, rows, col, lane, actions]);
+  const row = useCallback(({ issue, depth }: ListRow) => <IssueRow issue={issue} display={display} depth={depth} />, [display]);
   return (
     <VirtualGridList aria-label={label} items={rows} itemKey={rowKey} itemText={rowText}
-      selected={selected} selectedKeys={columnSelection} estimate={44} drop={drop} onRowKeyDown={issueKeys}>
-      {({ issue, depth }) => <IssueRow issue={issue} display={display} depth={depth} />}
+      selected={selected} selectedKeys={columnSelection} estimate={44} drop={drop} onRowKeyDown={issueKeys} shown={shown}>
+      {row}
     </VirtualGridList>
   );
-}
+});
 
 /** A board column's header: its ⋯ and a right-click on it open the same menu (Linear's `qu`, its info area wrapped by `Gd`). */
-function ColumnHeading({
+const ColumnHeading = memo(function ColumnHeading({
   bucket,
   count,
   display,
   milestone,
-  hide,
-  create,
+  actions,
 }: {
   bucket: Bucket;
   count: number;
   display: Display;
   milestone?: MilestoneSummary;
-  hide: () => void;
-  create: () => void;
+  actions: BoardActions;
 }) {
+  const hide = () => actions.hide(bucket.id);
   const entries = () =>
     groupMenuEntries({ unit: "column", issues: bucket.issues, hide, completed: bucket.status?.category === "done", display });
   return (
@@ -632,13 +754,13 @@ function ColumnHeading({
         </Text>
         {milestone && <MilestoneSummaryText summary={milestone} />}
         <GroupMenu name={bucket.name} entries={entries} />
-        <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create} className="-ml-1.5">
+        <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={() => actions.create(bucket)} className="-ml-1.5">
           <Icon name="plus" />
         </IconButton>
       </h2>
     </ContextMenu>
   );
-}
+});
 
 /** Where every board card can be dragged to: any column or swimlane cell of the board. */
 const ISSUE_DRAG = "application/x-localboard-issue";
@@ -646,21 +768,24 @@ const ISSUE_DRAG = "application/x-localboard-issue";
 /** Linear's `clearSelection`: the board's multi-selection (a column's "Select all") goes. */
 const clearColumnSelection = () => set({ columnSelection: new Set() });
 
-/** `header={false}` in swimlanes: Linear shows one sticky header row above all lanes. */
-function ColumnView({
+/** `header={false}` in swimlanes: Linear shows one sticky header row above all lanes. Memoised, so j/k re-renders only the
+ *  columns the selection leaves or enters. */
+const ColumnView = memo(function ColumnView({
   bucket,
+  lane,
   label,
   issues,
   selected,
   display,
   milestone,
   scroll,
-  onDrop,
-  hide,
-  create,
+  shown,
+  actions,
   header = true,
 }: {
   bucket: Bucket;
+  /** The swimlane the cards are in; the one lane of every visible issue without swimlanes. */
+  lane: Bucket;
   milestone?: MilestoneSummary;
   /** The cards' list name: the column, and the lane in swimlanes. */
   label: string;
@@ -669,20 +794,26 @@ function ColumnView({
   display: Display;
   /** The column scrolls on its own (no swimlanes); Back restores it under this id. */
   scroll?: string;
-  /** Dropped cards land before `before`, or at the end. */
-  onDrop: (keys: string[], before: string | undefined) => void;
-  hide: () => void;
-  create: () => void;
+  /** The board shows: the list measures its window again as it does. */
+  shown: boolean;
+  actions: BoardActions;
   header?: boolean;
 }) {
   const columnSelection = useStore((s) => s.columnSelection);
-  const drop: ListDrop = {
+  const drop = useMemo<ListDrop>(() => ({
     type: ISSUE_DRAG,
-    onDrop,
+    // Dropped cards land before `before`, or at the end.
+    onDrop: (keys, before) => actions.drop(bucket, lane, issues, keys, before),
     renderPreview: (keys) => <CardPreview issues={keys.flatMap((key) => get().issues.get(key) ?? [])} display={display} />,
     clearSelection: clearColumnSelection,
     link: issueKeyURL,
-  };
+  }), [actions, bucket, lane, issues, display]);
+  const swimlane = display.rows !== "none";
+  const footer = useMemo(
+    () => <AddIssueSlot onClick={() => actions.create(bucket, swimlane ? lane : undefined)} />,
+    [actions, bucket, lane, swimlane],
+  );
+  const card = useCallback((issue: Issue) => <BoardCard issue={issue} display={display} />, [display]);
   return (
     <section data-board-column={bucket.name} className="board-column flex w-[340px] shrink-0 flex-col rounded-t-[5px]">
       {header && (
@@ -691,8 +822,7 @@ function ColumnView({
           count={issues.length}
           display={display}
           milestone={milestone}
-          hide={hide}
-          create={create}
+          actions={actions}
         />
       )}
       <div
@@ -711,14 +841,15 @@ function ColumnView({
           drop={drop}
           onRowKeyDown={issueKeys}
           className="flex-1"
-          footer={<AddIssueSlot onClick={create} />}
+          footer={footer}
+          shown={shown}
         >
-          {(issue) => <BoardCard issue={issue} display={display} />}
+          {card}
         </VirtualGridList>
       </div>
     </section>
   );
-}
+});
 
 /** Linear's column foot (IssueList `rl` around `sl`), right after the last card: a full-width 28px pill holding only a plus,
  *  shown while the pointer is over the column; every column's is "Add new issue" (board-column.css). */

@@ -800,18 +800,52 @@ export function selectIssues(
   now = Date.now(),
   acrossBoards = false,
 ): Issue[] {
-  const d = prefs.display;
-  const q = query.trim().toLowerCase();
-  // "Show sub-issues" hides parent issues' children only; an issue in an epic is in a project, not a sub-issue.
+  return boardIssues(all, board, prefs, mine, query, me, now, acrossBoards).visible;
+}
+
+/** One pass over the issues for a board: `visible`, the issues it lists in display order, and `eligible`, every issue its
+ *  filters, scope and search keep before the display options (Show sub-issues, Completed issues) narrow them, unordered. */
+export function boardIssues(
+  all: Issue[],
+  board: Board,
+  prefs: Preferences,
+  mine: boolean | ((i: Issue) => boolean),
+  query: string,
+  me: string,
+  now = Date.now(),
+  acrossBoards = false,
+): { visible: Issue[]; eligible: Issue[] } {
+  const eligible = matchingIssues(all, board, prefs, mine, query, me, now, acrossBoards);
+  return { visible: sortIssues(eligible.filter(displayedBy(all, board, prefs.display, now)), board, prefs.display), eligible };
+}
+
+/** Whether the display options list an issue: "Show sub-issues" hides parent issues' children only (an issue in an epic is
+ *  in a project, not a sub-issue), and Completed issues keeps Done ones by how recently they closed. */
+function displayedBy(all: Issue[], board: Board, d: Display, now: number) {
   const lookup = lookupIn(all);
-  const items = all.filter(
+  return (i: Issue) =>
+    (d.subIssues || !parentOf(i, lookup)) &&
+    (statusById(board, i.status)?.category !== "done" || d.completedIssues === "all" ||
+      (d.completedIssues !== "none" && Date.parse(i.resolved ?? i.statusSince ?? "") >=
+        now - ({ day: 1, week: 7, month: 30 }[d.completedIssues] ?? 0) * 86400000));
+}
+
+/** The issues a board's filters, scope, search and `mine` keep, in mirror order: the display options aside. */
+function matchingIssues(
+  all: Issue[],
+  board: Board,
+  prefs: Preferences,
+  mine: boolean | ((i: Issue) => boolean),
+  query: string,
+  me: string,
+  now: number,
+  acrossBoards: boolean,
+): Issue[] {
+  const q = query.trim().toLowerCase();
+  return all.filter(
     (i) =>
       // My issues and a person's page reach across boards, but an issue kept on no board (BJ-341) is in no list: it opens by key.
       (acrossBoards ? i.boards.length > 0 : onBoard(i, board.id)) &&
-      (d.subIssues || !parentOf(i, lookup)) &&
-      (statusById(board, i.status)?.category !== "done" || d.completedIssues === "all" ||
-        (d.completedIssues !== "none" && Date.parse(i.resolved ?? i.statusSince ?? "") >=
-          now - ({ day: 1, week: 7, month: 30 }[d.completedIssues] ?? 0) * 86400000)) &&
       (prefs.scope === "all" ||
         (prefs.scope === "backlog"
           ? isBacklog(i, board)
@@ -820,6 +854,10 @@ export function selectIssues(
       (!q || `${i.key} ${i.summary}`.toLowerCase().includes(q)) &&
       matchesFilters(i, prefs.filters, all, me, now),
   );
+}
+
+/** Sorts `items` in place by the display's ordering, Done issues last-completed first with Completed recency. */
+function sortIssues(items: Issue[], board: Board, d: Display): Issue[] {
   const colOrder = (i: Issue) =>
     board.columns.findIndex((c) => c.statuses.some((s) => s.id === i.status));
   // Jira workflows that never set a resolution leave `resolved` empty; entering Done is then the completion time.
@@ -975,7 +1013,7 @@ export function resultsFeedback(
   const filters = view && view.board === board.id ? view.filters : defaultPreferences().filters;
   const baseMine = personal || (view?.mine ?? false);
   return {
-    baseline: selectIssues(all, board, { ...prefs, filters }, baseMine, "", me, now, !!personal).length,
+    baseline: countIssues(all, board, { ...prefs, filters }, baseMine, "", me, now, !!personal),
     temporary:
       !!temporary.overlay.children.length || !!temporary.query || (temporary.mine && !baseMine),
   };
@@ -1004,6 +1042,8 @@ export function layoutOrder(
   layout: ReturnType<typeof groupLayout>,
   prefs: Preferences,
   universe: Issue[],
+  /** A list's rows per shown group and section (listSections), when the caller already built them. */
+  listed = listSections(layout, prefs, universe),
 ): Issue[][] {
   const d = prefs.display,
     collapsed = prefs.collapsed[d.columns] ?? [];
@@ -1011,15 +1051,17 @@ export function layoutOrder(
     d.layout === "list"
       ? [
           shown.flatMap((c, i) =>
-            collapsed.includes(c.id)
-              ? []
-              : layout.sections[i]!.flatMap((r) =>
-                  listRows(r.issues, universe, d.subIssues ? d.nested : "none").map((row) => row.issue),
-                ),
+            collapsed.includes(c.id) ? [] : listed[i]!.flatMap((rows) => rows.map((row) => row.issue)),
           ),
         ]
       : shown.map((_, c) => layout.cells.flatMap((lane) => lane[c]!));
   return order.map((c) => [...new Map(c.map((i) => [i.key, i])).values()]);
+}
+
+/** A list's rows per shown group and per section within it, nested sub-issues included: what it draws and J/K steps through. */
+export function listSections(layout: ReturnType<typeof groupLayout>, prefs: Preferences, universe: Issue[]) {
+  const d = prefs.display;
+  return layout.sections.map((sections) => sections.map((r) => listRows(r.issues, universe, d.subIssues ? d.nested : "none")));
 }
 
 /** The store fields the active board's visible issues depend on. */
@@ -1185,11 +1227,19 @@ export function myIssuesBoard(boards: Board[], board: Board): Board {
 
 /** Count unique matching issues suppressed by display settings; filters and scope stay intact. */
 export function displayHiddenCount(all: Issue[], board: Board, prefs: Preferences, mine: boolean | ((i: Issue) => boolean), query: string, me: string, now = Date.now(), acrossBoards = false): number {
-  const eligible = selectIssues(all, board, { ...prefs, display: { ...prefs.display, subIssues: true, completedIssues: "all" } }, mine, query, me, now, acrossBoards);
-  const visible = selectIssues(all, board, prefs, mine, query, me, now, acrossBoards);
-  const hidden = prefs.hidden[prefs.display.columns] ?? [];
-  const shown = new Set(boardColumns(visible, board, prefs, all).filter(c => !hidden.includes(c.id)).flatMap(c => c.issues.map(i => i.key)));
-  return eligible.filter(i => !shown.has(i.key)).length;
+  const { visible, eligible } = boardIssues(all, board, prefs, mine, query, me, now, acrossBoards);
+  return hiddenByDisplay(eligible, groupVisibility(boardColumns(visible, board, prefs, all), prefs).show);
+}
+
+/** How many of the `eligible` issues (boardIssues) the `shown` groups leave out: what the display options hide. */
+export function hiddenByDisplay(eligible: readonly Issue[], shown: readonly Bucket[]): number {
+  const keys = new Set(shown.flatMap((c) => c.issues.map((i) => i.key)));
+  return eligible.filter((i) => !keys.has(i.key)).length;
+}
+
+/** How many issues a board would list with these settings, without ordering them. */
+export function countIssues(all: Issue[], board: Board, prefs: Preferences, mine: boolean | ((i: Issue) => boolean), query: string, me: string, now = Date.now(), acrossBoards = false): number {
+  return matchingIssues(all, board, prefs, mine, query, me, now, acrossBoards).filter(displayedBy(all, board, prefs.display, now)).length;
 }
 
 /** lodash `truncate(text, { length, omission: "…" })`, as Linear cuts a title or a comment: the omission counts toward the

@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode, Ref } from "react";
+import { memo, type MouseEvent, type ReactNode, type Ref } from "react";
 import { Avatar } from "@/client/components/avatar";
 import { Badge, IconMenuButton } from "@/client/components/badge";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
@@ -61,28 +61,18 @@ export function EpicCollection({
     .map((column, index) => index === 0 ? `minmax(${column.width}px, 1fr)` : `${column.width}px`)
     .join(" ");
   const minWidth = columns.reduce((sum, column) => sum + column.width, 32 + 12 * (columns.length - 1));
-  const item = (row: EpicRow) => {
-    const key = row.epic.key;
-    return (
-      <div
-        key={key}
-        role="listitem"
-        data-epic-row={key}
-        data-selected={key === highlighted || undefined}
-        onFocus={(event) => {
-          if (event.currentTarget.contains(event.target)) highlight(key);
-        }}
-        onContextMenu={(event) => openOptions(event, key)}
-        className={board
-          ? "relative flex flex-col gap-3 rounded-lg border border-line bg-panel px-3 py-3 text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel"
-          : `relative ${LIST_GRID} min-h-11 border-b border-line text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel`}
-        style={board ? undefined : { gridTemplateColumns }}
-      >
-        <EpicLink ref={(node) => register(key, node)} row={row} properties={display.properties} card={board} />
-        <EpicProperties row={row} properties={display.properties} card={board} />
-      </div>
-    );
-  };
+  const item = (row: EpicRow) => (
+    <EpicItem
+      key={row.epic.key}
+      row={row}
+      highlighted={row.epic.key === highlighted}
+      card={board}
+      gridTemplateColumns={gridTemplateColumns}
+      properties={display.properties}
+      highlight={highlight}
+      register={register}
+    />
+  );
   if (board) {
     return (
       <div className="ui-scroll-stable flex min-h-0 flex-1 gap-3 overflow-auto bg-col p-3" aria-label="Epics board" role="region">
@@ -142,6 +132,46 @@ export function EpicCollection({
     </div>
   );
 }
+
+/** One epic's row or card. Memoised: j/k moving the highlight re-renders only the two epics it leaves and reaches; keep
+ *  `highlight` and `register` stable. */
+const EpicItem = memo(function EpicItem({
+  row,
+  highlighted,
+  card,
+  gridTemplateColumns,
+  properties,
+  highlight,
+  register,
+}: {
+  row: EpicRow;
+  highlighted: boolean;
+  card: boolean;
+  gridTemplateColumns: string;
+  properties: EpicDisplay["properties"];
+  highlight: (key: string) => void;
+  register: (key: string, link: HTMLAnchorElement | null) => void;
+}) {
+  const key = row.epic.key;
+  return (
+    <div
+      role="listitem"
+      data-epic-row={key}
+      data-selected={highlighted || undefined}
+      onFocus={(event) => {
+        if (event.currentTarget.contains(event.target)) highlight(key);
+      }}
+      onContextMenu={(event) => openOptions(event, key)}
+      className={card
+        ? "relative flex flex-col gap-3 rounded-lg border border-line bg-panel px-3 py-3 text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel"
+        : `relative ${LIST_GRID} min-h-11 border-b border-line text-[13px] text-fg hover:bg-card-hover data-selected:bg-sel`}
+      style={card ? undefined : { gridTemplateColumns }}
+    >
+      <EpicLink ref={(node) => register(key, node)} row={row} properties={properties} card={card} />
+      <EpicProperties row={row} properties={properties} card={card} />
+    </div>
+  );
+});
 
 function EpicLink({
   row: { epic, milestones },

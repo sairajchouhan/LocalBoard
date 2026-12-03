@@ -6,7 +6,10 @@ import {
   PROPERTIES,
   pickLabels,
   boardCells,
+  boardColumns,
+  boardIssues,
   displayHiddenCount,
+  hiddenByDisplay,
   buckets,
   canOrderGroups,
   groupVisibility,
@@ -595,6 +598,21 @@ test("BJ-61: display hidden counts respect filters and reveal duplicate label gr
   expect(displayHiddenCount(all, board, prefs, false, "", "me", now)).toBe(0);
   prefs.hidden.status = ["Todo"];
   expect(displayHiddenCount(all, board, prefs, false, "", "me", now)).toBe(2);
+});
+
+test("a board's one pass gives what selectIssues and displayHiddenCount do, the eligible issues unordered", () => {
+  const all = [issue("b", { summary: "B" }), issue("a", { summary: "A" }), issue("child", { parent: "a" }), issue("done", { status: "done" })];
+  const prefs = defaultPreferences();
+  prefs.display.subIssues = false;
+  prefs.display.completedIssues = "none";
+  prefs.display.ordering = "title";
+  const { visible, eligible } = boardIssues(all, board, prefs, false, "", "me", now);
+  expect(visible).toEqual(selectIssues(all, board, prefs, false, "", "me", now));
+  expect(visible.map((i) => i.key)).toEqual(["a", "b"]);
+  expect(eligible.map((i) => i.key)).toEqual(["b", "a", "child", "done"]);
+  const shown = groupVisibility(boardColumns(visible, board, prefs, all), prefs).show;
+  expect(hiddenByDisplay(eligible, shown)).toBe(displayHiddenCount(all, board, prefs, false, "", "me", now));
+  expect(hiddenByDisplay(eligible, shown)).toBe(2);
 });
 
 // A personal tab counts what its display options hide among its own issues (the person's tab filter), not my assigned

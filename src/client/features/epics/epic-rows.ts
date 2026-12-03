@@ -22,8 +22,18 @@ export type EpicRow = {
 const canceled = (status: Status | undefined) => /^cancell?ed$/i.test(status?.name ?? "");
 const closed = (status: Status | undefined) => status?.category === "done" || canceled(status);
 
-/** Milestones can come from the epic itself or from any of its descendants. */
+const built = new WeakMap<ReadonlyMap<string, Issue>, { boards: readonly Board[]; rows: EpicRow[] }>();
+/** Every epic's row, built once per mirror: the Epics page and the epic switcher opening again over the same issues reuse it. */
 export function epicRows(issues: ReadonlyMap<string, Issue>, boards: readonly Board[]): EpicRow[] {
+  const last = built.get(issues);
+  if (last?.boards === boards) return last.rows;
+  const rows = buildEpicRows(issues, boards);
+  built.set(issues, { boards, rows });
+  return rows;
+}
+
+/** Milestones can come from the epic itself or from any of its descendants. */
+function buildEpicRows(issues: ReadonlyMap<string, Issue>, boards: readonly Board[]): EpicRow[] {
   const lookup = (key: string) => issues.get(key);
   const byId = new Map(boards.map((board) => [board.id, board]));
   const milestones = new Map<string, Map<string, Milestone>>();

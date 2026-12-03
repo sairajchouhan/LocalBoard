@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/client/components/button";
 import { EmptyState } from "@/client/components/empty-state";
 import { FindField } from "@/client/components/find-field";
@@ -30,6 +30,11 @@ export function EpicsScreen() {
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const links = useRef(new Map<string, HTMLAnchorElement>());
   const findRef = useRef<HTMLInputElement>(null);
+  // Stable, so a highlight moving re-renders only the epics it leaves and reaches.
+  const register = useCallback((key: string, link: HTMLAnchorElement | null) => {
+    if (link) links.current.set(key, link);
+    else links.current.delete(key);
+  }, []);
 
   const rows = useMemo(() => epicRows(issues, boards), [issues, boards]);
   const visible = useMemo(() => visibleEpicRows(rows, { display, filters, query }), [rows, display, filters, query]);
@@ -101,10 +106,7 @@ export function EpicsScreen() {
           orderBy={(ordering) => setDisplay({ ...display, ordering, descending: ordering === display.ordering && !display.descending })}
           highlighted={highlighted}
           highlight={setHighlighted}
-          register={(key, link) => {
-            if (link) links.current.set(key, link);
-            else links.current.delete(key);
-          }}
+          register={register}
         />
       ) : (
         <EmptyState icon={<Icon name="layers" size={28} />} title={rows.length ? "No matching epics" : "No epics"} />

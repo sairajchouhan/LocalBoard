@@ -9,7 +9,7 @@ import { createViewDraft } from "@/client/features/views/saved-view-data";
 import { useViewSettings } from "@/client/features/views/view-preferences";
 import { openViewEditor, ViewMenu, ViewContextMenu, ViewEditorPage } from "@/client/features/views/view-editor";
 import { ViewFavorites, SavedViewIcon } from "@/client/features/views/views-navigation";
-import { useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { memo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
 import { isMyIssues } from "./navigation";
 import { PERSON_TABS } from "@/shared/people";
 import { Icon } from "@/client/components/icons";
@@ -108,7 +108,8 @@ export const SIDEBAR_TIPS = {
  *  (`keyboardShortcut` `{key: n + 1, ctrl, shift}` while n < 9; our `team-N`); past nine, the name alone. */
 export const spaceTip = (name: string, index: number) => sidebarTip(name, hotkeyOf(`team-${index + 1}`));
 
-export function Sidebar({ boards }: { boards: Board[] }) {
+/** Memoised: it reads no selection, so j/k and an overlay opening never re-render it. */
+export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
   const spaces = useSidebarOrder("spaces", boards);
   const views = useSidebarOrder("views", useSavedViews());
   const hidden = useStore((s) => s.sidebarHidden);
@@ -271,7 +272,7 @@ export function Sidebar({ boards }: { boards: Board[] }) {
       {dialog}
     </>
   );
-}
+});
 
 const openMyIssues = () => timed("open my issues", () => navigate({ mine: true, selected: null, panel: false }));
 

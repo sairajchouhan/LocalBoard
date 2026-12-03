@@ -3,7 +3,7 @@ import type { User, Issue, Board, Full, IssueDraft, JiraOptions } from "@/shared
 import { issueStatus, knownPeople } from "@/shared/board-catalog";
 import { boardFor } from "@/shared/board-membership";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPreferences, type Display, type Preferences } from "@/shared/view-model";
+import { defaultPreferences, type Display, type FilterGroup, type Preferences } from "@/shared/view-model";
 import { type UiContext } from "./machines";
 import type { Screen } from "@/client/features/navigation/navigation";
 import type { Trail } from "@/client/features/navigation/issue-trail";
@@ -254,6 +254,16 @@ let perfPosts = 0;
 let boardDetails = false;
 const customViewId = () =>
   state.savedViews.find((v) => v.id === (state.editorDraft?.id ?? state.activeViewId) && v.kind === "custom")?.id;
+const overlaid = new WeakMap<Preferences, WeakMap<FilterGroup, Preferences>>();
+/** A plain board's settings with the page's temporary filter, the same object while neither changes: a board shown again
+ *  derives nothing new (board-view.tsx). */
+function withOverlay(prefs: Preferences, filters: FilterGroup): Preferences {
+  let byFilters = overlaid.get(prefs);
+  if (!byFilters) overlaid.set(prefs, (byFilters = new WeakMap()));
+  let result = byFilters.get(filters);
+  if (!result) byFilters.set(filters, (result = { ...prefs, filters }));
+  return result;
+}
 /** Any change, screen state included: for the machines' mirrors and navigation (app-navigation.ts) only. */
 export function commit(patch: Partial<State>) {
   if (patch.perf !== undefined) perfPosts++;
@@ -292,7 +302,7 @@ export function commit(patch: Partial<State>) {
           filters: state.overlayFilters,
         }
       : board
-      ? { ...board, filters: state.overlayFilters }
+      ? withOverlay(board, state.overlayFilters)
       : null;
     state.effectiveViewPreferences =
       v && !state.editorDraft && state.viewPreferences

@@ -1,11 +1,12 @@
 import "./index.css";
-import { Suspense, useEffect, useState, type ReactNode } from "react";
+import { Suspense, memo, useEffect, useState, type ReactNode } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { router, ui } from "@/client/features/navigation/app-navigation";
 import { AppRouterProvider } from "@/client/features/navigation/app-link";
 import { ReminderPicker, ReminderDelivery } from "@/client/features/reminders/reminders";
 import { InboxPushDelivery } from "@/client/features/inbox/desktop-notifications";
 import { get, useStore } from "@/client/state/store";
+import type { Board } from "@/shared/issue-model";
 import { chunkReload } from "@/client/lib/chunk-reload";
 import { loadable, preloadAtIdle } from "@/client/lib/loadable";
 import { lazyLoadable } from "@/client/lib/lazy-loadable";
@@ -146,21 +147,12 @@ const closeOverlay = () => ui.send({ type: "overlay.close" });
 const overlayLabel = (overlay: string | null) => (overlay ? overlay[0]!.toUpperCase() + overlay.slice(1).replaceAll("-", " ") : "");
 
 /** The frame every route renders inside: sidebar, the board header, the boards and the inbox kept mounted, overlays.
- *  `children` is the matched route: a side panel, an issue page or a document. */
+ *  `children` is the matched route: a side panel, an issue page or a document. It reads no selection: j/k re-renders the
+ *  boards and the overlay host, never the sidebar or the chrome. */
 function Shell({ children }: { children: ReactNode }) {
   const boards = useStore((s) => s.boards);
-  const boardId = useStore((s) => s.board);
-  const selected = useStore((s) => s.selected);
-  const overlay = useStore((s) => s.overlay);
-  // A menu opened by a shortcut over a sub-issue row changes that row's issue.
-  const target = useStore((s) => s.target ?? s.selected);
-  const current = useStore((s) => (target ? s.issues.get(target) : undefined));
-  // The boards show unless an issue page, the inbox or the views list covers them.
-  const covered = useStore((s) => (s.panel && !!s.selected && (s.view === "page" || !!s.document)) || s.inbox || s.epics);
+  const covered = useStore(boardsCovered);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
-  // Boards opened this session stay mounted (hidden) so switching back is instant; adjusted during render.
-  const [visited, setVisited] = useState(() => new Set([boardId]));
-  if (!visited.has(boardId)) setVisited(new Set(visited).add(boardId));
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -176,26 +168,7 @@ function Shell({ children }: { children: ReactNode }) {
         >
           {!covered && <BoardHeader />}
           <div className="flex min-h-0 flex-1">
-            {boards
-              .filter((b) => visited.has(b.id))
-              .map((b) => {
-                const shown = !covered && b.id === boardId;
-                return (
-                  // A board that fails to render shows its error in its own place; a hidden one shows nothing.
-                  <ErrorBoundary
-                    key={b.id}
-                    fallback={shown && <SurfaceError title={`Couldn't show ${b.name || "this board"}`} />}
-                  >
-                    <BoardView
-                      board={b}
-                      active={b.id === boardId}
-                      shown={shown}
-                      // Only the active board shows the selection, so J/K re-renders one board, not every visited one.
-                      selected={b.id === boardId ? selected : null}
-                    />
-                  </ErrorBoundary>
-                );
-              })}
+            <Boards boards={boards} covered={covered} />
             <InboxHost />
             {children}
           </div>
@@ -210,33 +183,76 @@ function Shell({ children }: { children: ReactNode }) {
       <Suspense>
         <Devtools position="bottom-right" />
       </Suspense>
-      {/* The overlay open now; a render error in it, above its own surface's boundary too, closes it with a toast. */}
-      <OverlayBoundary key={overlay} label={overlayLabel(overlay)} close={closeOverlay}>
-        {overlay === "palette" && <CommandPalette />}
-        {overlay === "search" && <IssueSearch />}
-        {overlay === "shortcuts" && <ShortcutHelp />}
-        {overlay === "add-board" && <AddBoard />}
-        {overlay === "epics" && <EpicSwitcher />}
-        {overlay === "preferences" && <Preferences />}
-        {overlay === "help" && <HelpMenu />}
-        {overlay !== "help" && isPalettePage(overlay) && <CommandPalette page={overlay} />}
-        {current && overlay === "assign" && <PropertyPicker issue={current} field="assignee" />}
-        {current && overlay === "status" && <PropertyPicker issue={current} field="status" />}
-        {overlay === "create" && <CreateIssue />}
-        {current &&
-          (overlay === "priority" ||
-            overlay === "type" ||
-            overlay === "labels" ||
-            overlay === "project" ||
-            overlay === "milestone" ||
-            overlay === "due") && <PropertyPicker issue={current} field={overlay} />}
-        {current && overlay === "options" && <IssueOptions issue={current} />}
-        {current && overlay === "reminder" && <ReminderPicker issue={current} />}
-        {current && overlay === "relations" && <Relations issue={current} />}
-        {current && overlay === "subscribers" && <Subscribers issue={current} />}
-      </OverlayBoundary>
+      <Overlays />
       <DeleteConfirm />
     </div>
+  );
+}
+
+/** The boards show unless an issue page, the inbox or the views list covers them. */
+const boardsCovered = (s: ReturnType<typeof get>) =>
+  (s.panel && !!s.selected && (s.view === "page" || !!s.document)) || s.inbox || s.epics;
+
+/** Boards opened this session stay mounted (hidden) so switching back is instant; only the active one shows the selection. */
+const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; covered: boolean }) {
+  const boardId = useStore((s) => s.board);
+  const selected = useStore((s) => s.selected);
+  // Adjusted during render.
+  const [visited, setVisited] = useState(() => new Set([boardId]));
+  if (!visited.has(boardId)) setVisited(new Set(visited).add(boardId));
+  return boards
+    .filter((b) => visited.has(b.id))
+    .map((b) => {
+      const shown = !covered && b.id === boardId;
+      return (
+        // A board that fails to render shows its error in its own place; a hidden one shows nothing.
+        <ErrorBoundary
+          key={b.id}
+          fallback={shown && <SurfaceError title={`Couldn't show ${b.name || "this board"}`} />}
+        >
+          <BoardView
+            board={b}
+            active={b.id === boardId}
+            shown={shown}
+            // Only the active board shows the selection, so J/K re-renders one board, not every visited one.
+            selected={b.id === boardId ? selected : null}
+          />
+        </ErrorBoundary>
+      );
+    });
+});
+
+/** The overlay open now; a render error in it, above its own surface's boundary too, closes it with a toast. */
+function Overlays() {
+  const overlay = useStore((s) => s.overlay);
+  // A menu opened by a shortcut over a sub-issue row changes that row's issue; with no overlay open, nothing is read.
+  const target = useStore((s) => (s.overlay ? (s.target ?? s.selected) : null));
+  const current = useStore((s) => (target ? s.issues.get(target) : undefined));
+  return (
+    <OverlayBoundary key={overlay} label={overlayLabel(overlay)} close={closeOverlay}>
+      {overlay === "palette" && <CommandPalette />}
+      {overlay === "search" && <IssueSearch />}
+      {overlay === "shortcuts" && <ShortcutHelp />}
+      {overlay === "add-board" && <AddBoard />}
+      {overlay === "epics" && <EpicSwitcher />}
+      {overlay === "preferences" && <Preferences />}
+      {overlay === "help" && <HelpMenu />}
+      {overlay !== "help" && isPalettePage(overlay) && <CommandPalette page={overlay} />}
+      {current && overlay === "assign" && <PropertyPicker issue={current} field="assignee" />}
+      {current && overlay === "status" && <PropertyPicker issue={current} field="status" />}
+      {overlay === "create" && <CreateIssue />}
+      {current &&
+        (overlay === "priority" ||
+          overlay === "type" ||
+          overlay === "labels" ||
+          overlay === "project" ||
+          overlay === "milestone" ||
+          overlay === "due") && <PropertyPicker issue={current} field={overlay} />}
+      {current && overlay === "options" && <IssueOptions issue={current} />}
+      {current && overlay === "reminder" && <ReminderPicker issue={current} />}
+      {current && overlay === "relations" && <Relations issue={current} />}
+      {current && overlay === "subscribers" && <Subscribers issue={current} />}
+    </OverlayBoundary>
   );
 }
 

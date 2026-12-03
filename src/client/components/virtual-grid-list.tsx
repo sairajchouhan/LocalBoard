@@ -332,7 +332,11 @@ const WINDOWED: CollectionRenderer = { ...DefaultCollectionRenderer, CollectionR
 /** Card heights while a drag is under way: the dragged row's, the size of the gap a list opens where it will land. */
 const GAP_VAR = "--drag-gap";
 
-export function VirtualGridList<T>({
+/** Memoised: a list whose items, selection and callbacks are unchanged renders nothing as the selection moves elsewhere. Keep
+ *  `drop`, `footer`, `children` and the key/text functions stable for it to hold. */
+export const VirtualGridList = memo(GridListWindow) as typeof GridListWindow;
+
+function GridListWindow<T>({
   "aria-label": label,
   items,
   itemKey,
@@ -345,6 +349,7 @@ export function VirtualGridList<T>({
   onRowKeyDown,
   className,
   footer,
+  shown = true,
   children,
 }: {
   "aria-label": string;
@@ -367,8 +372,11 @@ export function VirtualGridList<T>({
   /** Shown right after the last row (Linear's column "+" `rl`, the last item of its list). It sits inside the list, so a drop
    *  over it lands after the last row and a gap opening above it pushes it down, as Linear's does. */
   footer?: ReactNode;
+  /** False while the list sits on a hidden screen: a hidden scroller has no size, so the list keeps its window instead of
+   *  measuring one, and measures again before the paint that shows it. */
+  shown?: boolean;
   /** One row's content. The row is the list's: React Aria's, with its state on it (`data-selected`, `data-focus-visible`,
-   *  `data-dragging`) for the look inside (`in-data-*`). Keep it stable (no per-render props): every item renders it. */
+   *  `data-dragging`) for the look inside (`in-data-*`). Keep it stable (a `useCallback`): a new one re-renders every row. */
   children: (item: T) => ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -389,10 +397,10 @@ export function VirtualGridList<T>({
     return result;
   }, [keys, heights, estimate]);
   // What the scroll handler reads between renders: the latest offsets, the range last asked for and the viewport's last top.
-  const geometry = useRef({ offsets, range, top: null as number | null });
+  const geometry = useRef({ offsets, range, top: null as number | null, shown });
   const measure = () => {
     const node = root.current, parent = scroller.current;
-    if (!node || !parent) return;
+    if (!node || !parent || !geometry.current.shown) return;
     const rect = node.getBoundingClientRect(), clip = parent.getBoundingClientRect();
     const view = { top: clip.top - rect.top, bottom: clip.bottom - rect.top };
     const g = geometry.current;
@@ -426,6 +434,7 @@ export function VirtualGridList<T>({
   // stale window.
   useLayoutEffect(() => {
     geometry.current.offsets = offsets;
+    geometry.current.shown = shown;
     measure();
   });
   // One observer for the list's life, told about each row as it mounts: re-observing every row on every render would report
@@ -454,15 +463,17 @@ export function VirtualGridList<T>({
   });
   const count = keys.length;
   const end = range ? Math.min(range[1], count) : 0, start = range ? Math.min(range[0], end) : 0;
+  const at = selected === null ? -1 : (index.get(selected) ?? -1);
+  // This list's own selection: another list's selected item never changes this one's React Aria state or window.
+  const own = at >= 0 ? selected : null;
   const windowed = useMemo<Window>(
-    () => ({ keys, index, offsets, start, end, pinned: [selected, focused, ...dragged], footer }),
-    [keys, index, offsets, start, end, selected, focused, dragged, footer],
+    () => ({ keys, index, offsets, start, end, pinned: [own, focused, ...dragged], footer }),
+    [keys, index, offsets, start, end, own, focused, dragged, footer],
   );
 
   // The selection scrolls into view. One made while its item was outside the window scrolls to the item's estimated place;
   // once the window reaches it and it takes its measured place, it is scrolled to once more. Scrolling back later never
   // snaps to it.
-  const at = selected === null ? -1 : (index.get(selected) ?? -1);
   const selectedOutside = at >= 0 && (at < start || at >= end);
   const settling = useRef<string | null>(null);
   const row = (key: string) => list.current?.querySelector(`:scope > [data-key="${CSS.escape(key)}"]`);
@@ -476,8 +487,6 @@ export function VirtualGridList<T>({
     row(selected)?.scrollIntoView({ block: "nearest" });
   });
 
-  // This list's own selection: another list's selected item never changes this one's React Aria state.
-  const own = at >= 0 ? selected : null;
   const chosen = useMemo(() => chosenKeys(selectedKeys, own, index), [selectedKeys, own, index]);
   // The drop target under the pointer, from the mounted rows as they sit without the gap opened for the current target.
   const delegate: DropTargetDelegate = {

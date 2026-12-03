@@ -39,6 +39,8 @@ export type FixtureSettings = Partial<{
   crossLinks: boolean;
   bulk: number;
   bulkVariety: number;
+  /** Two boards with 3,100 issues, long descriptions, and comment threads for search timing. */
+  searchCorpus: boolean;
   /** VB-shaped 7-column Kanban board seeded with this many realistic issues (e.g. 3100) and saved views. */
   vbBoard: number;
   sharedBoards: boolean;

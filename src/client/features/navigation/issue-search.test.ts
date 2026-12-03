@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Issue } from "@/shared/issue-model";
 import type { SearchTextLookup } from "@/shared/issue-search-text";
+import { searchFixture } from "../../../../scripts/fixtures/search";
+import { queryCases, scanIssues } from "../../../../scripts/search-benchmark";
 import { distinctJiraHits, matchIssues, matchesSearchFilters, toggleSearchValue, type SearchFilter } from "./issue-search";
 
 function issue(key: string, fields: Partial<Issue> = {}): Issue {
@@ -21,6 +23,43 @@ test("local search uses deferred descriptions and comments and honors text alrea
   issues.set(key, edited);
   expect(matchIssues(issues, "original", "relevance", text)).toEqual([]);
   expect(matchIssues(issues, "edited comment", "relevance", text)).toEqual([edited]);
+});
+
+test("indexed search follows issue edits, insertions and deletions and preserves phrases across fields", () => {
+  const row = issue("TEST-1", { summary: "Publish build", description: "Deployment verification", commentText: "Canary ok" });
+  const issues = new Map([[row.key, row]]);
+  const search = (q: string) => matchIssues(issues, q).map(({ key }) => key);
+  expect(search('"build\ndeployment"')).toEqual([row.key]);
+  expect(search("canary")).toEqual([row.key]);
+
+  issues.set(row.key, { ...row, description: "", commentText: "Staging cache invalidated" });
+  expect(search("deployment")).toEqual([]);
+  expect(search("canary")).toEqual([]);
+  expect(search("invalidated")).toEqual([row.key]);
+  const added = issue("OPS-2", { boards: [2], description: "Invalidate edge caches" });
+  issues.set(added.key, added);
+  expect(search("invalidate")).toEqual([added.key, row.key]);
+  issues.delete(row.key);
+  expect(search("invalidate")).toEqual([added.key]);
+});
+
+test("50 realistic searches preserve the exact scan results and each stays within a 10 ms median on 3,100 issues", () => {
+  const rows = searchFixture();
+  const cases = queryCases(rows);
+  expect(rows).toHaveLength(3100);
+  expect(cases).toHaveLength(50);
+  for (const { q, ordering, issues } of cases) {
+    const run = () => matchIssues(issues, q, ordering);
+    expect(run(), q).toEqual(scanIssues(issues, q, ordering));
+    const samples = Array.from({ length: 7 }, () => {
+      const start = performance.now();
+      const results = run();
+      const elapsed = performance.now() - start;
+      expect(results.length).toBeLessThanOrEqual(50);
+      return elapsed;
+    }).sort((a, b) => a - b);
+    expect(samples[3]!, JSON.stringify(q)).toBeLessThan(10);
+  }
 });
 
 test("assignee, epic and type intersect and use the mirrored issue hierarchy", () => {

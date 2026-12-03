@@ -2,7 +2,7 @@ import { adfToText } from "@/client/state/document-text";
 import { type Issue } from "@/shared/issue-model";
 import { matchRank } from "@/shared/search-rank";
 import type { IssueResource } from "@/shared/issue-resource";
-import { issueCommentText, issueDescription, type SearchTextLookup } from "@/shared/issue-search-text";
+import { indexedIssueText, type SearchTextLookup } from "@/shared/issue-search-text";
 
 import { valuesFor } from "@/shared/view-model";
 import { epicOf, type IssueLookup } from "@/shared/epics";
@@ -18,32 +18,82 @@ const assignedTo = (i: Issue, person: string) =>
   (i.assignee.id.toLowerCase().startsWith(person) ||
     i.assignee.name.toLowerCase().split(/\s+/).some((w) => w.startsWith(person)));
 
+const RESULT_LIMIT = 50;
+const lastResults = new WeakMap<ReadonlyMap<string, Issue>, readonly Issue[]>();
+type Match = { rank: number; date: string; issue: Issue };
+
+function keepMatch(matches: Match[], issue: Issue, rank: number, date: string) {
+  if (matches.length === RESULT_LIMIT) {
+    const worst = matches[RESULT_LIMIT - 1]!;
+    if (rank > worst.rank || (rank === worst.rank && date < worst.date)) return;
+  }
+  let lo = 0;
+  let hi = matches.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const other = matches[mid]!;
+    // For equal rank and date, later issues in mirror order come first.
+    if (rank < other.rank || (rank === other.rank && date >= other.date)) hi = mid;
+    else lo = mid + 1;
+  }
+  matches.splice(lo, 0, { rank, date, issue });
+  if (matches.length > RESULT_LIMIT) matches.pop();
+}
+
+function includesAll(haystack: string, needles: readonly string[]) {
+  for (let i = 0; i < needles.length; i++) {
+    if (!haystack.includes(needles[i]!)) return false;
+  }
+  return true;
+}
+
 /** Issues whose key, title, description or comments hold every typed word and quoted phrase: the key the query names
  *  first, then title matches, then the most recently updated (top 50). */
-const haystack = (i: Issue, lookup?: SearchTextLookup) =>
-  `${i.key} ${i.summary}\n${issueDescription(i, lookup)}\n${issueCommentText(i, lookup)}`.toLowerCase();
-
-export function matchIssues(issues: Map<string, Issue>, q: string, ordering: SearchOrdering = "relevance", lookup?: SearchTextLookup): Issue[] {
+export function matchIssues(issues: ReadonlyMap<string, Issue>, q: string, ordering: SearchOrdering = "relevance", lookup?: SearchTextLookup): readonly Issue[] {
   const { phrases, words, people } = parseQuery(q);
   const terms = [...phrases, ...words];
   const exact = shorthandKey(q) ?? q.trim().toUpperCase();
-  const rank = (i: Issue) => {
-    if (ordering !== "relevance") return 0;
-    const title = matchRank(i.summary, terms.join(" "));
-    return i.key === exact ? -1 : title < 0 ? 6 : title;
-  };
-  const date = (i: Issue) => (ordering === "createdAt" ? (i.created ?? "") : i.updated);
-  return [...issues.values()]
-    .filter((i) => {
-      if (i.key === exact) return true;
-      if (!people.every((p) => assignedTo(i, p))) return false;
-      const text = terms.length ? haystack(i, lookup) : "";
-      return terms.every((term) => text.includes(term));
-    })
-    .map((i) => [rank(i), i] as const)
-    .sort(([ra, a], [rb, b]) => ra - rb || (date(a) < date(b) ? 1 : -1))
-    .slice(0, 50)
-    .map(([, i]) => i);
+  const rankQuery = terms.join(" ").trim();
+  const rankWords = rankQuery ? rankQuery.split(/\s+/) : [];
+  const byRelevance = ordering === "relevance";
+  const byCreated = ordering === "createdAt";
+  const hasPeople = people.length > 0;
+  const hasTerms = terms.length > 0;
+  const singleTerm = terms.length === 1 ? terms[0]! : undefined;
+  const matches: Match[] = [];
+  for (const issue of issues.values()) {
+    const issueDate = byCreated ? (issue.created ?? "") : issue.updated;
+    if (issue.key === exact) {
+      keepMatch(matches, issue, byRelevance ? -1 : 0, issueDate);
+      continue;
+    }
+    if (hasPeople && !people.every((person) => assignedTo(issue, person))) continue;
+    const worst = matches.length === RESULT_LIMIT ? matches[RESULT_LIMIT - 1] : undefined;
+    if (!byRelevance && worst && issueDate < worst.date) continue;
+    let rank = 0;
+    if (hasTerms) {
+      const { text, title } = indexedIssueText(issue, lookup);
+      if (byRelevance && worst && (worst.rank < 6 || (worst.rank === 6 && issueDate < worst.date))) {
+        // Once the top 50 cannot admit another rank-6 (body/comment-only) match, only a title match can enter.
+        if (!includesAll(title, rankWords)) continue;
+        if (singleTerm !== undefined ? !text.includes(singleTerm) : !includesAll(text, terms)) continue;
+        rank = matchRank(title, rankQuery);
+      } else {
+        if (singleTerm !== undefined ? !text.includes(singleTerm) : !includesAll(text, terms)) continue;
+        if (byRelevance)
+          rank = includesAll(title, rankWords) ? matchRank(title, rankQuery) : 6;
+      }
+    } else if (byRelevance) {
+      rank = issue.summary ? 1 : 0;
+    }
+    keepMatch(matches, issue, rank, issueDate);
+  }
+  const results = matches.map(({ issue }) => issue);
+  // Let the palette keep its rows when a keystroke returns the same issues in the same order.
+  const previous = lastResults.get(issues);
+  if (previous?.length === results.length && results.every((issue, index) => issue === previous[index])) return previous;
+  lastResults.set(issues, results);
+  return results;
 }
 
 export type DocumentMatch = { issue: Issue; resource: IssueResource };
@@ -52,8 +102,13 @@ export type DocumentMatch = { issue: Issue; resource: IssueResource };
 export function matchDocuments(issues: Map<string, Issue>, q: string): DocumentMatch[] {
   const { phrases, words } = parseQuery(q);
   const terms = [...phrases, ...words];
-  return [...issues.values()]
-    .flatMap((issue) => (issue.resources ?? []).filter((r) => r.kind === "document").map((resource) => ({ issue, resource })))
+  const documents: DocumentMatch[] = [];
+  for (const issue of issues.values()) {
+    if (!issue.resources) continue;
+    for (const resource of issue.resources)
+      if (resource.kind === "document") documents.push({ issue, resource });
+  }
+  return documents
     .filter(({ resource }) => {
       const text = `${resource.title}\n${adfToText(resource.body)}`.toLowerCase();
       return terms.every((t) => text.includes(t));

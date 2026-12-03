@@ -1,5 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./app";
+import { percentile, readDataset } from "./speed";
+import { searchFixture } from "../scripts/fixtures/search";
+import { queryCases, scanIssues } from "../scripts/search-benchmark";
+import { shorthandKey, SEARCH_FILTER_FIELDS, SEARCH_ORDERINGS } from "../src/shared/issue-search-query";
 
 const palette = (page: Page) => page.getByRole("dialog", { name: "Search issues and commands" });
 const title = (page: Page) => page.getByRole("textbox", { name: "Issue title" });
@@ -207,4 +211,129 @@ test("Search and Find in view include deferred issue descriptions and comments",
   await page.getByRole("searchbox", { name: "Find in view…" }).fill("deferred comment");
   await expect(column(page, "Todo", "TEST-2", "Browser fixture 2")).toBeVisible();
   await expect(column(page, "Todo", "TEST-1", "Rich browser fixture")).toHaveCount(0);
+});
+
+test("Search stays current when Jira edits, adds and deletes an issue", async ({ page, app }) => {
+  const connected = page.waitForResponse((response) => new URL(response.url()).pathname === "/api/events");
+  await app.seed({ writable: true });
+  await connected;
+  await page.route("**/api/search?*", (route) => route.fulfill({ json: [] }));
+  const { dialog, search } = await openSearch(page);
+  const issue = (key: string) => dialog.locator(`[role=menuitem][data-value="${key}"]`);
+  await search.fill("browser fixture 2");
+  await expect(issue("TEST-2")).toBeVisible();
+
+  await app.changeInJira({ key: "TEST-2", summary: "New deployment checklist" });
+  await expect(issue("TEST-2")).toHaveCount(0);
+  await search.fill("deployment checklist");
+  await expect(issue("TEST-2")).toBeVisible();
+
+  await app.changeInJira({ key: "TEST-40", summary: "Staging deployment checklist" });
+  await expect(issue("TEST-40")).toBeVisible();
+  await app.changeInJira({ key: "TEST-40", delete: true });
+  await expect(issue("TEST-40")).toHaveCount(0);
+});
+
+test("Search commits results for 50 queries on 3,100 issues across two boards", async ({ page, app, fixtureUrl }) => {
+  test.setTimeout(90_000);
+  page.setDefaultTimeout(5_000);
+  const rows = searchFixture();
+  const queries = queryCases(rows);
+  await page.route("**/api/search?*", (route) => route.fulfill({ json: [] }));
+  await app.seed({ searchCorpus: true });
+  const data = await readDataset(fixtureUrl);
+  expect(data.boards.map(({ keys }) => keys.length)).toEqual([1550, 1550]);
+  await expect(page.getByRole("grid").getByRole("row").first()).toBeVisible();
+
+  await page.keyboard.press("ControlOrMeta+k");
+  const commands = palette(page).getByRole("textbox");
+  for (const [query, key] of [["quasar boundary", "OPS-1467"], ["zephyr_41", "PLAT-803"]]) {
+    await commands.fill(query!);
+    await expect(palette(page).locator(`[data-value="${key}"]`)).toBeVisible();
+  }
+  await commands.press("Escape");
+  await page.keyboard.press("/");
+  const dialog = page.getByRole("dialog", { name: "Search issues" });
+  const search = dialog.getByRole("textbox", { name: "Search issues" });
+
+  const samples: number[] = [];
+  for (const { q, ordering, issues, filters } of queries) {
+    for (const filter of filters ?? []) {
+      const label = SEARCH_FILTER_FIELDS.find(([field]) => field === filter.field)![1];
+      for (const value of filter.values) {
+        await dialog.getByRole("button", { name: /^(Filter|Add another filter)$/ }).click();
+        await page.getByRole("menuitem", { name: label, exact: true }).click();
+        if (filter.field === "epic") {
+          await page.getByRole("textbox", { name: "Find epic" }).fill(rows.find(({ key }) => key === value)!.summary);
+        }
+        const valueLabel = filter.field === "assignee"
+          ? rows.find(({ assignee }) => assignee?.id === value)?.assignee?.name
+          : filter.field === "board" ? "Second board"
+            : filter.field === "epic" ? rows.find(({ key }) => key === value)?.summary : value;
+        await page.getByRole("menuitem", { name: valueLabel, exact: true }).click();
+      }
+      if (filter.op === "isNot") {
+        await dialog.getByRole("button", { name: `${label} operator` }).click();
+        await page.getByRole("menuitem", { name: "is not", exact: true }).click();
+      }
+    }
+    if (ordering) {
+      await dialog.getByRole("button", { name: /Ordering/ }).click();
+      await page.getByRole("option", { name: SEARCH_ORDERINGS.find(([key]) => key === ordering)![1] }).click();
+    }
+
+    const named = shorthandKey(q);
+    const lifted = named && issues.has(named) ? named : undefined;
+    const result = scanIssues(issues, q, ordering).filter(({ key }) => key !== lifted);
+    const heading = result.length ? `Issues (${result.length === 50 ? "top 50" : result.length})` : null;
+    await search.fill(q ? q.slice(0, -1) : "z");
+    const ready = await page.evaluate(({ q, heading, key }) => {
+      const dialog = document.querySelector('[role=dialog][aria-label="Search issues"]');
+      const input = dialog?.querySelector<HTMLInputElement>('input[aria-label="Search issues"]');
+      const list = dialog?.querySelector(".menu-list");
+      if (!input || !list) throw new Error("Search UI is unavailable");
+      const done = () => {
+        const titles = [...list.querySelectorAll(".menu-group-header")];
+        const group = titles.find((title) => title.textContent?.startsWith("Issues ("));
+        return input.value === q && (heading === null ? !group : group?.textContent === heading) &&
+          (!key || !!list.querySelector(`[data-value="${key}"]`));
+      };
+      let observer: MutationObserver | undefined;
+      let event: Event | undefined;
+      let frame: number | undefined;
+      let resolve: (value: number) => void;
+      const sample = new Promise<number>((done) => { resolve = done; });
+      const check = () => {
+        if (!event || !done()) return;
+        observer?.disconnect();
+        if (frame !== undefined) cancelAnimationFrame(frame);
+        resolve(performance.now() - event.timeStamp);
+      };
+      input.addEventListener("input", (e) => {
+        if (!e.isTrusted) return;
+        event = e;
+        observer = new MutationObserver(check);
+        observer.observe(list, { childList: true, subtree: true, characterData: true, attributes: true });
+        frame = requestAnimationFrame(check);
+      }, { once: true });
+      window.addEventListener("input", () => queueMicrotask(check), { once: true });
+      Object.assign(window, { searchLatencySample: sample });
+      return !done();
+    }, { q, heading, key: lifted ?? result[0]?.key });
+    expect(ready, q).toBe(true);
+    if (q) await page.keyboard.insertText(q.at(-1)!);
+    else await search.press("Backspace");
+    samples.push(await page.evaluate((query) => Promise.race([
+      Reflect.get(window, "searchLatencySample") as Promise<number>,
+      new Promise<number>((_, reject) => setTimeout(() => reject(new Error(`Search never rendered: ${query}`)), 2_000)),
+    ]), q));
+    for (const filter of filters ?? []) {
+      const label = SEARCH_FILTER_FIELDS.find(([field]) => field === filter.field)![1];
+      await dialog.getByRole("button", { name: `Remove ${label} filter` }).click();
+    }
+  }
+  expect(samples).toHaveLength(50);
+  const stats = { min: Math.min(...samples), median: percentile(samples, 0.5), p95: percentile(samples, 0.95), max: Math.max(...samples) };
+  console.log("Search input to DOM commit (ms)", stats);
+  await test.info().attach("search-latency", { body: JSON.stringify({ stats, samples }), contentType: "application/json" });
 });

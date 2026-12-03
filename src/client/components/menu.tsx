@@ -96,7 +96,8 @@ export function renderedRows(
  */
 export class MenuLayout extends ListLayout<unknown> {
   override getVisibleLayoutInfos(rect: Rect) {
-    return super.getVisibleLayoutInfos(overscanned(rect));
+    // Fixed rows can scroll straight to their offsets and need less offscreen rendering as search results change.
+    return super.getVisibleLayoutInfos(overscanned(rect, this.rowSize ? 3 : OVERSCAN));
   }
   /** A divider is always DIVIDER_HEIGHT. ListLayout forgets every row's measured size when the list's width changes (k3e widening
    *  the menu) and estimates the rows not rendered at a row's height again, so a scrolled list's divider above counted 32px, not 12:
@@ -658,7 +659,7 @@ function MenuRoot({
   ...props
 }: MenuRootProps) {
   const root = useRef<HTMLDivElement>(null);
-  useRowWidth(root, typeof width !== "number");
+  useRowWidth(root, width === undefined);
   useListHeight(root, width !== "auto");
   const surface = use(MenuSurfaceContext);
   const submenu = use(SubmenuContext);
@@ -1052,10 +1053,11 @@ function RankedRows({ children }: { children: ReactNode }) {
  * Its children are React Aria collection nodes only (Menu's rows, groups, dividers, Empty) and components that render them: a plain
  * element among them (a `<div>` around Menu.Empty) never becomes a node, keeps the collection dirty, and loops until React gives up.
  */
-function MenuList({ maxHeight, children }: { maxHeight?: string; children: ReactNode }) {
+function MenuList({ maxHeight, rowSize, children }: { maxHeight?: string; rowSize?: number; children: ReactNode }) {
   const level = use(ListContext)!;
+  const layout = useMemo(() => rowSize === undefined ? LAYOUT : { ...LAYOUT, rowSize }, [rowSize]);
   return (
-    <Virtualizer layout={MenuLayout} layoutOptions={LAYOUT}>
+    <Virtualizer layout={MenuLayout} layoutOptions={layout}>
       <RankedRows>
         <AriaMenu
           aria-label={level.label}

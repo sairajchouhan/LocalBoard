@@ -7,7 +7,8 @@ import { saveOverlayToView, navigate, openIssueByKey, openSavedView, personAt, p
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
-import { useMemo, useRef, useState, useLayoutEffect, type ReactNode } from "react";
+import { useMemo, useRef, useState, useInsertionEffect, useLayoutEffect, type ReactNode } from "react";
+import { Collection } from "react-aria-components";
 import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { navigationChoices, type NavigationChoice } from "./quick-navigation";
 import { ActionLabel, ActionMenu, hoistedChildren, type ActionEntry } from "@/client/components/action-menu";
@@ -456,7 +457,7 @@ function PaletteBody({
         <Menu.Input autoFocus aria-label={label} placeholder={placeholder} chip={chip} />
         <div className="flex min-h-0">
           <div className="min-w-0 flex-1">
-            <Menu.List maxHeight={`${PALETTE_LIST_HEIGHT}px`}>
+            <Menu.List maxHeight={`${PALETTE_LIST_HEIGHT}px`} rowSize={46}>
               <Menu.Empty>No results</Menu.Empty>
               {children}
             </Menu.List>
@@ -637,13 +638,16 @@ function PastedIssueGroup({ pasted }: { pasted: PastedIssue | undefined }) {
 const pastedIn = (q: string, site: string) => pastedIssue(q, { site, origin: location.origin });
 
 /** The "Issues (n)" group for a typed query; opening one remembers the query as a recent search. */
-function IssueResults({ results, q }: { results: Issue[]; q: string }) {
-  if (!results.length) return null;
-  return (
+function IssueResults({ results, q }: { results: readonly Issue[]; q: string }) {
+  const query = useRef(q);
+  useInsertionEffect(() => { query.current = q; }, [q]);
+  return useMemo(() => results.length ? (
     <Menu.Group heading={`Issues (${results.length === 50 ? "top 50" : results.length})`}>
-      {results.map((i) => <IssueRow key={i.key} issue={i} onOpen={() => recordSearch(q)} />)}
+      <Collection items={results}>
+        {(issue) => <IssueRow key={issue.key} issue={issue} onOpen={() => recordSearch(query.current)} />}
+      </Collection>
     </Menu.Group>
-  );
+  ) : null, [results]);
 }
 
 /** The "Documents" group: documents whose title or body matches (every document on the Open document page). */
@@ -788,18 +792,19 @@ export function IssueSearch() {
   const named = pastedIn(q, site);
   const outside = named?.kind === "elsewhere";
   const jira = useJiraSearch({ q: outside ? "" : (pastedKey(named) ?? q), filters: outside ? [] : filters, ordering });
+  const footer = useMemo(() => (
+    <>
+      <SearchFilterBar filters={filters} setFilters={setFilters} />
+      <SelectRow label="Ordering" value={ordering} options={SEARCH_ORDERINGS} onChange={(v) => setOrdering(isOrdering(v))} />
+    </>
+  ), [filters, ordering, setOrdering]);
   return (
     <PaletteFrame
       label="Search issues"
       jiraHits={jira?.status === "ready" ? jira.hits : undefined}
       q={q}
       setQ={setQ}
-      footer={
-        <>
-          <SearchFilterBar filters={filters} setFilters={setFilters} />
-          <SelectRow label="Ordering" value={ordering} options={SEARCH_ORDERINGS} onChange={(v) => setOrdering(isOrdering(v))} />
-        </>
-      }
+      footer={footer}
     >
       <IssueRows q={q} setQ={setQ} ordering={ordering} filters={filters} jira={jira} documents />
     </PaletteFrame>
@@ -925,10 +930,11 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
   const pasted = pastedIn(q, site);
   const lifted = pastedKey(pasted);
   useSearchText();
-  const results = useMemo(
-    () => (q.trim() ? matchIssues(issues, q).filter((i) => i.key !== lifted) : []),
-    [q, issues, lifted],
-  );
+  const results = useMemo(() => {
+    if (!q.trim()) return [];
+    const matches = matchIssues(issues, q);
+    return lifted ? matches.filter((i) => i.key !== lifted) : matches;
+  }, [q, issues, lifted]);
 
   const command = (entry: (typeof shortcuts)[number]): Cmd => {
     const cmd: Cmd = {

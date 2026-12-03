@@ -1,5 +1,5 @@
 import { replaceEqualDeep } from "@tanstack/query-core";
-import type { SearchText } from "@/shared/issue-search-text";
+import { indexedIssueText, type SearchText } from "@/shared/issue-search-text";
 import {
   copyFullField,
   copyIssueField,
@@ -432,6 +432,7 @@ export function mergeBootSearchText(entries: ReadonlyMap<string, SearchText>) {
     if (desc === issue.description && comments === issue.commentText) continue;
     (issues ??= new Map(state.issues)).set(key, { ...issue, description: desc, commentText: comments });
   }
+  for (const issue of (issues ?? state.issues).values()) indexedIssueText(issue);
   set({ ...(issues && { issues }), searchTextStatus: "ready" });
 }
 

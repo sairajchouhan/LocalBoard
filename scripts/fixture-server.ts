@@ -19,6 +19,7 @@ import { filterAvailableBoards, type AvailableBoardsResult } from "../src/shared
 import { avatarProxy, memoryAvatarCache } from "../src/shared/avatar-proxy";
 import { DESCRIPTION_CONFLICT } from "../src/shared/jira-ops";
 import { adfToText, descriptionBases, textToAdf } from "../src/shared/document";
+import { searchFixture } from "./fixtures/search";
 import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
 import { inverseKind } from "../src/shared/relations";
 import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, Refusal, Unanswered } from "./fixture-controls";
@@ -492,6 +493,7 @@ const jiraOnlyIssues: Issue[] = [
 ];
 let remoteSearchIssues = false;
 const keptSearchIssues = new Set<string>();
+let searchCorpus: ReadonlyMap<string, Issue> | undefined;
 
 const bulkIssues = () =>
   [1, 2].flatMap((boardId) =>
@@ -544,7 +546,7 @@ const vbIssues = () =>
     : [];
 const listed = () =>
   [
-    ...(vbBoard > 0 ? vbIssues() : issues),
+    ...(searchCorpus?.values() ?? (vbBoard > 0 ? vbIssues() : issues)),
     ...createdIssues.values(),
     ...bulkIssues(),
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
@@ -591,7 +593,7 @@ const listed = () =>
         ...(relations.length ? { relations } : {}),
         // The mirror list counts the same Jira comments the detail returns.
         comments:
-          (threadedComments ? thread.length : mediaInComment || (smartLinks && issue.key === "TEST-2") ? 1 : 0) +
+          (searchCorpus?.get(issue.key)?.comments ?? (threadedComments ? thread.length : mediaInComment || (smartLinks && issue.key === "TEST-2") ? 1 : 0)) +
           (posted.get(issue.key)?.length ?? 0),
       };
     });
@@ -1214,6 +1216,26 @@ function full(key: string): Full {
   };
 }
 function jiraFull(key: string): any {
+  const searchIssue = searchCorpus?.get(key);
+  if (searchIssue) {
+    return {
+      key,
+      fields: {
+        description: textToAdf(searchIssue.description ?? ""),
+        comment: {
+          total: searchIssue.comments,
+          comments: [{
+            id: "10000",
+            author: { accountId: alex.id, displayName: alex.name },
+            created: searchIssue.created,
+            body: textToAdf(searchIssue.commentText ?? ""),
+          }],
+        },
+        updated: searchIssue.updated,
+        created: searchIssue.created,
+      },
+    };
+  }
   const nestedContent = [
     { type: "paragraph", content: [{ type: "text", text: "Before nested media" }] },
     mediaNodes[1]!,
@@ -1501,6 +1523,7 @@ async function handle(req: Request) {
     descriptions.clear();
     bulk = settings.bulk ?? 0;
     bulkVariety = settings.bulkVariety ?? 0;
+    searchCorpus = settings.searchCorpus ? new Map(searchFixture().map((issue) => [issue.key, issue])) : undefined;
     vbBoard = settings.vbBoard ?? 0;
     added = false;
     sharedBoards = settings.sharedBoards ?? false;
@@ -1748,7 +1771,7 @@ async function handle(req: Request) {
         ? []
         : sharedBoards
           ? [activeBoard(), { ...activeBoard(), id: 2, name: "Squad board" }]
-          : bulk || added
+          : bulk || added || searchCorpus
             ? [activeBoard(), { ...activeBoard(), id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
             : [activeBoard()];
   else if (path === "/api/issues")
@@ -1783,10 +1806,10 @@ async function handle(req: Request) {
         syncingReads > 0
           ? {}
           : Object.fromEntries(
-              listed().map((i: Issue) => [
-                i.key,
-                { ...i, links: [...(i.links ?? []), ...(remoteLinks.get(i.key) ?? []).map((l) => l.url)] },
-              ]),
+              listed().map((i: Issue) => {
+                const { description: _description, commentText: _comments, ...withoutSearchText } = i;
+                return [i.key, { ...(searchCorpus ? withoutSearchText : i), links: [...(i.links ?? []), ...(remoteLinks.get(i.key) ?? []).map((l) => l.url)] }];
+              }),
             ),
       progress: { total: 0, pending: 0, completed: 0, errors: 0 },
       sync: { errors: syncErrors, syncing: streaming-- > 0 ? [{ board: board.id, loaded: 100, total: 900 }] : [] },

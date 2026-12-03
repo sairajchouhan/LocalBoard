@@ -1,6 +1,6 @@
 /** Per-browser UI state kept in localStorage as JSON: display options, collapsed sections, drafts. Callers own the key
  *  (namespace and version included) so existing stored values keep working. */
-import { useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { set } from "./store";
 import { readStored } from "@/client/lib/browser-storage";
 
@@ -40,9 +40,9 @@ export function useStoredState<T>(
   if (current !== stored) setStored(current);
   const reread = useEffectEvent(() => setStored({ key, value: readStored(key, parse, fallback) }));
   useEffect(() => onStoredChange(key, () => reread()), [key]);
-  const setValue = (value: T) => {
+  const setValue = useCallback((value: T) => {
     setStored({ key, value });
     writeStored(key, value, failure);
-  };
+  }, [key, failure]);
   return [current.value, setValue] as const;
 }

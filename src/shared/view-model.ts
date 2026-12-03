@@ -6,7 +6,7 @@ import { statusById } from "./board-catalog";
 import { priorityRank } from "./priority";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
-import { issueCommentText, issueDescription } from "./issue-search-text";
+import { includesIssueField, indexedIssueText, issueDescription } from "./issue-search-text";
 
 export type Grouping =
   | "none"
@@ -851,10 +851,6 @@ export function rankBetween(a = "", b?: string): string {
   }
 }
 
-const matchesQuery = (issue: Issue, query: string) =>
-  !query || [`${issue.key} ${issue.summary}`, issueDescription(issue), issueCommentText(issue)]
-    .some((value) => value.toLowerCase().includes(query));
-
 /** `mine` keeps my assigned issues; on the personal page, the open person's tab instead (people.ts). */
 export function selectIssues(
   all: Issue[],
@@ -932,7 +928,7 @@ function matchingIssues(
       if (backlogStatuses.has(i.status) || doneStatuses.has(i.status)) continue;
     }
     if (mineFn ? !mineFn(i) : mine && i.assignee?.id !== me) continue;
-    if (q && !matchesQuery(i, q)) continue;
+    if (q && !includesIssueField(indexedIssueText(i), q)) continue;
     if (hasFilters && !matchesFilters(i, prefs.filters, all, me, now)) continue;
     out.push(i);
   }

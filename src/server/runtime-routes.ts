@@ -5,7 +5,7 @@ import type { Board, JiraAttachment, JiraOptions, User } from "@/shared/issue-mo
 import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
 import type { PropertyPoll, ServerEvent } from "@/shared/property-poll";
-import { columnInScope, isBacklog, parsePreferences } from "@/shared/view-model";
+import { columnInScope, isBacklog } from "@/shared/view-model";
 import { ISSUE_STREAM_TYPE } from "@/shared/issue-boot";
 import type { propertyFeed } from "./property-feed";
 import { jiraIssueSearchResponse, type createJiraIssueSearch } from "./jira-issue-search";
@@ -106,8 +106,6 @@ export type RuntimeRoutesDeps<Index> = {
     add: (input: string) => Promise<unknown>;
     remove: (id: number) => Promise<void>;
     has: (id: number) => boolean;
-    viewDefaults: () => unknown;
-    saveViewDefault: (id: number, display: object) => void;
   };
   events: {
     watch: (client: {
@@ -354,20 +352,6 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         return Response.json({ error: "Could not search Jira people." }, { status: 503 });
       }
     }),
-    "/api/view-defaults": localOnly(() => Response.json(deps.boards.viewDefaults())),
-    "/api/view-defaults/:board": {
-      PUT: localOnly(async (req: BunRequest<"/api/view-defaults/:board">) => {
-        const id = Number(req.params.board);
-        if (!deps.boards.has(id)) return new Response("Unknown board", { status: 404 });
-        try {
-          const display = parsePreferences({ display: await req.json() }).display;
-          deps.boards.saveViewDefault(id, display);
-          return Response.json(display);
-        } catch {
-          return Response.json({ error: "Invalid display settings" }, { status: 400 });
-        }
-      }),
-    },
     "/api/trips": { POST: localOnly(deps.tripLog) },
     "/api/remote-image": localOnly((req: Request) =>
       deps.remoteImage(new URL(req.url).searchParams.get("url") ?? ""),

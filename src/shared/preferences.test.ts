@@ -250,3 +250,97 @@ describe("default home view (#13)", () => {
     });
   });
 });
+
+describe("hidden settings migration", () => {
+  test("validateDraft and migrateLegacyViews strip legacy scope and mine fields without error", async () => {
+    const { validateDraft, migrateLegacyViews } = await import("./saved-view-model");
+    const { defaultDisplay, defaultPreferences } = await import("./view-model");
+    const legacy = {
+      id: "legacy-view-1",
+      board: 1,
+      kind: "custom",
+      name: "Migrated",
+      icon: "filter",
+      color: "gray",
+      description: "",
+      filters: defaultPreferences().filters,
+      display: defaultDisplay(),
+      scope: "active",
+      mine: true,
+      hidden: {},
+      collapsed: {},
+      order: {},
+    };
+    const draft = validateDraft(legacy) as Record<string, unknown>;
+    expect("scope" in draft).toBe(false);
+    expect("mine" in draft).toBe(false);
+
+    const [migrated] = migrateLegacyViews(JSON.stringify([legacy])) as unknown as Record<string, unknown>[];
+    expect(migrated?.name).toBe("Migrated");
+    expect("scope" in migrated!).toBe(false);
+    expect("mine" in migrated!).toBe(false);
+  });
+
+  test("savedViewPreferences resets My issues (key 0) scope to all while preserving board scopes", async () => {
+    const { savedViewPreferences, scopePreferences } = await import("@/client/state/browser-preferences");
+    const previousStorage = globalThis.localStorage;
+    const store = new Map<string, string>();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => store.set(k, v),
+        removeItem: (k: string) => store.delete(k),
+      },
+    });
+    try {
+      const ns = "https://migration-test.atlassian.net/u-mig";
+      scopePreferences(ns);
+      store.set(
+        `localboard:views:v1:${ns}`,
+        JSON.stringify({
+          0: { scope: "active" },
+          1: { scope: "active" },
+        }),
+      );
+      const prefs = savedViewPreferences();
+      expect(prefs[0]?.scope).toBe("all");
+      expect(prefs[1]?.scope).toBe("active");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: previousStorage });
+    }
+  });
+
+  test("parseInboxView, parsePushSettings, and parseCodeDisplay strip unknown keys and invalid values", async () => {
+    const { parseInboxView } = await import("./inbox-model");
+    const { parsePushSettings } = await import("./inbox-push");
+    const { parseCodeDisplay } = await import("@/client/features/editor/code-block");
+
+    const inboxView = parseInboxView({
+      priorityInbox: true,
+      tab: "watching",
+      ordering: "invalid-order",
+      filters: { type: ["Mentions"], bogusField: ["x"] },
+      negated: ["type", "bogusField"],
+      staleHiddenKey: true,
+    }) as Record<string, unknown>;
+    expect("staleHiddenKey" in inboxView).toBe(false);
+    expect(inboxView.ordering).toBe("newest");
+    expect(inboxView.tab).toBe("watching");
+    expect(inboxView.filters).toEqual({ type: ["Mentions"] });
+    expect(inboxView.negated).toEqual(["type"]);
+
+    const push = parsePushSettings({
+      enabled: true,
+      onlyPriority: true,
+      categories: { mentions: false, staleCategory: true },
+      stalePushKey: "nope",
+    }) as Record<string, unknown>;
+    expect("stalePushKey" in push).toBe(false);
+    expect(push.categories).toEqual({ mentions: false });
+
+    const code = parseCodeDisplay({ lineWrap: true, lineNumbers: false, staleCodeKey: 123 }) as Record<string, unknown>;
+    expect(code).toEqual({ lineWrap: true, lineNumbers: false });
+    expect("staleCodeKey" in code).toBe(false);
+  });
+});

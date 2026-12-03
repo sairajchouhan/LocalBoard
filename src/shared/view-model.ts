@@ -1096,7 +1096,7 @@ export function resultsFeedback(
   all: Issue[],
   board: Board,
   prefs: Preferences,
-  view: { board: number; filters: FilterGroup; mine?: boolean } | null,
+  view: { board: number; filters: FilterGroup } | null,
   temporary: { overlay: FilterGroup; query: string; mine: boolean },
   /** The personal page's person filter, or false off it. */
   personal: false | ((i: Issue) => boolean),
@@ -1105,7 +1105,7 @@ export function resultsFeedback(
   visibleCount?: number,
 ): { baseline: number; temporary: boolean } {
   const filters = view && view.board === board.id ? view.filters : defaultPreferences().filters;
-  const baseMine = personal || (view?.mine ?? false);
+  const baseMine = personal;
   const hasTemporary =
     !!temporary.overlay.children.length || !!temporary.query || (temporary.mine && !baseMine);
   return {
@@ -1180,7 +1180,7 @@ export type OrderState = {
   preferences: Record<number, Preferences>;
   /** The open saved view's settings with its temporary filters, or the view editor's draft. */
   effectiveViewPreferences: Preferences | null;
-  savedViews: { id: string; mine: boolean }[];
+  savedViews: { id: string }[];
   activeViewId: string | null;
   mine: boolean;
   person?: string | null;
@@ -1199,8 +1199,9 @@ export function boardView(state: OrderState, me: string): BoardView | undefined 
   const current = state.boards.find((b) => b.id === state.board);
   if (!current) return undefined;
   const board = personal ? myIssuesBoard(state.boards, current) : current;
-  const prefs = state.effectiveViewPreferences ?? state.preferences[personal ? 0 : board.id] ?? noPreferences,
-    mine = state.mine || !!state.savedViews.find((v) => v.id === state.activeViewId)?.mine,
+  const rawPrefs = state.effectiveViewPreferences ?? state.preferences[personal ? 0 : board.id] ?? noPreferences,
+    prefs = personal && rawPrefs.scope !== "all" ? { ...rawPrefs, scope: "all" as const } : rawPrefs,
+    mine = state.mine,
     who = personal ? personIssues(state.person ?? me, state.personTab ?? "assigned", me) : mine,
     inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab];
   if (lastView?.inputs.every((x, i) => x === inputs[i])) return lastView.view;

@@ -77,6 +77,8 @@ const store = issueStore(db);
  *  the last board's claim to a shared issue. */
 const FIELDS = "5";
 db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+// Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
+db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
 const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
 export const ledger = writeLedger(db);
 
@@ -736,16 +738,6 @@ export const clientInfo = createClientProfile({
   jira,
   meta: { get: getMeta, set: setMeta },
 });
-
-export const viewDefaults = () =>
-  Object.fromEntries(
-    BOARDS.flatMap((id) => {
-      const value = getMeta(`view-default:${id}`);
-      return value ? [[id, JSON.parse(value)]] : [];
-    }),
-  );
-export const saveViewDefault = (id: number, display: object) =>
-  setMeta(`view-default:${id}`, JSON.stringify(display));
 
 export const options = createJiraOptions({
   jira,

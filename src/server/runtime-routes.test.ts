@@ -50,8 +50,6 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
       add: async (board) => ({ id: Number(board) || 1, message: "Added." }),
       remove: async () => {},
       has: (id) => id === 1,
-      viewDefaults: () => ({}),
-      saveViewDefault: () => {},
     },
     events: { watch: () => () => {} },
     clientInfo: async () => ({
@@ -248,8 +246,6 @@ describe("createRuntimeRoutes", () => {
       ["GET /api/properties", Promise.resolve(routes["/api/properties"](crossOriginRequest("/api/properties")))],
       ["GET /api/options", Promise.resolve(routes["/api/options"](crossOriginRequest("/api/options")))],
       ["GET /api/users", Promise.resolve(routes["/api/users"](crossOriginRequest("/api/users")))],
-      ["GET /api/view-defaults", Promise.resolve(routes["/api/view-defaults"](crossOriginRequest("/api/view-defaults")))],
-      ["PUT /api/view-defaults/:board", Promise.resolve(routes["/api/view-defaults/:board"].PUT(crossOriginRequest("/api/view-defaults/1", "PUT", { board: "1" })))],
       ["POST /api/trips", Promise.resolve(routes["/api/trips"].POST(crossOriginRequest("/api/trips", "POST")))],
       ["GET /api/remote-image", Promise.resolve(routes["/api/remote-image"](crossOriginRequest("/api/remote-image")))],
       ["GET /api/search", Promise.resolve(routes["/api/search"].GET(crossOriginRequest("/api/search?q=test")))],
@@ -540,11 +536,10 @@ describe("createRuntimeRoutes", () => {
     expect(await refused.json()).toEqual({ error: "File is too large." });
   });
 
-  test("handles SSE events, upload ledger lookup, media method guard, inbox kept 204, and view defaults", async () => {
+  test("handles SSE events, upload ledger lookup, media method guard, and inbox kept 204", async () => {
     let disabled = false;
     let stopped = false;
     let sendEvent: ((kind?: "changed" | "inbox" | "boards" | "views") => void) | undefined;
-    const savedDefaults: [number, object][] = [];
     const base = makeDeps({
       disableTimeout: () => {
         disabled = true;
@@ -556,10 +551,6 @@ describe("createRuntimeRoutes", () => {
             stopped = true;
           };
         },
-      },
-      boards: {
-        ...makeDeps().boards,
-        saveViewDefault: (id, display) => savedDefaults.push([id, display]),
       },
       issues: {
         ...makeDeps().issues,
@@ -633,20 +624,5 @@ describe("createRuntimeRoutes", () => {
     );
     expect(resolved.status).toBe(200);
     expect(resolved.headers.get("Cache-Control")).toBe("private, no-store");
-
-    // View defaults checks board membership and saves parsed display.
-    expect(
-      (
-        await routes["/api/view-defaults/:board"].PUT(
-          localRequest("/api/view-defaults/99", { method: "PUT", body: "{}" }, { board: "99" }),
-        )
-      ).status,
-    ).toBe(404);
-    const saved = await routes["/api/view-defaults/:board"].PUT(
-      localRequest("/api/view-defaults/1", { method: "PUT", body: JSON.stringify({ layout: "list" }) }, { board: "1" }),
-    );
-    expect(saved.status).toBe(200);
-    expect(savedDefaults).toHaveLength(1);
-    expect(savedDefaults[0]?.[0]).toBe(1);
   });
 });

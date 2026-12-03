@@ -8,7 +8,6 @@ import {
   type GroupIds,
   type Rule,
   type Display,
-  type Scope,
 } from "./view-model";
 
 export type SavedView = {
@@ -21,13 +20,11 @@ export type SavedView = {
   description: string;
   filters: FilterGroup;
   display: Display;
-  scope: Scope;
   /** Hidden and collapsed groups per grouping, kept with the view as Linear keeps `hiddenColumns` in its view preferences. */
   hidden: GroupIds;
   collapsed: GroupIds;
   /** The Group ordering panel's order per grouping, kept with the view as Linear keeps `columnOrderBoard`. */
   order: GroupIds;
-  mine: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -74,9 +71,7 @@ export function validateDraft(v: unknown): ViewDraft {
     !text(v.icon, 100) ||
     !text(v.color, 100) ||
     !text(v.description, 10000) ||
-    !validFilters(v.filters) ||
-    !["all", "active", "backlog"].includes(v.scope) ||
-    typeof v.mine !== "boolean"
+    !validFilters(v.filters)
   )
     throw new Error("Invalid view definition");
   const parsed = parsePreferences({ display: v.display }).display;
@@ -96,12 +91,10 @@ export function validateDraft(v: unknown): ViewDraft {
     description: v.description,
     filters: structuredClone(v.filters),
     display: parsed,
-    scope: v.scope,
     // A view saved before views kept their hidden groups has none.
     hidden: parseGroupIds(v.hidden),
     collapsed: parseGroupIds(v.collapsed),
     order: parseGroupIds(v.order),
-    mine: v.mine,
   };
 }
 export const emptyOverlay = (): FilterGroup => ({
@@ -220,8 +213,6 @@ export function migrateLegacyViews(raw: string | null): SavedView[] {
       description: v.description ?? "",
       filters: v.filters ?? p.filters,
       display: v.display ?? p.display,
-      scope: v.scope ?? p.scope,
-      mine: v.mine === true,
     });
     const at = new Date().toISOString();
     return {

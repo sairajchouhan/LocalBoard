@@ -564,10 +564,9 @@ describe("board layout", () => {
     prefs.filters = { id: "f", join: "and", children: [rule("assignee", ["me"])] };
     const none = { overlay: { id: "o", join: "and" as const, children: [] }, query: "", mine: false };
     expect(resultsFeedback(all, board, prefs, null, none, false, "me", now)).toEqual({ baseline: 4, temporary: false });
-    const view = { board: 1, filters: { id: "v", join: "and" as const, children: [rule("status", ["done"])] }, mine: false };
+    const view = { board: 1, filters: { id: "v", join: "and" as const, children: [rule("status", ["done"])] } };
     expect(resultsFeedback(all, board, prefs, view, { ...none, query: "A" }, false, "me", now)).toEqual({ baseline: 2, temporary: true });
     expect(resultsFeedback(all, board, prefs, null, { ...none, mine: true }, false, "me", now).temporary).toBe(true);
-    expect(resultsFeedback(all, board, prefs, { ...view, mine: true }, { ...none, mine: true }, false, "me", now)).toEqual({ baseline: 0, temporary: false });
   });
 });
 

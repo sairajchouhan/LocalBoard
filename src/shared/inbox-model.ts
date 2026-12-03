@@ -546,6 +546,33 @@ export const DEFAULT_VIEW: InboxView = {
   grouping: "none",
   filters: {},
 };
+const INBOX_FILTER_KEYS = new Set<string>(FILTER_FIELDS.map(([field]) => field));
+/** Parses a stored inbox view, dropping unknown or stale keys and falling back per field. */
+export function parseInboxView(raw: unknown): InboxView {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return { ...DEFAULT_VIEW, filters: {} };
+  const v = raw as Record<string, unknown>;
+  const filters: Partial<Record<FilterField, string[]>> = {};
+  if (v.filters && typeof v.filters === "object" && !Array.isArray(v.filters)) {
+    for (const [k, vals] of Object.entries(v.filters as Record<string, unknown>)) {
+      if (INBOX_FILTER_KEYS.has(k) && Array.isArray(vals))
+        filters[k as FilterField] = vals.filter((s): s is string => typeof s === "string");
+    }
+  }
+  const negated = Array.isArray(v.negated)
+    ? [...new Set(v.negated.filter((f): f is FilterField => typeof f === "string" && INBOX_FILTER_KEYS.has(f)))]
+    : undefined;
+  return {
+    priorityInbox: v.priorityInbox === true,
+    tab: v.tab === "watching" ? "watching" : "direct",
+    unreadOnly: v.unreadOnly === true,
+    showSnoozed: v.showSnoozed === true,
+    unreadFirst: v.unreadFirst === true,
+    ordering: v.ordering === "oldest" || v.ordering === "priority" ? v.ordering : "newest",
+    grouping: v.grouping === "focus" ? "focus" : "none",
+    filters,
+    ...(negated?.length ? { negated } : {}),
+  };
+}
 /** The view as the list applies it: the stored view, plus the ⌘F find term, which is never stored with it. */
 export type ShownView = InboxView & { find?: string };
 /** lodash `deburr`'s letters that NFKD leaves whole. */

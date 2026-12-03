@@ -16,7 +16,11 @@ export function viewRepository(db: Database, changed: () => void = () => {}) {
       )
       .all(ns)
       .map((r) => {
-        const view = JSON.parse(r.data) as SavedView;
+        // Strip legacy hidden fields (`scope`, `mine`) that saved views cannot show or change.
+        const { scope: _scope, mine: _mine, ...view } = JSON.parse(r.data) as SavedView & {
+          scope?: unknown;
+          mine?: unknown;
+        };
         // A view stored before a display option existed lacks that key; read it with the option's default so later writes validate.
         // One stored before views kept hidden and collapsed groups, or their group order, has none.
         return {

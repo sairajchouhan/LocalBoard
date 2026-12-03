@@ -172,7 +172,7 @@ async function exportView(view: SavedView) {
     [...s.issues.values()],
     board,
     { ...defaultPreferences(), ...view },
-    view.mine,
+    false,
     "",
     ME.id,
   );

@@ -38,6 +38,24 @@ export type PushSettings = {
   categories: Partial<Record<PushCategory, boolean>>;
 };
 export const DEFAULT_PUSH: PushSettings = { enabled: false, onlyPriority: false, categories: {} };
+const PUSH_CATEGORY_KEYS = new Set<string>(PUSH_CATEGORIES.map(([key]) => key));
+/** Parses stored desktop notification settings, dropping unknown keys or categories. */
+export function parsePushSettings(raw: unknown): PushSettings {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return { enabled: false, onlyPriority: false, categories: {} };
+  const v = raw as Record<string, unknown>;
+  const categories: Partial<Record<PushCategory, boolean>> = {};
+  if (v.categories && typeof v.categories === "object" && !Array.isArray(v.categories)) {
+    for (const [k, val] of Object.entries(v.categories as Record<string, unknown>)) {
+      if (PUSH_CATEGORY_KEYS.has(k) && typeof val === "boolean") categories[k as PushCategory] = val;
+    }
+  }
+  return {
+    enabled: v.enabled === true,
+    onlyPriority: v.onlyPriority === true,
+    categories,
+  };
+}
 
 /** Linear's defaults per category for the desktop channel (`Xie`): all on but reactions. */
 export const pushCategoryDefault = (category: PushCategory) => category !== "reactions";

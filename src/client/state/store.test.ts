@@ -1233,7 +1233,7 @@ test("opening saved views and changing their overlay never writes board preferen
   const { viewSettings, effectiveSettings } = await import("@/client/features/views/view-settings");
   const { defaultPreferences } = await import("@/shared/view-model");
   const p = defaultPreferences();
-  const view = {id:"identity-test",board:1,kind:"custom" as const,name:"Identity",description:"",icon:"filter",color:"gray",filters:{...p.filters,children:[{id:"saved",field:"status" as const,op:"is" as const,values:["todo"]}]},display:{...p.display,openIn:"page" as const},scope:p.scope,hidden:{},collapsed:{},order:{},mine:false,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+  const view = {id:"identity-test",board:1,kind:"custom" as const,name:"Identity",description:"",icon:"filter",color:"gray",filters:{...p.filters,children:[{id:"saved",field:"status" as const,op:"is" as const,values:["todo"]}]},display:{...p.display,openIn:"page" as const},hidden:{},collapsed:{},order:{},createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
   set({preferences:{1:p}, savedViews:[view]});
   const before = JSON.stringify(get().preferences);
   openSavedView(view);
@@ -1258,7 +1258,7 @@ const viewFixture = async (patch: Record<string, unknown> = {}) => {
   const { defaultPreferences } = await import("@/shared/view-model");
   const p = defaultPreferences();
   const at = new Date().toISOString();
-  return {id:"v-source",board:1,kind:"custom" as const,name:"Source",description:"",icon:"filter",color:"gray",filters:{...p.filters,children:[{id:"saved",field:"status" as const,op:"is" as const,values:["todo"]}]},display:p.display,scope:p.scope,hidden:{},collapsed:{},order:{},mine:false,createdAt:at,updatedAt:at,...patch};
+  return {id:"v-source",board:1,kind:"custom" as const,name:"Source",description:"",icon:"filter",color:"gray",filters:{...p.filters,children:[{id:"saved",field:"status" as const,op:"is" as const,values:["todo"]}]},display:p.display,hidden:{},collapsed:{},order:{},createdAt:at,updatedAt:at,...patch};
 };
 const withFetch = async (respond: (url: string, init?: RequestInit) => unknown, run: () => Promise<void>) => {
   const original = globalThis.fetch;
@@ -2534,7 +2534,7 @@ test("hiding, collapsing or ordering groups inside a saved view saves it to that
   const { defaultPreferences } = await import("@/shared/view-model");
   const p = defaultPreferences();
   const at = new Date().toISOString();
-  const view = {id:"hidden-test",board:1,kind:"tab" as const,name:"Hidden",description:"",icon:"filter",color:"gray",filters:p.filters,display:p.display,scope:p.scope,hidden:{},collapsed:{},order:{},mine:false,createdAt:at,updatedAt:at};
+  const view = {id:"hidden-test",board:1,kind:"tab" as const,name:"Hidden",description:"",icon:"filter",color:"gray",filters:p.filters,display:p.display,hidden:{},collapsed:{},order:{},createdAt:at,updatedAt:at};
   set({preferences:{1:p}, savedViews:[view]});
   const before = JSON.stringify(get().preferences);
   const puts: unknown[] = [];

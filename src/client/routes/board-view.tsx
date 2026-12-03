@@ -481,7 +481,7 @@ export const BoardView = memo(function BoardView({
   const clearAll = () => {
     clearFilters(board.id);
     ui.send({ type: "query.set", query: "" });
-    ui.send({ type: "mine.set", mine: personal || (activeView?.mine ?? false) });
+    ui.send({ type: "mine.set", mine: personal });
     set({ findInView: false });
   };
   // One feedback, placed by layout: the zero state above the groups, else the list's last row or the board's footer.

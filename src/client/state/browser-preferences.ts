@@ -71,10 +71,14 @@ const storedViewPreferences = (): Record<number, Preferences> =>
   readJson(VIEWS, {}, (saved) =>
     Object.fromEntries(Object.entries(Object(saved)).map(([id, p]) => [id, parsePreferences(p)])),
   );
-/** Each board's view preferences. A filter is never one of them: each page keeps its own (`savedPageFilters`). */
+/** Each board's view preferences. A filter is never one of them: each page keeps its own (`savedPageFilters`).
+ *  Key 0 (My issues) has no Active/Backlog scope switcher, so its scope is always `"all"`. */
 export const savedViewPreferences = (): Record<number, Preferences> =>
   Object.fromEntries(
-    Object.entries(storedViewPreferences()).map(([id, p]) => [id, { ...p, filters: defaultPreferences().filters }]),
+    Object.entries(storedViewPreferences()).map(([id, p]) => [
+      id,
+      { ...p, filters: defaultPreferences().filters, ...(Number(id) === 0 ? { scope: "all" as const } : {}) },
+    ]),
   );
 /** Each page's temporary filter; until any is stored, the filters board preferences used to hold (migratePageFilters). */
 export function savedPageFilters(): PageFilters {

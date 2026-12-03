@@ -337,7 +337,7 @@ function step(screen: Screen, event: NavigationEvent, data: NavigationData): Tra
       const s = { ...screen, editorDraft: null, activeViewId: v.id };
       // The view's own board and openIn, as given: no renamed-key or board-default lookups.
       settle(s, move(s, { board: v.board, selected: null, panel: false, inbox: false, view: v.display.openIn }), data, false, out);
-      out.screen = { ...out.screen, mine: v.mine, inbox: false, epics: false };
+      out.screen = { ...out.screen, mine: false, inbox: false, epics: false };
       out.forgetDraft = !!screen.editorDraft;
       return out;
     }
@@ -345,7 +345,7 @@ function step(screen: Screen, event: NavigationEvent, data: NavigationData): Tra
       const draft = structuredClone(event.draft);
       const s = { ...screen, editorDraft: draft, activeViewId: null };
       enter(s, { board: draft.board, selected: null, panel: false, inbox: false }, data, true, out, screen);
-      out.screen = { ...out.screen, mine: draft.mine, inbox: false, epics: false };
+      out.screen = { ...out.screen, mine: false, inbox: false, epics: false };
       return out;
     }
     case "discard-editor": {
@@ -406,7 +406,7 @@ function restore(screen: Screen, place: Place, saved: ViewDraft | null, data: Na
     out,
     screen,
   );
-  const mine = editorDraft?.mine ?? active?.mine ?? !!person;
+  const mine = !!person;
   if (!inbox) out.screen = { ...out.screen, mine, inbox: false, epics };
   out.history = "none"; // A restore must never push, including settle reverting a link view.
   // The board's Issues tab is part of its address (/board/<id>/all|active|backlog, as Linear's /team/KEY/…).

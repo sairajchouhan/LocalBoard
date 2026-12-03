@@ -28,17 +28,16 @@ import { copyText } from "@/client/lib/clipboard";
 /** The display options, a view preference of this browser. Linear keeps line numbers as a user setting (on by default)
  *  and wrapping per block; Jira gives a block no stable id, so wrapping is one preference here too. */
 export type CodeDisplay = { lineWrap: boolean; lineNumbers: boolean };
+export function parseCodeDisplay(value: unknown): CodeDisplay {
+  const raw = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+  return {
+    lineWrap: raw.lineWrap === true,
+    lineNumbers: raw.lineNumbers !== false,
+  };
+}
 const DISPLAY_KEY = "localboard:code-display:v1",
   displayListeners = new Set<() => void>();
-let display: CodeDisplay = readStored(
-  DISPLAY_KEY,
-  (value) => ({
-    lineWrap: false,
-    lineNumbers: true,
-    ...(value && typeof value === "object" ? (value as Partial<CodeDisplay>) : {}),
-  }),
-  { lineWrap: false, lineNumbers: true },
-);
+let display: CodeDisplay = readStored(DISPLAY_KEY, parseCodeDisplay, { lineWrap: false, lineNumbers: true });
 export const codeDisplay = {
   get: () => display,
   set(patch: Partial<CodeDisplay>) {

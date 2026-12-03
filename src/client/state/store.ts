@@ -307,13 +307,15 @@ export function commit(patch: Partial<State>) {
   ) {
     const v = state.savedViews.find((v) => v.id === state.activeViewId);
     // A plain board's or My issues' settings are its preferences with the page's temporary filter.
-    const board = state.preferences[boardPreferenceKey(state, state.board)];
+    const prefKey = boardPreferenceKey(state, state.board);
+    const rawBoard = state.preferences[prefKey];
+    const board = rawBoard && prefKey === 0 && rawBoard.scope !== "all" ? { ...rawBoard, scope: "all" as const } : rawBoard;
     state.viewPreferences = state.editorDraft
       ? { ...defaultPreferences(), ...state.editorDraft, scope: "all" }
       : v
       ? {
           ...defaultPreferences(),
-          // Saved views have no scope switcher, so an inherited "active" scope never invisibly hides Done/Backlog columns.
+          // Saved views have no scope switcher, so they always include all statuses.
           scope: "all",
           display: v.display,
           hidden: v.hidden,

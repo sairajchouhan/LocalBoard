@@ -148,11 +148,9 @@ describe("viewRepository (real SQLite)", () => {
       board: 1,
       filters: prefs.filters,
       display: prefs.display,
-      scope: prefs.scope,
       hidden: {},
       collapsed: {},
       order: {},
-      mine: false,
     };
     const createRes = await repo.handle(
       new Request("http://127.0.0.1:3002/api/views", {
@@ -245,11 +243,9 @@ describe("viewRepository (real SQLite)", () => {
       board: 1,
       filters: prefs.filters,
       display: prefs.display,
-      scope: prefs.scope,
       hidden: {},
       collapsed: {},
       order: {},
-      mine: false,
     });
     views = [created];
 
@@ -261,6 +257,97 @@ describe("viewRepository (real SQLite)", () => {
     expect(await staleRefresh).toBeUndefined();
     expect(views[0]?.name).toBe("Renamed");
     expect((await client.refresh())?.[0]?.name).toBe("Renamed");
+    db.close();
+  });
+
+  test("strips legacy hidden fields (scope, mine, unknown display keys) from existing SQLite rows and legacy imports", async () => {
+    const db = new Database(tempDbPath("views-legacy-strip"), { create: true, strict: true });
+    const repo = viewRepository(db);
+    const prefs = defaultPreferences();
+    // Insert a legacy row directly into SQLite containing deleted hidden fields.
+    db.query("INSERT INTO saved_views VALUES (?,?,?)").run(
+      "ns-1",
+      "old-row",
+      JSON.stringify({
+        id: "old-row",
+        board: 1,
+        kind: "custom",
+        name: "Legacy SQLite view",
+        icon: "filter",
+        color: "gray",
+        description: "",
+        filters: prefs.filters,
+        display: { ...prefs.display, staleOption: true },
+        scope: "active",
+        mine: true,
+        hidden: {},
+        collapsed: {},
+        order: {},
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+    );
+
+    const listed = repo.list("ns-1");
+    expect(listed).toHaveLength(1);
+    const loaded = listed[0]! as Record<string, unknown>;
+    expect("scope" in loaded).toBe(false);
+    expect("mine" in loaded).toBe(false);
+    expect("staleOption" in (loaded.display as Record<string, unknown>)).toBe(false);
+
+    // Updating the legacy row validates cleanly and writes back without hidden fields.
+    const putRes = await repo.handle(
+      new Request("http://127.0.0.1:3002/api/views/old-row", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", origin: "http://127.0.0.1:3002" },
+        body: JSON.stringify({ name: "Updated legacy view" }),
+      }),
+      "ns-1",
+      "old-row",
+    );
+    expect(putRes.status).toBe(200);
+    const storedRaw = JSON.parse(
+      db.query<{ data: string }, [string, string]>("SELECT data FROM saved_views WHERE namespace=? AND id=?")
+        .get("ns-1", "old-row")!.data,
+    ) as Record<string, unknown>;
+    expect(storedRaw.name).toBe("Updated legacy view");
+    expect("scope" in storedRaw).toBe(false);
+    expect("mine" in storedRaw).toBe(false);
+
+    // Importing a legacy snapshot with scope/mine succeeds and strips them.
+    const importRes = await repo.handle(
+      new Request("http://127.0.0.1:3002/api/views/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "http://127.0.0.1:3002" },
+        body: JSON.stringify([
+          {
+            id: "old-import",
+            board: 1,
+            kind: "tab",
+            name: "Imported legacy",
+            icon: "filter",
+            color: "gray",
+            description: "",
+            filters: prefs.filters,
+            display: prefs.display,
+            scope: "backlog",
+            mine: true,
+            hidden: {},
+            collapsed: {},
+            order: {},
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ]),
+      }),
+      "ns-1",
+      "import",
+    );
+    expect(importRes.status).toBe(200);
+    const imported = repo.list("ns-1").find((v) => v.id === "old-import") as Record<string, unknown> | undefined;
+    expect(imported?.name).toBe("Imported legacy");
+    expect("scope" in imported!).toBe(false);
+    expect("mine" in imported!).toBe(false);
     db.close();
   });
 });

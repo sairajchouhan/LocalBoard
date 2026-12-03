@@ -40,8 +40,6 @@ export async function startRuntime(getServer: () => Server<undefined>) {
       add: mirror.addBoard,
       remove: mirror.removeBoard,
       has: (id) => mirror.BOARDS.includes(id),
-      viewDefaults: mirror.viewDefaults,
-      saveViewDefault: mirror.saveViewDefault,
     },
     events: {
       watch: mirror.watch,

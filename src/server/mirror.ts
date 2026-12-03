@@ -30,11 +30,15 @@ import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
 import {
-  BOARD_BACKOFF_MS,
-  BOARD_IDLE_MS,
+  cadence,
+  connectHeats,
+  connectWakesInbox,
   createBackoff,
+  createBoardSchedule,
   createOpenIssueSchedule,
   createSyncTelemetry,
+  inboxDelay,
+  SYNC_POLICY as POLICY,
 } from "./sync-scheduler";
 
 const configuration = serverConfiguration();
@@ -51,16 +55,15 @@ for (const b of configuration.boards) if (!BOARDS.includes(b)) BOARDS.push(b);
 let projection: IssueProjection;
 /** The site's story point field IDs, the preferred one first. Set by `start`. */
 export let ESTIMATES: string[] = [];
-const INBOX_POLL_MS = 10_000; // any tab (visible or hidden) is connected for live notifications
-const INBOX_IDLE_MS = 60_000; // no tab open: keep the inbox cache warm
-const PROBE_MS = 120_000; // deleted-issue count + PR index check cadence
 const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
 const SSE_DELTA_MAX_KEYS = 25;
 const PAGE = 100;
 const PARALLEL = 4;
 
-const boardBackoff = createBackoff(BOARD_BACKOFF_MS, BOARD_IDLE_MS);
-const openSchedule = createOpenIssueSchedule();
+// Every loop's timing is `POLICY` (sync-scheduler.ts); sync-simulator.ts counts an hour of its calls against the old timings.
+const boardSchedule = createBoardSchedule(POLICY);
+const inboxBackoff = createBackoff(POLICY.inboxBackoffMs, POLICY.inboxIdleMs);
+const openSchedule = createOpenIssueSchedule(undefined, POLICY.openIssueBackoffMs, POLICY.remoteLinkCadenceMs);
 const telemetry = createSyncTelemetry();
 
 const db = new Database(cachePath(), { create: true, strict: true });
@@ -86,7 +89,10 @@ const pullRequestMirror = createPullRequestMirror({
   jira,
   projectIssue: (raw) => projection.slim(raw),
   meta: { get: getMeta, set: setMeta },
-  boardProbeMs: PROBE_MS,
+  cadence: () => {
+    const active = hasActiveClients();
+    return { prProbeMs: cadence(POLICY.prProbeMs, active), githubPollMs: cadence(POLICY.githubPollMs, active) };
+  },
   githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
   notify: () => notify(),
   onProbe: () => telemetry.recordJira("prProbe"),
@@ -225,7 +231,7 @@ async function syncBoard(board: number) {
     setMeta(`config:${board}`, JSON.stringify(await boardColumns(board)));
   const keys = await incrementalSync(board);
   if (keys.length) console.log(`[sync] board ${board}: ${keys.join(" ")}`);
-  if (Date.now() - (probed.get(board) ?? 0) < PROBE_MS) return keys.length > 0;
+  if (Date.now() - (probed.get(board) ?? 0) < cadence(POLICY.probeMs, hasActiveClients())) return keys.length > 0;
   probed.set(board, Date.now());
   // Jira has no feed of deleted issues. A board holding fewer issues than the mirror lost some (deleted or moved off it): resync it.
   telemetry.recordJira("probe");
@@ -275,11 +281,15 @@ const hasActiveClients = () => {
 };
 const openIssueKeys = () => new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])));
 function wakeHot(issueKey?: string, immediateOpen = false) {
-  boardBackoff.heat();
+  boardSchedule.heat(true);
   openSchedule.heat(issueKey, immediateOpen);
   live.wake();
   live.wakeOpen();
 }
+/** When the last visible tab, and the last tab, left: one connecting soon after is the same tab reopening its event stream (an
+ *  issue panel switch, or a moment away). */
+let lastActiveGoneAt = 0,
+  lastClientGoneAt = 0;
 function sleepWakeable(ms: number, assign: (wake: () => void) => void) {
   return new Promise<void>((resolve) => {
     const done = () => {
@@ -294,7 +304,7 @@ export const syncStats = () => {
   let activeClients = 0;
   for (const client of live.clients) if (client.active !== false) activeClients++;
   return telemetry.snapshot({
-    boardDelayMs: boardBackoff.delay(activeClients > 0),
+    boardDelayMs: boardSchedule.delay(BOARDS, activeClients > 0),
     activeClients,
     openIssues: openIssueKeys().size,
   });
@@ -302,11 +312,32 @@ export const syncStats = () => {
 /** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast right after activity and backs
  *  off when quiet; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
 export function watch(client: Client) {
-  const hadClients = live.clients.size > 0;
+  const now = Date.now(),
+    hadClients = live.clients.size > 0,
+    hadActive = hasActiveClients(),
+    active = client.active !== false,
+    returning = active && connectHeats(POLICY, { hadActive, lastActiveGoneAt, now });
   live.clients.add(client);
-  if (client.active !== false) wakeHot(client.issue);
-  if (!hadClients) live.wakeInbox();
-  return () => void live.clients.delete(client);
+  if (returning) wakeHot(client.issue);
+  else if (active) {
+    // The same tab reopened its stream (an issue panel switch): only the new issue is checked sooner, and a board left waiting on
+    // the no-tab delay in between waits no longer than with a visible tab.
+    openSchedule.heat(client.issue);
+    live.wakeOpen();
+    if (!hadActive) {
+      boardSchedule.activate();
+      live.wake();
+    }
+  }
+  if (connectWakesInbox(POLICY, { hadClients, lastClientGoneAt, now }) || (returning && !hadActive && POLICY.returnWakesInbox)) {
+    inboxBackoff.heat();
+    live.wakeInbox();
+  }
+  return () => {
+    live.clients.delete(client);
+    if (active && !hasActiveClients()) lastActiveGoneAt = Date.now();
+    if (!live.clients.size) lastClientGoneAt = Date.now();
+  };
 }
 let lastBroadcastRev = store.revision().revision;
 /** Tells every connected tab the mirror or inbox changed. Small mirror deltas stream directly in the SSE frame so tabs apply
@@ -337,8 +368,9 @@ const notify = (kind?: "inbox" | "boards" | "views") => {
 
 async function loop() {
   for (;;) {
+    const due = boardSchedule.due(BOARDS);
     const changed = await Promise.all(
-      BOARDS.map(async (b) => {
+      due.map(async (b) => {
         const synced = await syncBoard(b).then(
           (changed) => (recordSync(b), changed),
           (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
@@ -348,11 +380,11 @@ async function loop() {
       }),
     );
     const anyChanged = changed.includes(true);
-    boardBackoff.onResult(anyChanged);
+    boardSchedule.record(due.map((b, i) => [b, changed[i]!] as const), hasActiveClients());
     if (anyChanged) notify();
     pullRequestMirror.poll(anyChanged);
     void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
-    await sleepWakeable(boardBackoff.delay(hasActiveClients()), (wake) => {
+    await sleepWakeable(boardSchedule.msUntilNext(BOARDS), (wake) => {
       live.wake = wake;
     });
   }
@@ -365,26 +397,32 @@ async function watchInbox() {
     telemetry.recordJira("inbox");
     await unseenChanged().then(
       (moved) => {
+        inboxBackoff.onResult(moved);
         if (!moved) return;
         if (live.clients.size) notify("inbox");
         if (hasActiveClients()) wakeHot(undefined, true);
       },
-      (e) => console.error("[inbox]", String(e).slice(0, 200)),
+      (e) => (inboxBackoff.onResult(false), console.error("[inbox]", String(e).slice(0, 200))),
     );
-    await sleepWakeable(live.clients.size ? INBOX_POLL_MS : INBOX_IDLE_MS, (wake) => {
+    const delay = inboxDelay(POLICY, inboxBackoff, { any: live.clients.size > 0, active: hasActiveClients() });
+    await sleepWakeable(delay, (wake) => {
       live.wakeInbox = wake;
     });
   }
 }
 
-/** The issues open in tabs are checked on an adaptive backoff: a cheap `updated` read first, and `/remotelink` or full fields
- *  only when `updated` moved or the slower remote-link cadence elapsed. */
+/** The `updated` each open issue a board holds had when last checked: the board's sync reads those, so their check is local. */
+const openSeen = new Map<string, string>();
+/** The issues open in tabs are checked on an adaptive backoff: a cheap `updated` read first (local for an issue a board holds,
+ *  whose sync reads it as fast), and `/remotelink` or full fields only when `updated` moved or the slower remote-link cadence
+ *  elapsed. */
 async function watchOpenIssues() {
   for (;;) {
     const open = openIssueKeys();
+    for (const key of openSeen.keys()) if (!open.has(key)) openSeen.delete(key);
     const due = openSchedule.due(open);
     let changed = false;
-    for (const { key, checkRemoteLinks } of due) {
+    for (const { key, checkRemoteLinks, readDue } of due) {
       // Only issues the mirror has: one it lacks is read when something asks for it by key (`kept`), never by this poll, which
       // would ask Jira for an unsaved draft's key every few seconds.
       const updated = store.updated(key);
@@ -393,11 +431,20 @@ async function watchOpenIssues() {
         continue;
       }
       try {
-        telemetry.recordJira("openIssue");
-        const { fields } = await jira<{ fields: { updated: string } }>(
-          `/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`,
-        );
-        const moved = fields.updated !== updated;
+        // A board's sync reads the issue as fast, so its check is local until its own read is due (every slowest step), which
+        // still catches what the board can't: the issue deleted, or moved off the board.
+        const onBoard = POLICY.openIssueTrustsBoard && store.boardsOf(key).some((b) => BOARDS.includes(b)) && !readDue;
+        let moved: boolean;
+        if (onBoard) {
+          // The board's sync already saved and pushed it; only its web links are left to read.
+          moved = openSeen.has(key) && openSeen.get(key) !== updated;
+        } else {
+          telemetry.recordJira("openIssue");
+          const { fields } = await jira<{ fields: { updated: string } }>(
+            `/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`,
+          );
+          moved = fields.updated !== updated;
+        }
         const readLinks = checkRemoteLinks || moved;
         let issueChanged = false;
         if (readLinks) {
@@ -409,12 +456,14 @@ async function watchOpenIssues() {
             issueChanged = true;
           }
         }
-        if (moved) {
+        if (moved && !onBoard) {
           saveContent(await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`));
           console.log(`[sync] open issue ${key}`);
           issueChanged = true;
         }
-        openSchedule.record(key, issueChanged, readLinks);
+        openSeen.set(key, store.updated(key) ?? updated);
+        // A board-held issue that moved checks again soon, though the board's sync already told the tabs.
+        openSchedule.record(key, issueChanged || moved, readLinks, !onBoard);
         if (issueChanged) changed = true;
       } catch (error) {
         if ((error as { status?: number }).status === 404) {
@@ -661,13 +710,15 @@ export async function refresh(
   if (board !== undefined) store.claim(raw.key, board, BOARDS);
   const held = store.boardsOf(raw.key);
   saveContent(raw);
+  // The write's own `updated` isn't news to the open issue's check: the details below re-read its web links.
+  if (openSeen.has(raw.key)) openSeen.set(raw.key, raw.fields.updated);
   db.query("DELETE FROM issue_details WHERE key = ?").run(raw.key);
   const [full, w] = await Promise.all([details.read(raw.key, true), watching]),
     issue = { boards: BOARDS.filter((b) => held.includes(b)), ...pullRequestMirror.project(raw, held) };
   const { watchers, watchersComplete } = watcherList(w);
   propertyCache.storeWatchers(key, { watchers, watchersComplete });
   notify(); // other tabs see the write
-  boardBackoff.heat();
+  boardSchedule.heat(false);
   openSchedule.heat(raw.key, false);
   return {
     issue: { ...issue, watchers, watchersComplete },

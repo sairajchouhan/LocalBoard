@@ -13,8 +13,7 @@ import {
   withPullRequestNumber,
   type PullRequest,
 } from "@/shared/pull-requests";
-
-const GITHUB_POLL_MS = 30_000;
+import { manualPrTtl, SYNC_POLICY, type SyncPolicy } from "./sync-scheduler";
 
 type PullRequestMirrorOptions = {
   db: Database;
@@ -22,14 +21,17 @@ type PullRequestMirrorOptions = {
   jira: typeof jiraRequest;
   projectIssue: IssueProjection["slim"];
   meta: Parameters<typeof linkedPullRequests>[0];
-  boardProbeMs: number;
+  /** The development-index probe's and GitHub poll's current cadence (longer with no visible tab). */
+  cadence?: () => { prProbeMs: number; githubPollMs: number };
+  policy?: SyncPolicy;
   githubOptions: GitHubOptions;
   notify: () => void;
   onProbe?: () => void;
 };
 
 export function createPullRequestMirror({
-  db, store, jira, projectIssue, meta, boardProbeMs, githubOptions, notify, onProbe,
+  db, store, jira, projectIssue, meta, githubOptions, notify, onProbe, policy = SYNC_POLICY,
+  cadence = () => ({ prProbeMs: policy.prProbeMs.active, githubPollMs: policy.githubPollMs.active }),
 }: PullRequestMirrorOptions) {
   /** Which issues have pull requests, by Jira's development index; the Development field each issue carries lags it. */
   const linkedPrs = linkedPullRequests(meta);
@@ -39,8 +41,8 @@ export function createPullRequestMirror({
   /** The pull request URLs Jira's development panel lists, per issue, read where GitHub links the same issue, so a pull request both
    *  link counts once. */
   const jiraPrUrls = new Map<string, string[]>();
-  /** Live GitHub metadata cached for manually linked PR URLs (from Jira remote links), keyed by canonical PR URL. */
-  const MANUAL_PR_TTL_MS = 60_000;
+  /** Live GitHub metadata cached for manually linked PR URLs (from Jira remote links), keyed by canonical PR URL. A merged one is
+   *  never read again (`manualPrTtl`). */
   const manualPrCache = new Map<string, { pr: PullRequest; at: number }>();
   /** Manually linked GitHub PR URLs stored on the issue in `issue_properties` (remote links). */
   function manualPullRequestsFor(key: string): PullRequest[] {
@@ -98,7 +100,7 @@ export function createPullRequestMirror({
    *  the issues whose answer changed. Linking a pull request leaves an issue's `updated` alone, so the sync never re-reads it, and
    *  its Development field can say none. Returns whether any issue changed. */
   async function syncLinkedPullRequests(board: number) {
-    if (Date.now() - (prsProbed.get(board) ?? 0) < boardProbeMs) return false;
+    if (Date.now() - (prsProbed.get(board) ?? 0) < cadence().prProbeMs) return false;
     prsProbed.set(board, Date.now());
     onProbe?.();
     const keys = await linkedPrs.refresh(jira, board);
@@ -190,7 +192,7 @@ export function createPullRequestMirror({
         const fallback = pullRequestFromLink(url, data.linkTitles?.[url]);
         if (!fallback || knownUrls.has(fallback.url)) continue;
         const cached = manualPrCache.get(fallback.url);
-        if (cached && now - cached.at < MANUAL_PR_TTL_MS) continue;
+        if (cached && now - cached.at < manualPrTtl(policy, cached.pr.status)) continue;
         const parsed = parseGitHubPullRequestUrl(fallback.url);
         if (!parsed) continue;
         reads++;
@@ -210,10 +212,10 @@ export function createPullRequestMirror({
     githubBusy = false,
     /** The last poll's error, logged once until the source reads again (no token, or GitHub's rate limit spent). */
     githubError = "";
-  /** Reads GitHub's changed pull requests every `GITHUB_POLL_MS`, beside the board loop and never holding it up (the first poll reads
+  /** Reads GitHub's changed pull requests on the policy's cadence, beside the board loop and never holding it up (the first poll reads
    *  the backfill window), then re-projects the issues whose pull requests changed and tells open tabs. */
   function syncGitHub() {
-    if (githubBusy || Date.now() - githubPolled < GITHUB_POLL_MS) return;
+    if (githubBusy || Date.now() - githubPolled < cadence().githubPollMs) return;
     githubBusy = true;
     githubPolled = Date.now();
     void github
@@ -251,7 +253,7 @@ export function createPullRequestMirror({
     for (const fallback of manualFallback) {
       if (knownUrls.has(fallback.url)) continue;
       const cached = manualPrCache.get(fallback.url);
-      if (cached && Date.now() - cached.at < MANUAL_PR_TTL_MS) {
+      if (cached && Date.now() - cached.at < manualPrTtl(policy, cached.pr.status)) {
         manualHydrated.push(cached.pr);
         continue;
       }

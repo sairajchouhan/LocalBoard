@@ -88,3 +88,49 @@ test("idle enrichment scans wait thirty seconds unless issues or remote links ch
   await cache.enrich();
   expect(scans()).toBe(4);
 });
+
+test("a recently updated issue's recheck reads its web links alone, further apart as the update ages", async () => {
+  using db = new Database(":memory:");
+  const issues = issueStore(db);
+  using clock = spyOn(Date, "now");
+  const start = Date.parse("2026-12-04T10:00:00.000Z");
+  clock.mockReturnValue(start);
+  const key = "TEST-1", updated = new Date(start).toISOString();
+  const issue = { key, summary: "Test issue", status: "todo", assignee: null, labels: [], comments: 0, updated, resolved: null };
+  issues.put({ key, slim: issue, full: { id: "100", fields: { created: updated, watches: { watchCount: 2 } } } });
+  const paths: string[] = [];
+  let links = ["https://example.com/one"];
+  const cache = createPropertyCache({
+    db, boards: () => [], maxAgeMs: 6 * 3600_000,
+    jira: async (path): Promise<any> => {
+      paths.push(path);
+      if (path.endsWith("/changelog/bulkfetch")) return { issueChangeLogs: [] };
+      if (path.endsWith("/watchers")) return { watchCount: 1, watchers: [{ accountId: "a", displayName: "Watcher" }] };
+      if (path.endsWith("/remotelink")) return links.map((url) => ({ object: { url } }));
+      throw new Error(`Unexpected read: ${path}`);
+    },
+  });
+  const at = async (ms: number) => {
+    clock.mockReturnValue(start + ms);
+    cache.issueChanged();
+    paths.length = 0;
+    await cache.enrich();
+    return paths.map((path) => path.split("/").at(-1));
+  };
+  expect(await at(0)).toEqual(["bulkfetch", "watchers", "remotelink"]);
+  expect(await at(60_000)).toEqual([]);
+  links = ["https://example.com/one", "https://example.com/two"];
+  expect(await at(61_000)).toEqual(["remotelink"]);
+  const data = () => JSON.parse(db.query<{ data: string }, []>("SELECT data FROM issue_properties").get()!.data);
+  expect(data()).toMatchObject({ remoteLinks: links, watchers: [{ id: "a" }] });
+  // The gap grows with the update's age (61s old: due 61s later), up to three minutes.
+  expect(await at(120_000)).toEqual([]);
+  expect(await at(123_000)).toEqual(["remotelink"]);
+  expect(await at(246_500)).toEqual(["remotelink"]);
+  expect(await at(400_000)).toEqual([]);
+  expect(await at(427_000)).toEqual(["remotelink"]);
+  // The last read inside the fifteen minutes is the last one.
+  expect(await at(15 * 60_000 + 1_000)).toEqual(["remotelink"]);
+  expect(await at(30 * 60_000)).toEqual([]);
+  expect(data().watchers).toHaveLength(1);
+});

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import type { PullRequest } from "@/shared/pull-requests";
 import { issueProjection } from "./issue-projection";
@@ -16,7 +16,6 @@ test("reading an overlapping pull request settles the stored badge and retains G
   let unavailable = false, notifications = 0;
   const mirror = createPullRequestMirror({
     db, store,
-    boardProbeMs: 30_000,
     meta: { get: (id) => metadata.get(id), set: (id, value) => void metadata.set(id, value) },
     projectIssue: issueProjection(null).slim,
     jira: async (path) => {
@@ -59,7 +58,8 @@ test("background poll hydrates manually linked GitHub PR status to merged withou
   const key = "VB-2871", board = 1344;
   const url = "https://github.com/contentstack/live-preview-sdk/pull/694";
   const raw = { key, fields: { summary: "Harden timeline", status: { id: "done" }, updated: "2026-12-03", customfield_10000: {} } };
-  let notifications = 0;
+  let notifications = 0,
+    reads = 0;
 
   db.query("INSERT INTO issue_properties (key, source_updated, synced, data) VALUES (?, ?, ?, ?)").run(
     key,
@@ -70,13 +70,12 @@ test("background poll hydrates manually linked GitHub PR status to merged withou
 
   const mirror = createPullRequestMirror({
     db, store,
-    boardProbeMs: 30_000,
     meta: { get: (id) => metadata.get(id), set: (id, value) => void metadata.set(id, value) },
     projectIssue: issueProjection(null).slim,
     jira: async () => { throw new Error("Unexpected Jira read"); },
     githubOptions: {
       client: {
-        graphql: async () => ({
+        graphql: async () => (reads++, {
           repository: {
             pullRequest: {
               url,
@@ -112,4 +111,13 @@ test("background poll hydrates manually linked GitHub PR status to merged withou
   await Bun.sleep(20);
   expect(slim()).toMatchObject({ prCount: 1, prStatus: "merged", prNumber: "#694" });
   expect(notifications).toBe(1);
+  expect(reads).toBe(1);
+
+  // Merged is final: a day of later polls, and opening the issue, never read it from GitHub again.
+  using clock = spyOn(Date, "now");
+  clock.mockReturnValue(Date.now() + 24 * 3600_000);
+  mirror.poll(false);
+  await Bun.sleep(20);
+  await mirror.read(key).catch(() => {});
+  expect(reads).toBe(1);
 });

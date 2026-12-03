@@ -3,17 +3,19 @@ import type { Board } from "@/shared/issue-model";
 import { statusDates, type History } from "@/shared/issue-properties";
 import type { jira as jiraRequest } from "./jira";
 import { remoteLinkData, watcherList, type PropertyEnrichment, type RemoteLinks } from "./issue-projection";
+import { recentlyTouchedDue, SYNC_POLICY, type SyncPolicy } from "./sync-scheduler";
 
 type PropertyCacheOptions = {
   db: Database;
   jira: typeof jiraRequest;
   boards: () => readonly Board[];
   maxAgeMs: number;
+  policy?: SyncPolicy;
 };
 
 const IDLE_SCAN_MS = 30_000;
 
-export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCacheOptions) {
+export function createPropertyCache({ db, jira, boards, maxAgeMs, policy = SYNC_POLICY }: PropertyCacheOptions) {
   let nextScan = 0;
   const issueChanged = () => { nextScan = 0; };
   function save(key: string, sourceUpdated: string, data: PropertyEnrichment) {
@@ -61,25 +63,46 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
   async function enrichProperties() {
     const now = Date.now();
     if (enriching || now < nextScan) return;
-    const recent = [...recentlyTouched(db, now), ...missingLinkTitles(db)];
-    const rows = db
-      .query<{ key: string; full: string; slim: string }, [number, number, string]>(
-        `SELECT i.key,i.full,i.slim FROM issues i LEFT JOIN issue_properties p ON p.key=i.key
+    const touched = recentlyTouched(db, policy, now);
+    const recent = [...touched, ...missingLinkTitles(db)];
+    const due = db
+      .query<{ key: string; full: string; slim: string; linksOnly: number }, [number, number, string, number, number, string]>(
+        `SELECT i.key,i.full,i.slim,
+          (p.key IS NOT NULL AND p.source_updated = json_extract(i.slim,'$.updated') AND p.synced >= ?
+            AND NOT (json_array_length(p.data,'$.errors') > 0 AND p.synced < ?) AND i.key IN (SELECT value FROM json_each(?))) AS linksOnly
+        FROM issues i LEFT JOIN issue_properties p ON p.key=i.key
       WHERE p.key IS NULL OR p.source_updated != json_extract(i.slim,'$.updated') OR p.synced < ?
         OR (json_array_length(p.data,'$.errors') > 0 AND p.synced < ?)
         OR i.key IN (SELECT value FROM json_each(?))`,
       )
-      .all(now - maxAgeMs, now - 15 * 60000, JSON.stringify(recent));
-    if (!rows.length) {
+      .all(
+        now - maxAgeMs, now - 15 * 60000, JSON.stringify(policy.recentRecheckLinksOnly ? touched : []),
+        now - maxAgeMs, now - 15 * 60000, JSON.stringify(recent),
+      );
+    if (!due.length) {
       nextScan = now + IDLE_SCAN_MS;
       return;
     }
     enriching = true;
-    pending = rows.length;
+    pending = due.length;
+    // An issue due only as recently touched has its web links re-read, and keeps its watchers and status dates.
+    const linksOnly = due.filter((row) => row.linksOnly);
+    const rows = due.filter((row) => !row.linksOnly);
     const byStatus = new Map(
       boards().flatMap((board) => board.columns.flatMap((column) => column.statuses.map(({ id, category }) => [id, category] as const))),
     );
     try {
+      for (const row of linksOnly) {
+        const old = db
+          .query<{ data: string; source_updated: string }, [string]>("SELECT data,source_updated FROM issue_properties WHERE key = ?")
+          .get(row.key)!;
+        // A failed read keeps the links it had; the issue is due again on the next gap.
+        const links = await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(row.key)}/remotelink`, {
+          signal: AbortSignal.timeout(30000),
+        }).then(remoteLinkData, () => undefined);
+        save(row.key, old.source_updated, { ...JSON.parse(old.data), ...links });
+        pending--;
+      }
       for (let offset = 0; offset < rows.length; offset += 500) {
         const batch = rows
           .slice(offset, offset + 500)
@@ -178,16 +201,17 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
 }
 
 /** People add web links right after creating or editing an issue, which Jira doesn't count as an update: rows enriched
- * within 15 min of their last update are due again each minute until that window passes (R2-D1).
+ * within 15 min of their last update are due again, a minute after the update at first and up to three minutes apart as the
+ * update ages (`recentlyTouchedDue`, R2-D1).
  * ponytail: later links reach the cache when the issue is opened or on the 6 h sweep; widen the window if that's too slow. */
-const recentlyTouched = (db: Database, now = Date.now()): string[] =>
+const recentlyTouched = (db: Database, policy: SyncPolicy, now = Date.now()): string[] =>
   db
     .query<{ key: string; updated: string; synced: number }, [number]>(
       `SELECT p.key,json_extract(i.slim,'$.updated') AS updated,p.synced FROM issue_properties p JOIN issues i ON i.key=p.key
     WHERE p.synced < ? AND p.source_updated = json_extract(i.slim,'$.updated')`,
     )
-    .all(now - 60_000)
-    .filter((r) => r.synced - Date.parse(r.updated) < 15 * 60_000)
+    .all(now - policy.recentRecheckMs.min)
+    .filter((r) => recentlyTouchedDue(policy, Date.parse(r.updated), r.synced, now))
     .map((r) => r.key);
 
 /** Rows cached before the property cache kept web-link titles (R3-board-D3) have links but no `linkTitles`: they are due

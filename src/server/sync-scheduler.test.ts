@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
-  BOARD_BACKOFF_MS,
-  BOARD_IDLE_MS,
+  connectHeats,
+  createBoardSchedule,
+  LEGACY_POLICY,
+  SYNC_POLICY,
   createBackoff,
   createOpenIssueSchedule,
   createSyncTelemetry,
@@ -9,7 +11,7 @@ import {
 
 describe("createBackoff", () => {
   test("steps up on quiet cycles, resets on change or heat, and uses idle delay when inactive", () => {
-    const backoff = createBackoff(BOARD_BACKOFF_MS, BOARD_IDLE_MS);
+    const backoff = createBackoff(LEGACY_POLICY.boardBackoffMs, LEGACY_POLICY.boardIdleMs);
     expect(backoff.delay(true)).toBe(5_000);
     expect(backoff.delay(false)).toBe(120_000);
 
@@ -35,44 +37,100 @@ describe("createBackoff", () => {
   });
 });
 
+describe("createBoardSchedule", () => {
+  test("each board backs off on its own changes; a remote change sends it to the second step, heat to the first", () => {
+    let now = 0;
+    const schedule = createBoardSchedule(SYNC_POLICY, () => now);
+    expect(schedule.due([1, 2])).toEqual([1, 2]);
+    schedule.record([[1, false], [2, false]], true);
+    expect(schedule.msUntilNext([1, 2])).toBe(10_000);
+    now = 10_000;
+    schedule.record([[1, true], [2, false]], true);
+    now = 20_000;
+    // Board 1 changed: back to 10s. Board 2 steps on to 20s.
+    expect(schedule.due([1, 2])).toEqual([1]);
+    expect(schedule.msUntilNext([2])).toBe(10_000);
+    schedule.heat(true);
+    expect(schedule.due([1, 2])).toEqual([1, 2]);
+    schedule.record([[1, false], [2, false]], false);
+    expect(schedule.msUntilNext([1, 2])).toBe(SYNC_POLICY.boardIdleMs);
+  });
+
+  test("the legacy policy syncs every board together on one backoff", () => {
+    let now = 0;
+    const schedule = createBoardSchedule(LEGACY_POLICY, () => now);
+    schedule.record([[1, false], [2, true]], true);
+    expect(schedule.msUntilNext([1, 2])).toBe(5_000);
+    now = 5_000;
+    expect(schedule.due([1, 2])).toEqual([1, 2]);
+  });
+});
+
+test("a visible tab heats the boards when it returns, not when it switches its issue panel", () => {
+  expect(connectHeats(SYNC_POLICY, { hadActive: false, lastActiveGoneAt: 0, now: 60_000 })).toBe(true);
+  expect(connectHeats(SYNC_POLICY, { hadActive: true, lastActiveGoneAt: 0, now: 60_000 })).toBe(false);
+  expect(connectHeats(SYNC_POLICY, { hadActive: false, lastActiveGoneAt: 55_000, now: 60_000 })).toBe(false);
+  expect(connectHeats(LEGACY_POLICY, { hadActive: true, lastActiveGoneAt: 0, now: 60_000 })).toBe(true);
+});
+
 describe("createOpenIssueSchedule", () => {
   test("backs off quiet open issues, throttles remote-link reads to 60s, and heats on inbox wake", () => {
     let now = 1_000;
-    const schedule = createOpenIssueSchedule(() => now);
+    const schedule = createOpenIssueSchedule(() => now, LEGACY_POLICY.openIssueBackoffMs, LEGACY_POLICY.remoteLinkCadenceMs);
     const open = new Set(["VB-1"]);
 
     expect(schedule.due(open)).toEqual([]);
     expect(schedule.msUntilNext(open)).toBe(5_000);
 
     now += 5_000;
-    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false }]);
+    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: true }]);
     schedule.record("VB-1", false, false);
     expect(schedule.msUntilNext(open)).toBe(10_000);
 
     now += 10_000;
-    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false }]);
+    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: false }]);
     schedule.record("VB-1", false, false);
     expect(schedule.msUntilNext(open)).toBe(20_000);
 
     now += 20_000;
-    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false }]);
+    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: false }]);
     schedule.record("VB-1", false, false);
     expect(schedule.msUntilNext(open)).toBe(45_000);
 
     // After 60s total from open, remote links become due on the next check.
     now += 45_000;
-    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: true }]);
+    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: true, readDue: true }]);
     schedule.record("VB-1", false, true);
 
     // Immediate heat (e.g. InboxPulse wake) makes the open issue due right now.
     schedule.heat(undefined, true);
-    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false }]);
+    expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: false }]);
     schedule.record("VB-1", true, false);
     expect(schedule.msUntilNext(open)).toBe(5_000);
 
     // Closing the issue clears its schedule.
     expect(schedule.due(new Set())).toEqual([]);
   });
+});
+
+test("an open issue checked only locally (a board reads it) still has its own read due within the slowest step", () => {
+  let now = 0;
+  const schedule = createOpenIssueSchedule(() => now, SYNC_POLICY.openIssueBackoffMs, SYNC_POLICY.remoteLinkCadenceMs);
+  const open = new Set(["VB-1"]);
+  schedule.syncOpen(open);
+  now = 5_000;
+  expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: true }]);
+  schedule.record("VB-1", false, false);
+  const reads: number[] = [];
+  while (now < 200_000) {
+    now += schedule.msUntilNext(open);
+    for (const { key, readDue } of schedule.due(open)) {
+      if (readDue) reads.push(now);
+      schedule.record(key, false, false, readDue);
+    }
+  }
+  expect(reads.slice(1).map((at, i) => at - reads[i]!)).toEqual([45_000, 45_000, 45_000, 45_000]);
+  expect(reads[0]).toBe(50_000);
 });
 
 describe("createSyncTelemetry", () => {

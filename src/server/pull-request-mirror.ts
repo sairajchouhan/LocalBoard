@@ -164,6 +164,48 @@ export function createPullRequestMirror({
     })().finally(() => (numbersBusy = false));
   }
 
+  /** Max manually linked GitHub PRs refreshed per background GitHub poll. */
+  const MANUAL_PR_BATCH = 10;
+  /** Refreshes live GitHub status (open/merged/closed/draft) for manually linked PR remote links in the background so card
+   *  badges update to merged/closed without waiting for someone to open the issue detail panel. */
+  async function syncManualPullRequests() {
+    if (!githubOptions.client) return false;
+    let rows: { key: string; data: string }[];
+    try {
+      rows = db
+        .query<{ key: string; data: string }, []>("SELECT key, data FROM issue_properties WHERE data LIKE '%/pull/%'")
+        .all();
+    } catch {
+      return false;
+    }
+    const now = Date.now();
+    const dirty = new Set<string>();
+    let reads = 0;
+    for (const row of rows) {
+      if (reads >= MANUAL_PR_BATCH) break;
+      const knownUrls = new Set(github.forKey(row.key).map((pr) => pr.url));
+      const data = JSON.parse(row.data) as { remoteLinks?: string[]; linkTitles?: Record<string, string> };
+      for (const url of data.remoteLinks ?? []) {
+        if (reads >= MANUAL_PR_BATCH) break;
+        const fallback = pullRequestFromLink(url, data.linkTitles?.[url]);
+        if (!fallback || knownUrls.has(fallback.url)) continue;
+        const cached = manualPrCache.get(fallback.url);
+        if (cached && now - cached.at < MANUAL_PR_TTL_MS) continue;
+        const parsed = parseGitHubPullRequestUrl(fallback.url);
+        if (!parsed) continue;
+        reads++;
+        const live = await readGitHubPullRequest(githubOptions.client, parsed.owner, parsed.repo, parsed.number).catch(
+          () => null,
+        );
+        if (live) {
+          manualPrCache.set(fallback.url, { pr: live, at: Date.now() });
+          dirty.add(row.key);
+        }
+      }
+    }
+    return dirty.size ? reprojectPullRequests(store.rowsByKeys([...dirty])) : false;
+  }
+
   let githubPolled = 0,
     githubBusy = false,
     /** The last poll's error, logged once until the source reads again (no token, or GitHub's rate limit spent). */
@@ -180,7 +222,8 @@ export function createPullRequestMirror({
         githubError = "";
         if (keys.length) console.log(`[github] pull requests changed on ${keys.length} keys`);
         const changed = reprojectPullRequests(store.rowsByKeys(keys));
-        if ((await readOverlaps()) || changed) notify();
+        const manualChanged = await syncManualPullRequests();
+        if ((await readOverlaps()) || changed || manualChanged) notify();
       })
       .catch((e) => {
         const message = e instanceof GitHubPaused ? "paused" : String(e?.message ?? e).slice(0, 200);

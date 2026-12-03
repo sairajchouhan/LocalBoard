@@ -574,10 +574,11 @@ describe("board layout", () => {
 test("BJ-38: completed windows use resolution or status entry and preserve open issues", () => {
   const all = [issue("open"), issue("today", { status: "done", resolved: "2026-11-06T10:00:00Z" }),
     issue("week", { status: "done", resolved: null, statusSince: "2026-11-02T10:00:00Z" }),
+    issue("twoWeeks", { status: "done", resolved: "2026-10-26T10:00:00Z" }),
     issue("month", { status: "done", resolved: "2026-10-20T10:00:00Z" }),
     issue("old", { status: "done", resolved: "2025-01-01T00:00:00Z" }),
     issue("unknown", { status: "done", resolved: null })];
-  for (const [window, count] of [["all", 6], ["day", 2], ["week", 3], ["month", 4], ["none", 1]] as const) {
+  for (const [window, count] of [["all", 7], ["day", 2], ["week", 3], ["twoWeeks", 4], ["month", 5], ["none", 1]] as const) {
     const prefs = defaultPreferences();
     prefs.display.completedIssues = window;
     expect(selectIssues(all, board, prefs, false, "", "me", now)).toHaveLength(count);

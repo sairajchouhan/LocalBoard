@@ -51,3 +51,65 @@ test("reading an overlapping pull request settles the stored badge and retains G
   expect(await mirror.read(key)).toMatchObject([githubPull]);
   expect(notifications).toBe(1);
 });
+
+test("background poll hydrates manually linked GitHub PR status to merged without opening the issue", async () => {
+  using db = new Database(":memory:");
+  const store = issueStore(db);
+  const metadata = new Map<string, string>();
+  const key = "VB-2871", board = 1344;
+  const url = "https://github.com/contentstack/live-preview-sdk/pull/694";
+  const raw = { key, fields: { summary: "Harden timeline", status: { id: "done" }, updated: "2026-12-03", customfield_10000: {} } };
+  let notifications = 0;
+
+  db.query("INSERT INTO issue_properties (key, source_updated, synced, data) VALUES (?, ?, ?, ?)").run(
+    key,
+    "2026-12-03",
+    Date.now(),
+    JSON.stringify({ remoteLinks: [url], linkTitles: { [url]: "PR #694" } }),
+  );
+
+  const mirror = createPullRequestMirror({
+    db, store,
+    boardProbeMs: 30_000,
+    meta: { get: (id) => metadata.get(id), set: (id, value) => void metadata.set(id, value) },
+    projectIssue: issueProjection(null).slim,
+    jira: async () => { throw new Error("Unexpected Jira read"); },
+    githubOptions: {
+      client: {
+        graphql: async () => ({
+          repository: {
+            pullRequest: {
+              url,
+              number: 694,
+              title: "feat(timeline): harden",
+              state: "MERGED",
+              isDraft: false,
+              updatedAt: "2026-12-03T07:01:25Z",
+              mergedAt: "2026-12-03T07:01:22Z",
+              closedAt: "2026-12-03T07:01:22Z",
+              headRefName: "agent/harden",
+              baseRefName: "develop_v4",
+              reviewDecision: null,
+              author: { login: "sairaj-cs", avatarUrl: "https://avatars.githubusercontent.com/u/1" },
+            },
+          },
+        } as never),
+      },
+      sources: [],
+      backfillDays: 1,
+    },
+    notify: () => { notifications++; },
+  });
+
+  // Initial projection before background poll uses fallback status "open".
+  store.put({ key, slim: mirror.project(raw, [board]), full: raw });
+  store.see(key, board, 1);
+  const slim = () => JSON.parse(store.rowsByKeys([key])[0]!.slim);
+  expect(slim()).toMatchObject({ prCount: 1, prStatus: "open", prNumber: "#694" });
+
+  // Background poll hydrates live GitHub state and reprojects card badge to "merged".
+  mirror.poll(false);
+  await Bun.sleep(20);
+  expect(slim()).toMatchObject({ prCount: 1, prStatus: "merged", prNumber: "#694" });
+  expect(notifications).toBe(1);
+});

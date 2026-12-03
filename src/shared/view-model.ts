@@ -96,7 +96,7 @@ export type Display = {
   ordering: Ordering;
   descending: boolean;
   completedRecency: boolean;
-  completedIssues: "all" | "day" | "week" | "month" | "none";
+  completedIssues: "all" | "day" | "week" | "twoWeeks" | "month" | "none";
   subIssues: boolean;
   emptyGroups: boolean;
   nested: "matching" | "all" | "none";
@@ -373,7 +373,7 @@ export function parsePreferences(value: unknown): Preferences {
       if (typeof d[key] === "boolean") base.display[key] = d[key];
     for (const key of ["columns", "rows"] as const)
       if (GROUPINGS.some(([v]) => v === d[key])) base.display[key] = d[key];
-    if (["all", "day", "week", "month", "none"].includes(d.completedIssues)) base.display.completedIssues = d.completedIssues;
+    if (["all", "day", "week", "twoWeeks", "month", "none"].includes(d.completedIssues)) base.display.completedIssues = d.completedIssues;
     if (ORDERINGS.some(([v]) => v === d.ordering)) base.display.ordering = d.ordering;
     if (["board", "list"].includes(d.layout)) base.display.layout = d.layout;
     if (["side", "page"].includes(d.openIn)) base.display.openIn = d.openIn;
@@ -835,7 +835,7 @@ function displayedBy(all: Issue[], board: Board, d: Display, now: number) {
     (d.subIssues || !parentOf(i, lookup)) &&
     (statusById(board, i.status)?.category !== "done" || d.completedIssues === "all" ||
       (d.completedIssues !== "none" && Date.parse(i.resolved ?? i.statusSince ?? "") >=
-        now - ({ day: 1, week: 7, month: 30 }[d.completedIssues] ?? 0) * 86400000));
+        now - ({ day: 1, week: 7, twoWeeks: 14, month: 30 }[d.completedIssues] ?? 0) * 86400000));
 }
 
 /** The issues a board's filters, scope, search and `mine` keep, in mirror order: the display options aside. */

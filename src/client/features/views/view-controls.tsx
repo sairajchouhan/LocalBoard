@@ -225,6 +225,7 @@ const COMPLETED_ISSUES = [
   ["all", "All"],
   ["day", "Past day"],
   ["week", "Past week"],
+  ["twoWeeks", "Past 2 weeks"],
   ["month", "Past month"],
   ["none", "None"],
 ] as const;

@@ -26,3 +26,9 @@ This directory is the maintained source for verifying what a better-jira user ca
 - [Issue edits](./issue-edits.md): title and properties from the issue view and from board cards.
 - [Board moves](./board-moves.md): dragging a card to another column transitions it in Jira.
 - [Comments](./comments.md): add, edit, reply to and delete comments.
+- [Create and delete issues](./create-and-delete-issue.md): create issues from the composer, verify in Jira, cancel and confirm delete.
+- [Description editor](./description-editor.md): edit descriptions with autosave to Jira ADF and reload persistence.
+- [Web links](./web-links.md): add and remove remote links in the Resources section.
+- [Relations and watchers](./relations-and-watchers.md): link and unlink issues, and subscribe or unsubscribe watchers.
+- [Filters, views, and display options](./filters-views-and-display.md): board/list layout, temporary filters, find in view, saved views, spaces, and tabs.
+- [Search, command menu, and inbox](./search-and-inbox.md): `⌘K` issue search and commands, plus the Inbox split view.

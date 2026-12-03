@@ -19,6 +19,7 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 - **:3000** (`bun start work`, if configured) is a read-only work Jira instance: open and read it, but never edit, drag, create, or delete anything there.
 - **:3002** (`bun start personal`) and **:3003** (`bun start second`, two-user checks) point at your personal sandbox Jira site: safe to edit and test against.
 - Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:3000`, `:3002`, and `:3003` (e.g. via `.raj/restart-3000.sh` when present). Never use port 6000.
+- After making code updates in the main session, automatically rebuild and restart any currently running instances (`:3000`, `:3002`, `:3003`) in Rex without asking the user to restart them.
 - Never write to a work/production Jira site through any app instance, script, or tool. All write tests use a personal sandbox Jira or the disposable Playwright fixture (`scripts/fixture-server.ts`).
 
 # Safety

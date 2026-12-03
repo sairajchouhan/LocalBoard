@@ -16,12 +16,14 @@ import { FavoriteButton } from "@/client/features/navigation/favorite-button";
 import {
   memo,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { type Attachment } from "@/shared/attachment-media";
 import { ReminderControl } from "@/client/features/reminders/reminders";
 import { CommentThreads, useCommentDraft, useDraftFiles } from "@/client/features/comments/comment-threads";
@@ -102,6 +104,9 @@ const SIDE =
 /** The issue as a full page: breadcrumbs lead the header; `navigation` is the list stepper when it opened from one. */
 export const IssuePage = memo(function IssuePage({ issue, navigation }: { issue: Issue; navigation?: ReactNode }) {
   const propertiesHidden = useStore((s) => s.issuePropertiesHidden);
+  useLayoutEffect(() => {
+    finishKeyboardAction("open-issue");
+  }, []);
   return (
     <div className="issue-detail flex min-w-0 flex-1 flex-col" data-mode="page">
       <IssueHeader
@@ -122,6 +127,9 @@ export const IssuePage = memo(function IssuePage({ issue, navigation }: { issue:
 /** The issue beside the board in Linear's resizable split panel. */
 export const IssueSidePanel = memo(function IssueSidePanel({ issue }: { issue: Issue }) {
   const propertiesHidden = useStore((s) => s.issuePropertiesHidden);
+  useLayoutEffect(() => {
+    finishKeyboardAction("open-issue");
+  }, []);
   return (
     <SplitPanel className={SIDE} data-mode="side" onClose={closePanel}>
       <IssueHeader

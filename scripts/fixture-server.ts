@@ -159,6 +159,28 @@ const board = {
     { name: "Done", statuses: [{ id: "done", name: "Done", category: "done" }] },
   ],
 };
+/** VB-shaped 7-column Kanban board for frame-budget benchmarks. */
+const vbBoardDef = {
+  id: 1,
+  name: "VB Board",
+  columns: [
+    { name: "Backlog", statuses: [{ id: "backlog", name: "Backlog", category: "new" }] },
+    { name: "Selected for Development", statuses: [{ id: "selected", name: "Selected for Development", category: "new" }] },
+    { name: "In Progress", statuses: [{ id: "in-progress", name: "In Progress", category: "indeterminate" }] },
+    { name: "Review", statuses: [{ id: "review", name: "Review", category: "indeterminate" }] },
+    { name: "QA", statuses: [{ id: "qa", name: "QA", category: "indeterminate" }] },
+    { name: "Pending/On Hold", statuses: [{ id: "on-hold", name: "Pending/On Hold", category: "indeterminate" }] },
+    { name: "Done", statuses: [{ id: "done", name: "Done", category: "done" }] },
+  ],
+};
+const activeBoard = () => (vbBoard > 0 ? vbBoardDef : board);
+const vbStatuses = [
+  "backlog", "backlog", "backlog", "backlog", "backlog", "backlog",
+  "selected", "selected", "selected",
+  "in-progress", "in-progress",
+  "review", "qa", "on-hold",
+  "done", "done", "done", "done", "done", "done",
+] as const;
 const user = { id: "audit-me", name: "Audit user" };
 // Absolute avatar URLs, as Jira sends them: Alex's loads through the app's avatar proxy, Priya's is broken (initials fallback).
 const origin = `http://127.0.0.1:${Number(process.env.FIXTURE_PORT ?? 3001)}`;
@@ -236,6 +258,8 @@ let clientFailures = 0,
   bulk = 0,
   /** Spreads the bulk issues over this many made-up people and four times as many labels (speed measurements). */
   bulkVariety = 0,
+  /** VB-shaped 7-column Kanban board seeded with this many issues. */
+  vbBoard = 0,
   /** Board 2 was added from the app. */
   added = false,
   /** Blocker 5: board 2 ("Squad board") is configured and holds TEST-2, TEST-3 (also on board 1) and SQUAD-1 (only on it). */
@@ -496,9 +520,31 @@ const varied = (i: number) => ({
   watchers: [0, 1, 2].map((k) => variedPerson((i + k * 11) % bulkVariety)),
   watchersComplete: true,
 });
+const vbIssues = () =>
+  vbBoard > 0
+    ? Array.from({ length: vbBoard }, (_, i) => {
+        const status = vbStatuses[i % vbStatuses.length]!;
+        return {
+          ...issues[1]!,
+          key: `VB-${i + 1}`,
+          boards: [1],
+          summary: `VB fixture ${i + 1} with realistic Kanban card summary`,
+          status,
+          rank: `0|i1${String(i).padStart(5, "0")}:`,
+          priority: priorities[i % 6],
+          labels: ["vb", ...(i % 3 ? [] : ["perf"])],
+          comments: i % 4,
+          assignee: people[i % 3]!,
+          due: i % 7 ? null : "2026-11-20",
+          resolved: status === "done" ? "2026-11-07T10:00:00Z" : null,
+          project: { key: "VB", name: "VB Board" },
+          ...(bulkVariety ? varied(i) : {}),
+        };
+      })
+    : [];
 const listed = () =>
   [
-    ...issues,
+    ...(vbBoard > 0 ? vbIssues() : issues),
     ...createdIssues.values(),
     ...bulkIssues(),
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
@@ -1455,6 +1501,7 @@ async function handle(req: Request) {
     descriptions.clear();
     bulk = settings.bulk ?? 0;
     bulkVariety = settings.bulkVariety ?? 0;
+    vbBoard = settings.vbBoard ?? 0;
     added = false;
     sharedBoards = settings.sharedBoards ?? false;
     availableBoardsFailure = settings.availableBoardsFailure ?? false;
@@ -1700,10 +1747,10 @@ async function handle(req: Request) {
       syncingReads-- > 0
         ? []
         : sharedBoards
-          ? [board, { ...board, id: 2, name: "Squad board" }]
+          ? [activeBoard(), { ...activeBoard(), id: 2, name: "Squad board" }]
           : bulk || added
-            ? [board, { ...board, id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
-            : [board];
+            ? [activeBoard(), { ...activeBoard(), id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
+            : [activeBoard()];
   else if (path === "/api/issues")
     body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
   else if (path === "/api/search-text")

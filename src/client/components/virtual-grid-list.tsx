@@ -373,9 +373,8 @@ function GridListWindow<T>({
   /** Shown right after the last row (Linear's column "+" `rl`, the last item of its list). It sits inside the list, so a drop
    *  over it lands after the last row and a gap opening above it pushes it down, as Linear's does. */
   footer?: ReactNode;
-  /** False while the list sits on a hidden screen: a hidden scroller has no size, so the list keeps its window instead of
-   *  measuring one, and measures again before the paint that shows it. */
-  shown?: boolean;
+  /** False while the list sits on a hidden screen (or a version number that increments when the screen becomes visible again). */
+  shown?: boolean | number;
   /** An independently scrolling board column starts at the top and can mount its first viewport before measuring. */
   column?: boolean;
   /** One row's content. The row is the list's: React Aria's, with its state on it (`data-selected`, `data-focus-visible`,
@@ -398,14 +397,15 @@ function GridListWindow<T>({
     for (const key of keys) result.push(result.at(-1)! + (heights.get(key) ?? estimate));
     return result;
   }, [keys, heights, estimate]);
-  const mounted = range ?? (column && shown && typeof window !== "undefined"
+  const isShown = shown !== false;
+  const mounted = range ?? (column && isShown && typeof window !== "undefined"
     ? windowOf(offsets, 0, window.innerHeight)
     : null);
   // What the scroll handler reads between renders: the latest offsets, the range last asked for and the viewport's last top.
-  const geometry = useRef({ offsets, range: mounted, top: null as number | null, shown, column });
+  const geometry = useRef({ offsets, range: mounted, top: null as number | null, shown: isShown, column });
   const measure = () => {
     const node = root.current, parent = scroller.current;
-    if (!node || !parent || !geometry.current.shown) return;
+    if (!node || !parent || !geometry.current.shown || node.offsetParent === null) return;
     const rect = node.getBoundingClientRect(), clip = parent.getBoundingClientRect();
     const view = { top: clip.top - rect.top, bottom: clip.bottom - rect.top };
     const g = geometry.current;
@@ -441,7 +441,7 @@ function GridListWindow<T>({
   useLayoutEffect(() => {
     const g = geometry.current;
     g.offsets = offsets;
-    g.shown = shown;
+    g.shown = isShown;
     g.column = column;
     // The starting range already covers a board column's first screen. The resize observer measures it once the browser
     // has laid it out, so the first commit does not force a separate layout just to add overscan.
@@ -552,20 +552,24 @@ function GridListWindow<T>({
 
   // Every item is in the collection, each its own memoised element: a scroll, a measure or a selection never builds it again.
   const draggable = !!drop;
-  // A row re-renders only when its own selected or dragged state flips.
-  const rows = items.map((item, i) => (
-    <Row
-      key={keys[i]}
-      id={keys[i]!}
-      item={item}
-      text={itemText}
-      className={rowClassName}
-      draggable={draggable}
-      chosen={chosen.has(keys[i]!)}
-      dragging={dragged.has(keys[i]!)}
-      content={children}
-    />
-  ));
+  // A row re-renders only when its own selected or dragged state flips; memoising the list keeps hides/scrolls from recreating elements.
+  const rows = useMemo(
+    () =>
+      items.map((item, i) => (
+        <Row
+          key={keys[i]}
+          id={keys[i]!}
+          item={item}
+          text={itemText}
+          className={rowClassName}
+          draggable={draggable}
+          chosen={chosen.has(keys[i]!)}
+          dragging={dragged.has(keys[i]!)}
+          content={children}
+        />
+      )),
+    [items, keys, itemText, rowClassName, draggable, chosen, dragged, children],
+  );
   return (
     <div
       ref={root}

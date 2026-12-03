@@ -6,6 +6,7 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  */
 import { cancelWrites, send } from "./jira-sync";
 import { touch } from "./browser-outbox";
+import { startKeyboardAction } from "@/client/lib/keyboard-timing";
 import { fetchJson, loadFull, loadSearchText } from "./server-data";
 import { issueDescription } from "@/shared/issue-search-text";
 import type { Snapshot } from "./local-data";
@@ -576,6 +577,7 @@ export const actions = {
     const s = statusById(boardOf(key), id);
     if (closeOverlay) ui.send({ type: "overlay.close" });
     if (!i || !s || i.status === id) return;
+    startKeyboardAction("status-move");
     const assignee = startAssignee(i, s.category, ME, savedAutomations(), skipSelfAssign);
     timed(`move ${key} → ${s.name}`, () =>
       record(key, `move ${key}`, () =>

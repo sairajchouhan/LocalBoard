@@ -39,6 +39,8 @@ export type FixtureSettings = Partial<{
   crossLinks: boolean;
   bulk: number;
   bulkVariety: number;
+  /** VB-shaped 7-column Kanban board seeded with this many realistic issues (e.g. 3100) and saved views. */
+  vbBoard: number;
   sharedBoards: boolean;
   /** `GET /api/boards/available` answers 503 so tests can exercise the paste-a-link fallback. */
   availableBoardsFailure: boolean;

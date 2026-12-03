@@ -59,6 +59,7 @@ import {
 import { copyText } from "@/client/lib/clipboard";
 import { keyStepped, pointerLeads } from "@/client/components/pointer-intent";
 import { rowHandsKey } from "@/client/components/virtual-grid-list";
+import { recordKeydownStamp, startKeyboardAction } from "@/client/lib/keyboard-timing";
 
 type State = ReturnType<typeof get>;
 type Shortcut = {
@@ -240,6 +241,7 @@ export function moveAvailability(id: MoveId, issue: Issue | undefined, s = get()
   return manual(s) ? {} : { disabledReason: "This group is not ordered manually" };
 }
 function scope(value: "active" | "backlog" | "all", mine = false) {
+  startKeyboardAction("switch-view");
   navigate({ mine, ...(!mine && isMyIssues(get()) ? { board: get().board } : {}), panel: false, selected: null, scope: value });
 }
 function copy(kind: CopyKind, bypassSideEffects?: boolean) {
@@ -317,7 +319,10 @@ export const shortcuts: Shortcut[] = [
     name: "Open command menu",
     group: "General",
     hotkey: "Mod+K",
-    run: () => ui.send({ type: "palette.toggle" }),
+    run: () => {
+      if (get().overlay !== "palette") startKeyboardAction("open-palette");
+      ui.send({ type: "palette.toggle" });
+    },
   },
   {
     id: "help",
@@ -918,7 +923,13 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Enter",
     issue: true,
     when: boardVisible,
-    run: () => (get().inbox ? openRow() : navigate({ panel: true, view: "page" })),
+    run: () => {
+      if (get().inbox) openRow();
+      else {
+        startKeyboardAction("open-issue");
+        navigate({ panel: true, view: "page" });
+      }
+    },
   },
   {
     id: "layout",
@@ -1189,6 +1200,33 @@ const LINEAR_G_CHORD_KEYS = [..."-ABCDEFIJLMNPQRSTUVWX"] as HotkeyChord[];
 export const reservedChords: Shortcut[] = LINEAR_G_CHORD_KEYS.filter(
   (key) => !shortcuts.some((s) => Array.isArray(s.hotkey) && s.hotkey[0] === "G" && s.hotkey[1] === key),
 ).map((key) => ({ id: `reserved-g-${key}`, name: `G then ${key}`, group: "Navigation", hotkey: ["G", key], run: () => {} }));
+/** Pre-parsed match info so `sync` skips `hotkeyEnabled` (and its board-view selectors) for hotkeys that cannot fire on `event`. */
+type HotkeyFilter =
+  | { kind: "chord"; keys: Set<string> }
+  | { kind: "single"; key: string; alt: boolean; ctrl: boolean; mod: boolean };
+function parseHotkeyFilter(hotkey: Hotkey): HotkeyFilter {
+  if (Array.isArray(hotkey)) {
+    return { kind: "chord", keys: new Set(hotkey.map((k) => String(k).toLowerCase())) };
+  }
+  const parts = String(hotkey).split("+");
+  const key = parts.at(-1)!.toLowerCase();
+  const mods = new Set(parts.slice(0, -1));
+  return { kind: "single", key, alt: mods.has("Alt"), ctrl: mods.has("Control"), mod: mods.has("Mod") };
+}
+function hotkeyCouldMatch(filter: HotkeyFilter, event: KeyboardEvent): boolean {
+  const k = event.key.toLowerCase();
+  if (filter.kind === "chord") return filter.keys.has(k);
+  if (filter.alt && !event.altKey) return false;
+  if (filter.ctrl && !event.ctrlKey) return false;
+  if (filter.mod && !event.metaKey && !event.ctrlKey) return false;
+  // Single-character hotkeys on macOS with Option/Alt can produce alternate `event.key` values (e.g. Option+V -> √);
+  // allow any matching modifier combination for Alt hotkeys, and match `event.key` or `event.code` otherwise.
+  if (filter.alt) return true;
+  if (filter.key === k) return true;
+  if (filter.key === "space" && k === " ") return true;
+  if (filter.key.length === 1 && event.code.toLowerCase() === `key${filter.key}`) return true;
+  return false;
+}
 /** Registers the keyboard map once. Which shortcuts are enabled is worked out from the store at each key press,
  *  before the hotkey listener sees it, so a store change (a Jira poll) re-renders and re-registers nothing. */
 export function useLinearHotkeys() {
@@ -1226,6 +1264,7 @@ export function useLinearHotkeys() {
       .filter((entry) => entry.hotkey && !VIEW_SHORTCUT_IDS.includes(entry.id))
       .map((entry) => ({
         entry,
+        filter: parseHotkeyFilter(entry.hotkey!),
         handle: getHotkeyManager().register(
           entry.hotkey!,
           (event: KeyboardEvent) => {
@@ -1259,11 +1298,23 @@ export function useLinearHotkeys() {
         ),
       }));
     const sync = (event: KeyboardEvent) => {
+      recordKeydownStamp(event.timeStamp);
       const s = get(),
-        issue = target(),
-        focused = document.activeElement;
-      for (const { entry, handle } of bound)
-        handle.setOptions({ enabled: hotkeyEnabled(entry, s, issue), ignoreInputs: ignoreInputsFor(entry, event, focused) });
+        focused = document.activeElement,
+        menuOpen = actionMenuOpen();
+      let issue: Issue | undefined;
+      let issueLoaded = false;
+      for (const { entry, filter, handle } of bound) {
+        if (!hotkeyCouldMatch(filter, event)) continue;
+        if (!issueLoaded) {
+          issue = target();
+          issueLoaded = true;
+        }
+        handle.setOptions({
+          enabled: hotkeyEnabled(entry, s, issue, menuOpen),
+          ignoreInputs: ignoreInputsFor(entry, event, focused),
+        });
+      }
     };
     // Capture on window runs before every document listener, the hotkey manager's included.
     window.addEventListener("keydown", sync, true);

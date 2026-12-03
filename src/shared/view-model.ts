@@ -602,6 +602,46 @@ export function valueCounts(
   return (value) => (value === "$none" ? none : (counts.get(value === "$me" ? me : value) ?? 0));
 }
 
+/** Cached O(1) status/column lookup per immutable `Board` object. */
+type BoardIndex = {
+  colByStatus: Map<string, Board["columns"][number]>;
+  colIndexByStatus: Map<string, number>;
+  categoryByStatus: Map<string, string>;
+  backlogStatuses: Set<string>;
+  doneStatuses: Set<string>;
+};
+const boardIndexes = new WeakMap<Board, BoardIndex>();
+function boardIndex(board: Board): BoardIndex {
+  const cached = boardIndexes.get(board);
+  if (cached) return cached;
+  const colByStatus = new Map<string, Board["columns"][number]>();
+  const colIndexByStatus = new Map<string, number>();
+  const categoryByStatus = new Map<string, string>();
+  const backlogStatuses = new Set<string>();
+  const doneStatuses = new Set<string>();
+  for (let idx = 0; idx < board.columns.length; idx++) {
+    const c = board.columns[idx]!;
+    const colBacklog = /backlog/i.test(c.name);
+    for (const s of c.statuses) {
+      if (!colByStatus.has(s.id)) {
+        colByStatus.set(s.id, c);
+        colIndexByStatus.set(s.id, idx);
+        categoryByStatus.set(s.id, s.category);
+      }
+      if (colBacklog || /backlog/i.test(s.name)) backlogStatuses.add(s.id);
+      if (s.category === "done") doneStatuses.add(s.id);
+    }
+  }
+  const index: BoardIndex = { colByStatus, colIndexByStatus, categoryByStatus, backlogStatuses, doneStatuses };
+  boardIndexes.set(board, index);
+  return index;
+}
+
+const isActiveFilterNode = (c: Rule | FilterGroup): boolean =>
+  "children" in c
+    ? c.children.some(isActiveFilterNode)
+    : c.op === "empty" || c.op === "notEmpty" || c.values.length > 0;
+
 export function matchesFilters(
   i: Issue,
   group: FilterGroup,
@@ -609,11 +649,7 @@ export function matchesFilters(
   me: string,
   now = Date.now(),
 ): boolean {
-  const active = (c: Rule | FilterGroup): boolean =>
-    "children" in c
-      ? c.children.some(active)
-      : c.op === "empty" || c.op === "notEmpty" || c.values.length > 0;
-  const children = group.children.filter(active);
+  const children = group.children.filter(isActiveFilterNode);
   if (!children.length) return true;
   const match = (c: Rule | FilterGroup): boolean =>
     "children" in c ? matchesFilters(i, c, issues, me, now) : matchesRule(i, c, issues, me, now);
@@ -698,29 +734,51 @@ export function buckets(
   board: Board,
   universe = items,
   order: readonly string[] = [],
-  lookup: IssueLookup = lookupIn(universe),
+  lookup?: IssueLookup,
 ): Bucket[] {
-  const map = new Map<string, Bucket>();
-  if (by === "status")
-    for (const c of board.columns)
-      map.set(c.name, {
+  if (by === "none") return [{ id: "all", name: "All issues", issues: items }];
+  if (by === "status") {
+    const map = new Map<string, Bucket>();
+    const byStatusId = new Map<string, Bucket>();
+    for (const c of board.columns) {
+      const b: Bucket = {
         id: c.name,
         name: c.name,
         status: { name: c.name, category: c.statuses[0]?.category ?? "new" },
         statusIds: c.statuses.map((s) => s.id),
         issues: [],
-      });
+      };
+      map.set(c.name, b);
+      for (const s of c.statuses) if (!byStatusId.has(s.id)) byStatusId.set(s.id, b);
+    }
+    let other: Bucket | undefined;
+    for (const i of universe) {
+      if (!byStatusId.has(i.status)) {
+        if (!other) {
+          other = { id: "Other", name: "Other", issues: [] };
+          map.set("Other", other);
+        }
+        break;
+      }
+    }
+    for (const i of items) {
+      const bucket = byStatusId.get(i.status) ?? other;
+      bucket?.issues.push(i);
+    }
+    return orderGroups([...map.values()], order);
+  }
+  const resolvedLookup = lookup ?? (by === "project" || by === "parent" ? lookupIn(universe) : () => undefined);
+  const map = new Map<string, Bucket>();
   for (const i of universe)
-    for (const v of groupValues(i, by, board, lookup))
+    for (const v of groupValues(i, by, board, resolvedLookup))
       if (!map.has(v.id)) map.set(v.id, { ...v, issues: [] });
-  if (by === "none" && !map.size) map.set("all", { id: "all", name: "All issues", issues: [] });
   for (const i of items)
-    for (const v of groupValues(i, by, board, lookup)) map.get(v.id)?.issues.push(i);
+    for (const v of groupValues(i, by, board, resolvedLookup)) map.get(v.id)?.issues.push(i);
   if (by === "parent")
-    for (const b of map.values()) if (b.id !== "$none") b.name = parentName(b.id, lookup);
+    for (const b of map.values()) if (b.id !== "$none") b.name = parentName(b.id, resolvedLookup);
   const result = [...map.values()];
   if (by === "priority") result.sort((a, b) => priorityRank(a.name) - priorityRank(b.name));
-  else if (by !== "status" && by !== "category")
+  else if (by !== "category")
     result.sort((a, b) =>
       a.id === "$none" ? 1 : b.id === "$none" ? -1 : compareText(a.name, b.name),
     );
@@ -824,18 +882,28 @@ export function boardIssues(
   acrossBoards = false,
 ): { visible: Issue[]; eligible: Issue[] } {
   const eligible = matchingIssues(all, board, prefs, mine, query, me, now, acrossBoards);
-  return { visible: sortIssues(eligible.filter(displayedBy(all, board, prefs.display, now)), board, prefs.display), eligible };
+  const d = prefs.display;
+  const shown =
+    d.subIssues && d.completedIssues === "all"
+      ? eligible.slice()
+      : eligible.filter(displayedBy(all, board, d, now));
+  return { visible: sortIssues(shown, board, d), eligible };
 }
 
 /** Whether the display options list an issue: "Show sub-issues" hides parent issues' children only (an issue in an epic is
  *  in a project, not a sub-issue), and Completed issues keeps Done ones by how recently they closed. */
 function displayedBy(all: Issue[], board: Board, d: Display, now: number) {
-  const lookup = lookupIn(all);
+  const lookup = d.subIssues ? undefined : lookupIn(all);
+  const { doneStatuses } = boardIndex(board);
+  const cutoff =
+    d.completedIssues === "all" || d.completedIssues === "none"
+      ? 0
+      : now - ({ day: 1, week: 7, twoWeeks: 14, month: 30 }[d.completedIssues] ?? 0) * 86400000;
   return (i: Issue) =>
-    (d.subIssues || !parentOf(i, lookup)) &&
-    (statusById(board, i.status)?.category !== "done" || d.completedIssues === "all" ||
-      (d.completedIssues !== "none" && Date.parse(i.resolved ?? i.statusSince ?? "") >=
-        now - ({ day: 1, week: 7, twoWeeks: 14, month: 30 }[d.completedIssues] ?? 0) * 86400000));
+    (d.subIssues || !parentOf(i, lookup!)) &&
+    (!doneStatuses.has(i.status) ||
+      d.completedIssues === "all" ||
+      (d.completedIssues !== "none" && Date.parse(i.resolved ?? i.statusSince ?? "") >= cutoff));
 }
 
 /** The issues a board's filters, scope, search and `mine` keep, in mirror order: the display options aside. */
@@ -850,24 +918,30 @@ function matchingIssues(
   acrossBoards: boolean,
 ): Issue[] {
   const q = query.trim().toLowerCase();
-  return all.filter(
-    (i) =>
-      // My issues and a person's page reach across boards, but an issue kept on no board (BJ-341) is in no list: it opens by key.
-      (acrossBoards ? i.boards.length > 0 : onBoard(i, board.id)) &&
-      (prefs.scope === "all" ||
-        (prefs.scope === "backlog"
-          ? isBacklog(i, board)
-          : !isBacklog(i, board) && statusById(board, i.status)?.category !== "done")) &&
-      (typeof mine === "function" ? mine(i) : !mine || i.assignee?.id === me) &&
-      matchesQuery(i, q) &&
-      matchesFilters(i, prefs.filters, all, me, now),
-  );
+  const hasFilters = prefs.filters.children.some(isActiveFilterNode);
+  const { backlogStatuses, doneStatuses } = boardIndex(board);
+  const scope = prefs.scope;
+  const mineFn = typeof mine === "function" ? mine : null;
+  const out: Issue[] = [];
+  for (let idx = 0; idx < all.length; idx++) {
+    const i = all[idx]!;
+    if (acrossBoards ? i.boards.length === 0 : !onBoard(i, board.id)) continue;
+    if (scope === "backlog") {
+      if (!backlogStatuses.has(i.status)) continue;
+    } else if (scope === "active") {
+      if (backlogStatuses.has(i.status) || doneStatuses.has(i.status)) continue;
+    }
+    if (mineFn ? !mineFn(i) : mine && i.assignee?.id !== me) continue;
+    if (q && !matchesQuery(i, q)) continue;
+    if (hasFilters && !matchesFilters(i, prefs.filters, all, me, now)) continue;
+    out.push(i);
+  }
+  return out;
 }
 
 /** Sorts `items` in place by the display's ordering, Done issues last-completed first with Completed recency. */
 function sortIssues(items: Issue[], board: Board, d: Display): Issue[] {
-  const colOrder = (i: Issue) =>
-    board.columns.findIndex((c) => c.statuses.some((s) => s.id === i.status));
+  const { colIndexByStatus, doneStatuses } = boardIndex(board);
   // Jira workflows that never set a resolution leave `resolved` empty; entering Done is then the completion time.
   const completed = (i: Issue) => i.resolved ?? i.statusSince ?? "";
   items.sort((a, b) => {
@@ -883,7 +957,7 @@ function sortIssues(items: Issue[], board: Board, d: Display): Issue[] {
         cmp = compareText(a.summary, b.summary);
         break;
       case "status":
-        cmp = colOrder(a) - colOrder(b);
+        cmp = (colIndexByStatus.get(a.status) ?? -1) - (colIndexByStatus.get(b.status) ?? -1);
         break;
       case "priority":
         cmp = priorityRank(a.priority) - priorityRank(b.priority);
@@ -919,11 +993,14 @@ function sortIssues(items: Issue[], board: Board, d: Display): Issue[] {
   if (d.completedRecency) {
     // Done issues keep the slots the ordering gave them, refilled newest-completed first; mixing
     // recency into the comparator only for Done pairs made the sort non-transitive (R2-D2).
-    const slots = items.flatMap((i, n) => (statusById(board, i.status)?.category === "done" ? [n] : []));
-    const done = slots
-      .map((n) => items[n]!)
-      .sort((a, b) => compareText(completed(b), completed(a)));
-    slots.forEach((n, k) => (items[n] = done[k]!));
+    const slots: number[] = [];
+    for (let n = 0; n < items.length; n++) if (doneStatuses.has(items[n]!.status)) slots.push(n);
+    if (slots.length > 1) {
+      const done = slots
+        .map((n) => items[n]!)
+        .sort((a, b) => compareText(completed(b), completed(a)));
+      for (let k = 0; k < slots.length; k++) items[slots[k]!] = done[k]!;
+    }
   }
   return items;
 }
@@ -939,11 +1016,7 @@ export function columnInScope(column: Board["columns"][number] | undefined, scop
     : !backlog && column.statuses.some((s) => s.category !== "done");
 }
 export function isBacklog(issue: Pick<Issue, "status">, board: Board): boolean {
-  return (
-    board.columns.some(
-      (c) => /backlog/i.test(c.name) && c.statuses.some((s) => s.id === issue.status),
-    ) || /backlog/i.test(statusById(board, issue.status)?.name ?? "")
-  );
+  return boardIndex(board).backlogStatuses.has(issue.status);
 }
 
 export function updateFilter(
@@ -967,9 +1040,25 @@ export const filterCount = (g: FilterGroup): number =>
   g.children.reduce((n, c) => n + ("children" in c ? filterCount(c) : 1), 0);
 
 /** Label groups can repeat a card; issue-page stepping visits each issue once. */
-export const navigationIssues = (columns: Issue[][]): Issue[] => [
-  ...new Map(columns.flat().map((i) => [i.key, i])).values(),
-];
+const navCache = new WeakMap<Issue[][], Issue[]>();
+export const navigationIssues = (columns: Issue[][]): Issue[] => {
+  const cached = navCache.get(columns);
+  if (cached) return cached;
+  const seen = new Set<string>();
+  const out: Issue[] = [];
+  for (let c = 0; c < columns.length; c++) {
+    const col = columns[c]!;
+    for (let i = 0; i < col.length; i++) {
+      const issue = col[i]!;
+      if (!seen.has(issue.key)) {
+        seen.add(issue.key);
+        out.push(issue);
+      }
+    }
+  }
+  navCache.set(columns, out);
+  return out;
+};
 
 /** Where `key` sits in the stepper's list, or none when the list can't be stepped: Linear's `jf` (IssueList) hides the whole
  *  position-and-arrows control when the issue isn't in its siblings or there's only one (`if(i<0||r.length<=1)return null`). */
@@ -1017,20 +1106,32 @@ export function resultsFeedback(
   personal: false | ((i: Issue) => boolean),
   me: string,
   now = Date.now(),
+  visibleCount?: number,
 ): { baseline: number; temporary: boolean } {
   const filters = view && view.board === board.id ? view.filters : defaultPreferences().filters;
   const baseMine = personal || (view?.mine ?? false);
+  const hasTemporary =
+    !!temporary.overlay.children.length || !!temporary.query || (temporary.mine && !baseMine);
   return {
-    baseline: countIssues(all, board, { ...prefs, filters }, baseMine, "", me, now, !!personal),
-    temporary:
-      !!temporary.overlay.children.length || !!temporary.query || (temporary.mine && !baseMine),
+    baseline:
+      !hasTemporary && visibleCount !== undefined && !filterCount(prefs.filters) && !filterCount(filters)
+        ? visibleCount
+        : countIssues(all, board, { ...prefs, filters }, baseMine, "", me, now, !!personal),
+    temporary: hasTemporary,
   };
 }
 
 /** A view's shown groups bucketed once: a list's non-empty rows per group, or a board's swimlanes and cards per lane and column.
  *  `universe` (the board's issues) names each lane's project. */
 export function groupLayout(shown: Bucket[], visible: Issue[], board: Board, d: Display, universe = visible) {
-  const lookup = lookupIn(universe);
+  if (d.layout !== "list" && d.rows === "none") {
+    return {
+      rows: [{ id: "all", name: "All issues", issues: visible }] as Bucket[],
+      cells: [shown.map((c) => c.issues)],
+      sections: [] as Bucket[][],
+    };
+  }
+  const lookup = d.rows === "project" || d.rows === "parent" ? lookupIn(universe) : undefined;
   if (d.layout === "list")
     return {
       rows: [] as Bucket[],
@@ -1055,6 +1156,9 @@ export function layoutOrder(
 ): Issue[][] {
   const d = prefs.display,
     collapsed = prefs.collapsed[d.columns] ?? [];
+  if (d.layout !== "list" && d.rows === "none" && d.columns !== "label" && d.columns !== "milestone") {
+    return shown.map((c) => c.issues);
+  }
   const order =
     d.layout === "list"
       ? [
@@ -1241,13 +1345,22 @@ export function displayHiddenCount(all: Issue[], board: Board, prefs: Preference
 
 /** How many of the `eligible` issues (boardIssues) the `shown` groups leave out: what the display options hide. */
 export function hiddenByDisplay(eligible: readonly Issue[], shown: readonly Bucket[]): number {
-  const keys = new Set(shown.flatMap((c) => c.issues.map((i) => i.key)));
-  return eligible.filter((i) => !keys.has(i.key)).length;
+  const keys = new Set<string>();
+  for (let c = 0; c < shown.length; c++) {
+    const items = shown[c]!.issues;
+    for (let j = 0; j < items.length; j++) keys.add(items[j]!.key);
+  }
+  if (keys.size === eligible.length) return 0;
+  let hidden = 0;
+  for (let i = 0; i < eligible.length; i++) if (!keys.has(eligible[i]!.key)) hidden++;
+  return hidden;
 }
 
 /** How many issues a board would list with these settings, without ordering them. */
 export function countIssues(all: Issue[], board: Board, prefs: Preferences, mine: boolean | ((i: Issue) => boolean), query: string, me: string, now = Date.now(), acrossBoards = false): number {
-  return matchingIssues(all, board, prefs, mine, query, me, now, acrossBoards).filter(displayedBy(all, board, prefs.display, now)).length;
+  const eligible = matchingIssues(all, board, prefs, mine, query, me, now, acrossBoards);
+  if (prefs.display.subIssues && prefs.display.completedIssues === "all") return eligible.length;
+  return eligible.filter(displayedBy(all, board, prefs.display, now)).length;
 }
 
 /** lodash `truncate(text, { length, omission: "…" })`, as Linear cuts a title or a comment: the omission counts toward the

@@ -7,7 +7,8 @@ import { saveOverlayToView, navigate, openIssueByKey, openSavedView, personAt, p
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, useLayoutEffect, type ReactNode } from "react";
+import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { navigationChoices, type NavigationChoice } from "./quick-navigation";
 import { ActionLabel, ActionMenu, hoistedChildren, type ActionEntry } from "@/client/components/action-menu";
 import { Icon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
@@ -221,6 +222,7 @@ export const HOISTED = [
 /** The values of each applicable command above, as every root search lists them (`hoistedChildren`: Linear's hoisted score, at
  *  most 10 per command). Picking one writes through the issue's actions, which undo, and closes the palette. */
 function hoistedValues(issue: Issue, q: string, applies: (id: string) => boolean): (readonly [number, Cmd])[] {
+  if (!q.trim()) return [];
   const entries = { ...issuePropertyEntries(issue, { close, menu: "command" }), work: workOnIssueEntry(issue, close) };
   return HOISTED.flatMap(([id, key]) => {
     const parent = entries[key];
@@ -341,6 +343,9 @@ export function HelpMenu() {
  *  `.command-menu`) through the same `MenuSurface command` frame every issue's command menu uses. Centred, 720px, 110px down,
  *  with no backdrop. One frame for the palette's life: a nested page (CommandMenuPage) renders inside it in place of the body. */
 function CommandFrame({ label, children }: { label: string; children: ReactNode }) {
+  useLayoutEffect(() => {
+    finishKeyboardAction("open-palette");
+  }, []);
   return (
     <MenuSurface label={label} close={close} command width={COMMAND_MENU_WIDTH}>
       <div

@@ -20,6 +20,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -28,6 +29,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
+import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { Badge, IconMenuButton } from "@/client/components/badge";
 import { PropertyPicker, type IssueField } from "@/client/features/issue/personal-controls";
 import { hasPullRequests, LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/issue/card-badges";
@@ -75,6 +77,13 @@ import { issueKeyURL } from "@/client/features/issue/issue-urls";
 /** How long the j/k selection rests before its details and its neighbours' load: stepping through cards fires no reads. */
 const PREFETCH_DELAY = 150;
 const NO_ISSUES: ReadonlyMap<string, Issue> = new Map();
+const NO_LANE: Bucket = { id: "all", name: "All issues", issues: [] };
+function sameIssues(a: readonly Issue[], b: readonly Issue[]): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
 
 /** What a board derives its groups from. */
 type Inputs = {
@@ -143,8 +152,7 @@ export const BoardView = memo(function BoardView({
     [livePersonal, person, personTab],
   );
   const liveQuery = useStore((s) => s.query);
-  const details = useStore((s) => s.details);
-  const panel = useStore((s) => s.panel);
+  const showDetails = useStore((s) => s.details && !s.panel);
   const livePrefs = useEffectiveSettings(liveBoard.id);
   const liveOptions = useStore((s) => s.options);
   const { issues, board, prefs, who, mine, query, personal, activeView, overlay, options } = useShownInputs(shown, {
@@ -170,10 +178,29 @@ export const BoardView = memo(function BoardView({
   );
   const visible = selection.visible;
   const universe = useMemo(() => personal ? all : all.filter((i) => onBoard(i, board.id)), [all, board.id, personal]);
-  const columns = useMemo(
-    () => boardColumns(visible, board, prefs, universe),
-    [visible, board, prefs, universe],
-  );
+  const prevBucketsRef = useRef(new Map<string, Bucket>());
+  const columns = useMemo(() => {
+    const raw = boardColumns(visible, board, prefs, universe);
+    const prev = prevBucketsRef.current;
+    const next = new Map<string, Bucket>();
+    const stabilized = raw.map((b) => {
+      const old = prev.get(b.id);
+      if (
+        old &&
+        old.name === b.name &&
+        old.status?.name === b.status?.name &&
+        old.status?.category === b.status?.category &&
+        sameIssues(old.issues, b.issues)
+      ) {
+        next.set(b.id, old);
+        return old;
+      }
+      next.set(b.id, b);
+      return b;
+    });
+    prevBucketsRef.current = next;
+    return stabilized;
+  }, [visible, board, prefs, universe]);
   // A milestone group's header names its release date and how much of it is done, over the page's every issue.
   const milestones = useMemo(
     () => (d.columns === "milestone" ? milestoneSummaries(columns.map((c) => c.id), universe, board, options) : undefined),
@@ -195,8 +222,8 @@ export const BoardView = memo(function BoardView({
     useMemo(() => (active ? { columns, hidden: layout.hidden, hiddenIds: layout.hiddenIds } : null), [active, columns, layout]),
   );
   const feedback = useMemo(
-    () => resultsFeedback(all, board, prefs, activeView, { overlay, query, mine }, who, ME.id),
-    [all, board, prefs, activeView, overlay, query, mine, who],
+    () => resultsFeedback(all, board, prefs, activeView, { overlay, query, mine }, who, ME.id, Date.now(), visible.length),
+    [all, board, prefs, activeView, overlay, query, mine, who, visible.length],
   );
   // One answer for what the results say; any zero state (all but a partial result) stands in for the groups.
   const displayHidden = useMemo(() => hiddenByDisplay(selection.eligible, groups.show), [selection, groups]);
@@ -206,6 +233,11 @@ export const BoardView = memo(function BoardView({
   const { hidden, hiddenIds, show } = useMemo(() => drawnGroups(layout, zeroState), [layout, zeroState]);
   // The prefetch order follows the cards and rows just laid out, so which groups show is decided once.
   const order = useMemo(() => layoutOrder(layout.show, layout, prefs, universe, listed), [layout, prefs, universe, listed]);
+  useLayoutEffect(() => {
+    if (!shown) return;
+    finishKeyboardAction("status-move");
+    finishKeyboardAction("switch-view");
+  }, [shown, issues, prefs, activeView]);
   useEffect(() => {
     if (!active || !selected) return;
     const key = selected;
@@ -228,34 +260,45 @@ export const BoardView = memo(function BoardView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
+  const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show });
+  actionStateRef.current = { board, d, universe, scope: prefs.scope, personal, show };
   const groupActions = useMemo<BoardActions>(
     () => ({
-      hide: (id) => hideGroup(board.id, id),
-      collapse: (id) => toggleCollapsed(board.id, [id]),
-      collapseAll: (from) => toggleAllCollapsed(board.id, show.map((g) => g.id), from),
-      create: (bucket, lane) =>
+      hide: (id) => hideGroup(actionStateRef.current.board.id, id),
+      collapse: (id) => toggleCollapsed(actionStateRef.current.board.id, [id]),
+      collapseAll: (from) =>
+        toggleAllCollapsed(
+          actionStateRef.current.board.id,
+          actionStateRef.current.show.map((g) => g.id),
+          from,
+        ),
+      create: (bucket, lane) => {
+        const cur = actionStateRef.current;
         beginCreateInView({
-          ...draftForGroup(d.columns, bucket.id, board, universe, prefs.scope),
-          ...(lane ? draftForGroup(d.rows, lane.id, board, universe, prefs.scope) : {}),
-        }),
+          ...draftForGroup(cur.d.columns, bucket.id, cur.board, cur.universe, cur.scope),
+          ...(lane ? draftForGroup(cur.d.rows, lane.id, cur.board, cur.universe, cur.scope) : {}),
+        });
+      },
       drop: (col, row, cell, dropped, before) => {
+        const cur = actionStateRef.current;
         // Milestones are read-only here: a card reorders within its milestone group but never moves into another one.
         const keys = dropped.filter(
           (key) =>
-            (d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
-            (!row || d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
+            (cur.d.columns !== "milestone" || col.issues.some((i) => i.key === key)) &&
+            (!row || cur.d.rows !== "milestone" || row.issues.some((i) => i.key === key)),
         );
-        const groups = [{ by: d.columns, id: col.id }];
-        if (row && d.rows !== "none") groups.push({ by: d.rows, id: row.id });
+        const groups = [{ by: cur.d.columns, id: col.id }];
+        if (row && cur.d.rows !== "none") groups.push({ by: cur.d.rows, id: row.id });
         const now = get().issues;
         dropAll(
-          dropPlan(cell, keys, before, { manual: d.ordering === "manual", descending: d.descending }, now),
-          ({ key, ...place }) => actions.drop(key, personal ? issueBoardId(now.get(key)) : board.id, groups, place),
+          dropPlan(cell, keys, before, { manual: cur.d.ordering === "manual", descending: cur.d.descending }, now),
+          ({ key, ...place }) =>
+            actions.drop(key, cur.personal ? issueBoardId(now.get(key)) : cur.board.id, groups, place),
           record,
         );
       },
     }),
-    [board, d, universe, prefs.scope, personal, show],
+    [],
   );
   // Linear offers Show only for a column the user hid; an empty column comes back only through Show empty columns.
   const reveal = (id: string) => showGroup(board.id, id);
@@ -270,6 +313,11 @@ export const BoardView = memo(function BoardView({
     ? <PersonEmptyState tab={personTab} person={person} />
     : <ScopeEmptyState scope={prefs.scope} />;
   const results = <ResultsFeedback feedback={result} empty={empty} clear={clearAll} layout={d.layout} />;
+  const shownVersionRef = useRef(0);
+  const wasShownRef = useRef(shown);
+  if (shown && !wasShownRef.current) shownVersionRef.current += 1;
+  wasShownRef.current = shown;
+  const shownVersion = shownVersionRef.current;
   const boardScroller = useRef<HTMLDivElement>(null);
   useDragAutoScroll(boardScroller);
   return (
@@ -291,7 +339,7 @@ export const BoardView = memo(function BoardView({
                 milestone={milestones?.get(c.id)}
                 collapsed={collapsed.includes(c.id)}
                 selected={listed[ci]!.some((rows) => holding(rows, listRowKey, selected)) ? selected : null}
-                shown={shown}
+                shown={shownVersion}
                 actions={groupActions}
               />
             ))}
@@ -355,7 +403,7 @@ export const BoardView = memo(function BoardView({
                           <ColumnView
                             key={col.id}
                             bucket={col}
-                            lane={row}
+                            lane={d.rows === "none" ? NO_LANE : row}
                             label={d.rows !== "none" ? `${col.name}, ${row.name}` : col.name}
                             issues={layout.cells[ri]![ci]!}
                             selected={holding(layout.cells[ri]![ci]!, issueKey, selected)}
@@ -363,7 +411,7 @@ export const BoardView = memo(function BoardView({
                             milestone={milestones?.get(col.id)}
                             scroll={d.rows === "none" ? `board-${board.id}-column-${col.id}` : undefined}
                             header={d.rows === "none"}
-                            shown={shown}
+                            shown={shownVersion}
                             actions={groupActions}
                           />
                         ))}
@@ -428,7 +476,7 @@ export const BoardView = memo(function BoardView({
           <Button variant="borderless" size="small" onClick={() => ui.send({ type: "toolbar.open", toolbar: "display" })}>Show options</Button>
         </div>}
       </div>
-      {active && shown && details && !panel && (detailView ? <ViewDetails view={detailView} issues={visible} /> : <BoardDetails board={board} issues={visible} />)}
+      {active && shown && showDetails && (detailView ? <ViewDetails view={detailView} issues={visible} /> : <BoardDetails board={board} issues={visible} />)}
     </div>
   );
 });
@@ -555,8 +603,8 @@ const ListGroup = memo(function ListGroup({
   milestone?: MilestoneSummary;
   collapsed: boolean;
   selected: string | null;
-  /** The board shows: each list measures its window again as it does. */
-  shown: boolean;
+  /** The board shows: each list measures its window again as it does (a version number that bumps on false -> true). */
+  shown: boolean | number;
   actions: BoardActions;
 }) {
   return (
@@ -688,7 +736,7 @@ const IssueList = memo(function IssueList({
   rows: ListRow[];
   display: Display;
   selected: string | null;
-  shown: boolean;
+  shown: boolean | number;
   actions: BoardActions;
 }) {
   // A group's "Select all" shows on its rows as the selection does.
@@ -793,8 +841,8 @@ const ColumnView = memo(function ColumnView({
   display: Display;
   /** The column scrolls on its own (no swimlanes); Back restores it under this id. */
   scroll?: string;
-  /** The board shows: the list measures its window again as it does. */
-  shown: boolean;
+  /** The board shows: the list measures its window again as it does (a version number that bumps on false -> true). */
+  shown: boolean | number;
   actions: BoardActions;
   header?: boolean;
 }) {

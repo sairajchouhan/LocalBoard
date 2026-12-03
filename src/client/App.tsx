@@ -34,7 +34,7 @@ import { useRecordVisits } from "@/client/features/navigation/recents";
 import { RouteTitle } from "@/client/features/navigation/route-title-updater";
 import { Preferences } from "@/client/features/navigation/preferences";
 import { BoardView } from "@/client/routes/board-view";
-import { InboxHost } from "@/client/routes/tree";
+import { InboxHost, IssueHost } from "@/client/routes/tree";
 import { EpicSwitcher } from "@/client/features/epics/epic-switcher";
 import { ViewPeek } from "@/client/features/views/view-peek";
 import {
@@ -169,6 +169,7 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="flex min-h-0 flex-1">
             <Boards boards={boards} covered={covered} />
             <InboxHost />
+            <IssueHost />
             {children}
           </div>
         </main>

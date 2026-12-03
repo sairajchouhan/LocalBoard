@@ -26,6 +26,7 @@ import { readSessionStored } from "@/client/lib/browser-storage";
 import { createHoverIntent, type Point } from "./hover-intent";
 import { favoritesWithout, liveFavorites } from "./favorites";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
+import { startKeyboardAction } from "@/client/lib/keyboard-timing";
 
 type UiKey = keyof UiContext;
 
@@ -370,6 +371,7 @@ export const clearOverlay = () => setOverlay(emptyOverlay());
 export function openSavedView(view: SavedView | string, favorite?: string) {
   const v = typeof view === "string" ? get().savedViews.find((v) => v.id === view) : view;
   if (!v) return;
+  startKeyboardAction("switch-view");
   go({ type: "open-view", view: v, favorite });
   ui.send({ type: "toolbar.close" });
 }

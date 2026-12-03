@@ -14,6 +14,7 @@ import {
   lazyRouteComponent,
   notFound,
   redirect,
+  useRouterState,
   type ErrorComponentProps,
   type NotFoundRouteProps,
   type ParsedLocation,
@@ -143,6 +144,23 @@ export function InboxHost() {
     <ErrorBoundary fallback={<SurfaceError title="Couldn't show the inbox" />}>
       <Suspense>
         <InboxScreen />
+      </Suspense>
+    </ErrorBoundary>
+  ) : null;
+}
+/** Hosts the full-page issue view in the Shell (like `InboxHost`), so opening an issue via Enter/click commits in the same
+ *  frame as the store update instead of waiting for TanStack Router's async route transition. */
+export function IssueHost() {
+  const shown = useStore(
+    (s) => s.panel && !!s.selected && s.view === "page" && !s.document && !inboxShown(s) && s.issues.has(s.selected),
+  );
+  const blocked = useRouterState({
+    select: (s) => s.matches.some((m) => m.status === "notFound" || m.status === "error"),
+  });
+  return shown && !blocked ? (
+    <ErrorBoundary fallback={<SurfaceError title="Couldn't show this issue" />}>
+      <Suspense>
+        <IssueScreen />
       </Suspense>
     </ErrorBoundary>
   ) : null;
@@ -338,7 +356,7 @@ const issueRoute = createRoute({
     location.state.issueOrigin === "inbox"
       ? Promise.all([issueLoader(context, params.key, preload), preload ? InboxScreen.preload?.() : undefined])
       : issueLoader(context, params.key, preload),
-  component: IssueScreen,
+  component: NoScreen,
 });
 const documentRoute = createRoute({
   getParentRoute: () => rootRoute,

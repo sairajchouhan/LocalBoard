@@ -48,6 +48,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     },
     clientInfo: mirror.clientInfo,
     syncHealth: mirror.syncHealth,
+    syncStats: mirror.syncStats,
     inbox: {
       keptFirstPage: inbox.keptFirstPage,
       feed: inbox.feed,

@@ -4,7 +4,7 @@ import type { InboxFeed, InboxGroupPage } from "@/shared/inbox-model";
 import type { JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
 import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
-import type { PropertyPoll } from "@/shared/property-poll";
+import type { PropertyPoll, ServerEvent } from "@/shared/property-poll";
 import { parsePreferences } from "@/shared/view-model";
 import { jiraIssueSearchResponse, type createJiraIssueSearch } from "./jira-issue-search";
 import type { SearchTextEntries } from "@/shared/issue-search-text";
@@ -92,11 +92,12 @@ export type RuntimeRoutesDeps<Index> = {
     watch: (client: {
       issue?: string;
       active?: boolean;
-      send: (kind?: "changed" | "inbox" | "boards" | "views") => void;
+      send: (event?: ServerEvent) => void;
     }) => () => void;
   };
   clientInfo: () => Promise<{ site: string; user: User; namespace: string }>;
   syncHealth: () => unknown;
+  syncStats?: () => unknown;
   inbox: {
     keptFirstPage: (kind?: "direct" | "watching") => InboxFeed | undefined;
     feed: (kind?: "direct" | "watching", after?: string) => Promise<InboxFeed>;
@@ -206,9 +207,12 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
             stop = deps.events.watch({
               issue,
               active: !hidden,
-              send: (kind = "changed") => {
+              send: (event: ServerEvent = "changed") => {
                 try {
-                  stream.enqueue(bytes.encode(`data: ${kind}\n\n`));
+                  const frame = typeof event === "string"
+                    ? `data: ${event}\n\n`
+                    : `event: ${event.event}\ndata: ${event.data}\n\n`;
+                  stream.enqueue(bytes.encode(frame));
                 } catch {
                   stop();
                 }
@@ -232,6 +236,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       }
     }),
     "/api/sync": localOnly(() => Response.json(deps.syncHealth())),
+    "/api/sync/stats": localOnly(() => Response.json(deps.syncStats?.() ?? {})),
     "/api/inbox": {
       GET: localOnly(async (req: Request) => {
         const params = new URL(req.url).searchParams,

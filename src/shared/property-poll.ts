@@ -23,3 +23,11 @@ export type PropertyPoll = {
   | { kind: "delta"; entries: PropertyEntries; removed: string[] }
   | { kind: "unchanged" }
 );
+
+/** Small mirror update pushed directly inside an SSE `delta` frame; `prevRevision` lets the client check continuity. */
+export type SseDeltaPayload = Extract<PropertyPoll, { kind: "delta" | "unchanged" }> & {
+  prevRevision: number;
+};
+
+/** Wire payload delivered over `/api/events`. */
+export type ServerEvent = "changed" | "inbox" | "boards" | "views" | { event: "delta"; data: string };

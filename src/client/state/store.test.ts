@@ -3072,6 +3072,62 @@ test("a property delta preserves local edits and untouched issues and rejects a 
   }
 });
 
+test("SSE delta applies contiguous updates directly, flags gaps, and disables steady-state timer while connected", async () => {
+  const { applyPropertyPoll, applySseDelta, pollDelay } = await import("./server-data");
+  const { get, set } = await import("./store");
+  const before = get();
+  const issue = writableIssue("SSE-1");
+  const sync = { errors: [], syncing: [] };
+  const progress = { total: 1, pending: 0, completed: 1, errors: 0 };
+  try {
+    expect(pollDelay(false, 0, true)).toBe(false);
+    expect(pollDelay(false, 2, true)).toBe(3000);
+    expect(pollDelay(false, 0, false)).toBe(30000);
+    expect(pollDelay(true, 0, true)).toBe(10000);
+
+    set({ issues: new Map([[issue.key, issue]]), mirrorRevision: 0, propertySync: progress });
+    applyPropertyPoll({ kind: "snapshot", revision: 20, progress, sync, entries: { [issue.key]: issue } });
+    expect(
+      applySseDelta({
+        kind: "delta",
+        prevRevision: 20,
+        revision: 21,
+        progress,
+        sync,
+        removed: [],
+        entries: { [issue.key]: { ...issue, summary: "Pushed via SSE" } },
+      }),
+    ).toBe("applied");
+    expect(get().mirrorRevision).toBe(21);
+    expect(get().issues.get(issue.key)?.summary).toBe("Pushed via SSE");
+
+    expect(
+      applySseDelta({
+        kind: "delta",
+        prevRevision: 23,
+        revision: 24,
+        progress,
+        sync,
+        removed: [],
+        entries: {},
+      }),
+    ).toBe("gap");
+
+    expect(
+      applySseDelta({
+        kind: "unchanged",
+        prevRevision: 19,
+        revision: 20,
+        progress,
+        sync,
+      }),
+    ).toBe("stale");
+  } finally {
+    const { issues, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards } = before;
+    set({ issues, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards });
+  }
+});
+
 test("every issue is an issue: a drop into a Parent group follows Jira's hierarchy, not the parent's type name", async () => {
   const { get, set } = await import("./store");
   const { actions } = await import("./issue-actions");

@@ -25,10 +25,11 @@ type PullRequestMirrorOptions = {
   boardProbeMs: number;
   githubOptions: GitHubOptions;
   notify: () => void;
+  onProbe?: () => void;
 };
 
 export function createPullRequestMirror({
-  db, store, jira, projectIssue, meta, boardProbeMs, githubOptions, notify,
+  db, store, jira, projectIssue, meta, boardProbeMs, githubOptions, notify, onProbe,
 }: PullRequestMirrorOptions) {
   /** Which issues have pull requests, by Jira's development index; the Development field each issue carries lags it. */
   const linkedPrs = linkedPullRequests(meta);
@@ -99,6 +100,7 @@ export function createPullRequestMirror({
   async function syncLinkedPullRequests(board: number) {
     if (Date.now() - (prsProbed.get(board) ?? 0) < boardProbeMs) return false;
     prsProbed.set(board, Date.now());
+    onProbe?.();
     const keys = await linkedPrs.refresh(jira, board);
     const rows = store
       .rowsOn(board)

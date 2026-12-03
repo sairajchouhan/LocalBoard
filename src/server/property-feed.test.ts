@@ -105,3 +105,39 @@ test("missing, zero, future and expired cursors get a snapshot", () => {
     });
   }
 });
+
+test("issues() caches its serialized boot payload per revision and invalidates on writes or board changes", () => {
+  using db = new Database(":memory:");
+  const store = issueStore(db);
+  let boards = [1];
+  const cacheEvents: boolean[] = [];
+  const feed = propertyFeed({
+    store,
+    boards: () => boards,
+    read: (run) => db.transaction(run)(),
+    pending: () => 0,
+    sync: () => ({ errors: [], syncing: [] }),
+    onBootCache: (hit) => cacheEvents.push(hit),
+  });
+  store.put({ key: "BOOT-1", slim: { key: "BOOT-1", summary: "Initial", updated: "1" }, full: {} });
+  store.see("BOOT-1", 1, 1);
+
+  const first = feed.issues();
+  using rows = spyOn(store, "propertyRows");
+  const second = feed.issues();
+  expect(second).toBe(first);
+  expect(rows).not.toHaveBeenCalled();
+  expect(cacheEvents).toEqual([false, true]);
+
+  store.replaceSlim("BOOT-1", { key: "BOOT-1", summary: "Updated", updated: "2" });
+  const third = feed.issues();
+  expect(third.revision).toBeGreaterThan(first.revision);
+  expect(third.body).toContain("Updated");
+  expect(cacheEvents).toEqual([false, true, false]);
+
+  boards = [1, 2];
+  feed.configure();
+  const fourth = feed.issues();
+  expect(fourth).not.toBe(third);
+  expect(cacheEvents).toEqual([false, true, false, false]);
+});

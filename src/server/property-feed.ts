@@ -4,15 +4,17 @@ import type { IssueStore } from "./issue-store";
 
 /** Revision and rows are read together in one SQLite snapshot. Progress follows the same changed keys as the feed. */
 export function propertyFeed(
-  { store, read, boards, pending, sync }: {
+  { store, read, boards, pending, sync, onBootCache }: {
     store: IssueStore;
     read: <T>(run: () => T) => T;
     boards: () => readonly number[];
     pending: () => number;
     sync: () => SyncHealth;
+    onBootCache?: (hit: boolean) => void;
   },
 ) {
   let countedThrough = 0;
+  let cachedIssues: { revision: number; body: string } | undefined;
   const counts = { pending: 0, error: 0, complete: 0 };
   const statusByKey = new Map<string, ReturnType<typeof projectProperty>["status"]>();
   function count(key: string, status?: ReturnType<typeof projectProperty>["status"]) {
@@ -43,16 +45,24 @@ export function propertyFeed(
   }
   return {
     configure() {
+      cachedIssues = undefined;
       store.setRevisionBoards(boards());
       read(() => snapshot(store.revision().revision));
     },
+    revision: () => store.revision().revision,
     issues: () => read(() => {
       const { revision } = store.revision();
+      if (cachedIssues?.revision === revision) {
+        onBootCache?.(true);
+        return cachedIssues;
+      }
       // The boot cursor covers enrichment too, so the first poll can start at this exact revision.
       const issues = Object.values(snapshot(revision)).map(
         ({ errors: _errors, description: _description, commentText: _comments, ...issue }) => issue,
       );
-      return { revision, body: JSON.stringify(issues) };
+      cachedIssues = { revision, body: JSON.stringify(issues) };
+      onBootCache?.(false);
+      return cachedIssues;
     }),
     poll: (after = 0): PropertyPoll => read(() => {
       const { revision, minRevision } = store.revision();

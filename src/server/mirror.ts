@@ -5,6 +5,7 @@ import { jira, JiraError } from "./jira";
 import { jiraProblem } from "./jira-problem";
 import { boardFromInput, boardProject, withoutAddedBoard } from "./config";
 import type { Board } from "@/shared/issue-model";
+import type { ServerEvent, SseDeltaPayload } from "@/shared/property-poll";
 import { detailCache } from "./detail-cache";
 import { historyCache, readHistory } from "./issue-history";
 import { gitHubClient, gitHubConfiguration, gitHubToken } from "./github-pull-requests";
@@ -28,12 +29,19 @@ import { writeLedger } from "./write-ledger";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
+import {
+  BOARD_BACKOFF_MS,
+  BOARD_IDLE_MS,
+  createBackoff,
+  createOpenIssueSchedule,
+  createSyncTelemetry,
+} from "./sync-scheduler";
 
 const configuration = serverConfiguration();
 // `bun --hot` re-runs this module on every edit; the loops and the open tabs live on globalThis so they survive it.
 const g = globalThis as {
   syncing?: boolean;
-  live?: { clients: Set<Client>; wake: () => void; wakeInbox: () => void };
+  live?: { clients: Set<Client>; wake: () => void; wakeInbox: () => void; wakeOpen: () => void };
   boards?: number[];
 };
 /** Live: a board added in the app joins it, and the sync loop (which outlives a hot reload) reads the same array. */
@@ -43,14 +51,17 @@ for (const b of configuration.boards) if (!BOARDS.includes(b)) BOARDS.push(b);
 let projection: IssueProjection;
 /** The site's story point field IDs, the preferred one first. Set by `start`. */
 export let ESTIMATES: string[] = [];
-const ACTIVE_POLL_MS = 5_000; // a tab is open and visible
-const IDLE_POLL_MS = 60_000; // no tab open: keep the mirror warm
 const INBOX_POLL_MS = 10_000; // any tab (visible or hidden) is connected for live notifications
-const OPEN_ISSUE_POLL_MS = 3_000;
-const PROBE_MS = 30_000; // the deleted-issue count check
+const INBOX_IDLE_MS = 60_000; // no tab open: keep the inbox cache warm
+const PROBE_MS = 120_000; // deleted-issue count + PR index check cadence
 const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
+const SSE_DELTA_MAX_KEYS = 25;
 const PAGE = 100;
 const PARALLEL = 4;
+
+const boardBackoff = createBackoff(BOARD_BACKOFF_MS, BOARD_IDLE_MS);
+const openSchedule = createOpenIssueSchedule();
+const telemetry = createSyncTelemetry();
 
 const db = new Database(cachePath(), { create: true, strict: true });
 // Every open tab re-reads the views when one changes; `notify` is defined below and only runs after a write.
@@ -78,6 +89,7 @@ const pullRequestMirror = createPullRequestMirror({
   boardProbeMs: PROBE_MS,
   githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
   notify: () => notify(),
+  onProbe: () => telemetry.recordJira("prProbe"),
 });
 const source = JSON.stringify({ site: configuration.site, email: configuration.email });
 if (getMeta("source") && getMeta("source") !== source)
@@ -191,6 +203,7 @@ async function incrementalSync(board: number): Promise<string[]> {
   const jql = `updated >= -${Math.ceil((t0 - since) / 60_000) + 1}m ORDER BY key ASC`;
   const keys: string[] = [];
   for (let s = 0, total = 1; s < total; s += PAGE) {
+    telemetry.recordJira("board");
     const p = await page(board, jql, s);
     total = p.total;
     keys.push(...save(board, p.issues, t0, skipUnchanged));
@@ -215,6 +228,7 @@ async function syncBoard(board: number) {
   if (Date.now() - (probed.get(board) ?? 0) < PROBE_MS) return keys.length > 0;
   probed.set(board, Date.now());
   // Jira has no feed of deleted issues. A board holding fewer issues than the mirror lost some (deleted or moved off it): resync it.
+  telemetry.recordJira("probe");
   const { total } = await jira<{ total: number }>(
     `/rest/agile/1.0/board/${board}/issue?maxResults=1&fields=key`,
   );
@@ -244,28 +258,81 @@ const feed = propertyFeed({
   boards: () => BOARDS,
   pending: () => propertyCache.pending,
   sync: syncHealth,
+  onBootCache: (hit) => telemetry.recordBootCache(hit),
 });
-export const { issues, poll: properties } = feed;
+export const { issues } = feed;
+export const properties = (after?: number) => {
+  telemetry.recordHttpPoll();
+  return feed.poll(after);
+};
 export const searchText = () => store.searchText(BOARDS);
 
-type Client = { issue?: string; active?: boolean; send: (kind?: "changed" | "inbox" | "boards" | "views") => void };
-const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {} });
+type Client = { issue?: string; active?: boolean; send: (event?: ServerEvent) => void };
+const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} });
 const hasActiveClients = () => {
   for (const client of live.clients) if (client.active !== false) return true;
   return false;
 };
-/** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast only while a visible tab
- *  is connected; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
+const openIssueKeys = () => new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])));
+function wakeHot(issueKey?: string, immediateOpen = false) {
+  boardBackoff.heat();
+  openSchedule.heat(issueKey, immediateOpen);
+  live.wake();
+  live.wakeOpen();
+}
+function sleepWakeable(ms: number, assign: (wake: () => void) => void) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    assign(done);
+  });
+}
+export const syncStats = () => {
+  let activeClients = 0;
+  for (const client of live.clients) if (client.active !== false) activeClients++;
+  return telemetry.snapshot({
+    boardDelayMs: boardBackoff.delay(activeClients > 0),
+    activeClients,
+    openIssues: openIssueKeys().size,
+  });
+};
+/** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast right after activity and backs
+ *  off when quiet; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
 export function watch(client: Client) {
   const hadClients = live.clients.size > 0;
   live.clients.add(client);
-  if (client.active !== false) live.wake();
+  if (client.active !== false) wakeHot(client.issue);
   if (!hadClients) live.wakeInbox();
   return () => void live.clients.delete(client);
 }
-/** Tells every connected tab the mirror or inbox changed, so it refetches now instead of waiting on a timer. */
+let lastBroadcastRev = store.revision().revision;
+/** Tells every connected tab the mirror or inbox changed. Small mirror deltas stream directly in the SSE frame so tabs apply
+ *  them without an extra HTTP round-trip; large bursts fall back to a bare "changed" ping. */
 const notify = (kind?: "inbox" | "boards" | "views") => {
-  for (const client of live.clients) client.send(kind);
+  if (kind) {
+    for (const client of live.clients) client.send(kind);
+    return;
+  }
+  const prevRevision = lastBroadcastRev;
+  const poll = feed.poll(prevRevision);
+  lastBroadcastRev = poll.revision;
+  if (!hasActiveClients()) return;
+  const deltaSize = poll.kind === "delta" ? Object.keys(poll.entries).length + poll.removed.length : Infinity;
+  let event: ServerEvent;
+  if (poll.kind === "unchanged" || (poll.kind === "delta" && deltaSize <= SSE_DELTA_MAX_KEYS)) {
+    const payload: SseDeltaPayload = { ...poll, prevRevision };
+    event = { event: "delta", data: JSON.stringify(payload) };
+    telemetry.recordSseDelta();
+  } else {
+    event = "changed";
+    telemetry.recordSseFallback();
+  }
+  for (const client of live.clients) {
+    if (client.active !== false) client.send(event);
+  }
 };
 
 async function loop() {
@@ -280,62 +347,90 @@ async function loop() {
         return synced || prs;
       }),
     );
-    if (changed.includes(true)) notify();
-    pullRequestMirror.poll(changed.includes(true));
+    const anyChanged = changed.includes(true);
+    boardBackoff.onResult(anyChanged);
+    if (anyChanged) notify();
+    pullRequestMirror.poll(anyChanged);
     void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
-    await new Promise<void>((resolve) => {
-      live.wake = resolve;
-      setTimeout(resolve, hasActiveClients() ? ACTIVE_POLL_MS : IDLE_POLL_MS);
+    await sleepWakeable(boardBackoff.delay(hasActiveClients()), (wake) => {
+      live.wake = wake;
     });
   }
 }
 
-/** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes. */
+/** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes.
+ *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
 async function watchInbox() {
   for (;;) {
+    telemetry.recordJira("inbox");
     await unseenChanged().then(
-      (moved) => moved && live.clients.size && notify("inbox"),
+      (moved) => {
+        if (!moved) return;
+        if (live.clients.size) notify("inbox");
+        if (hasActiveClients()) wakeHot(undefined, true);
+      },
       (e) => console.error("[inbox]", String(e).slice(0, 200)),
     );
-    await new Promise<void>((resolve) => {
-      live.wakeInbox = resolve;
-      setTimeout(resolve, live.clients.size ? INBOX_POLL_MS : IDLE_POLL_MS);
+    await sleepWakeable(live.clients.size ? INBOX_POLL_MS : INBOX_IDLE_MS, (wake) => {
+      live.wakeInbox = wake;
     });
   }
 }
 
-/** The issues open in tabs are checked every few seconds: a cheap `updated` read, and the full row only when it moved. */
+/** The issues open in tabs are checked on an adaptive backoff: a cheap `updated` read first, and `/remotelink` or full fields
+ *  only when `updated` moved or the slower remote-link cadence elapsed. */
 async function watchOpenIssues() {
   for (;;) {
-    await Bun.sleep(OPEN_ISSUE_POLL_MS);
+    const open = openIssueKeys();
+    const due = openSchedule.due(open);
     let changed = false;
-    for (const key of new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])))) {
+    for (const { key, checkRemoteLinks } of due) {
       // Only issues the mirror has: one it lacks is read when something asks for it by key (`kept`), never by this poll, which
       // would ask Jira for an unsaved draft's key every few seconds.
       const updated = store.updated(key);
-      if (!updated) continue;
+      if (!updated) {
+        openSchedule.record(key, false, false);
+        continue;
+      }
       try {
-        const [{ fields }, remote] = await Promise.all([
-          jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`),
-          jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`),
-        ]);
-        if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
-          db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
-          pullRequestMirror.reprojectKey(key);
-          changed = true;
+        telemetry.recordJira("openIssue");
+        const { fields } = await jira<{ fields: { updated: string } }>(
+          `/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`,
+        );
+        const moved = fields.updated !== updated;
+        const readLinks = checkRemoteLinks || moved;
+        let issueChanged = false;
+        if (readLinks) {
+          telemetry.recordJira("remoteLink");
+          const remote = await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`);
+          if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
+            db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
+            pullRequestMirror.reprojectKey(key);
+            issueChanged = true;
+          }
         }
-        if (fields.updated === updated) continue;
-        saveContent(await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`));
-        console.log(`[sync] open issue ${key}`);
-        changed = true;
+        if (moved) {
+          saveContent(await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`));
+          console.log(`[sync] open issue ${key}`);
+          issueChanged = true;
+        }
+        openSchedule.record(key, issueChanged, readLinks);
+        if (issueChanged) changed = true;
       } catch (error) {
         if ((error as { status?: number }).status === 404) {
           store.remove(key);
+          openSchedule.record(key, true, false);
           changed = true;
-        } else console.error(`[sync] ${key}:`, String(error).slice(0, 200));
+        } else {
+          openSchedule.record(key, false, false);
+          console.error(`[sync] ${key}:`, String(error).slice(0, 200));
+        }
       }
     }
     if (changed) notify();
+    await sleepWakeable(openSchedule.msUntilNext(openIssueKeys()), (wake) => {
+      live.wakeOpen = wake;
+    });
   }
 }
 
@@ -362,6 +457,7 @@ export async function start() {
   }
   forgetDroppedBoards();
   feed.configure();
+  lastBroadcastRev = feed.revision();
   if (!g.syncing) {
     g.syncing = true;
     loop();
@@ -423,6 +519,7 @@ export async function addBoard(input: string) {
   await saveAddedBoard(id);
   if (!BOARDS.includes(id)) BOARDS.push(id);
   feed.configure();
+  lastBroadcastRev = feed.revision();
   notify("boards");
   return { id, message: `Added ${boards().find((b) => b.id === id)?.name ?? `board ${id}`}.` };
 }
@@ -435,6 +532,7 @@ export async function removeBoard(id: number) {
   await saveAddedBoard(id, withoutAddedBoard);
   BOARDS.splice(BOARDS.indexOf(id), 1);
   feed.configure();
+  lastBroadcastRev = feed.revision();
   boardSync.delete(id);
   notify("boards");
 }
@@ -569,6 +667,8 @@ export async function refresh(
   const { watchers, watchersComplete } = watcherList(w);
   propertyCache.storeWatchers(key, { watchers, watchersComplete });
   notify(); // other tabs see the write
+  boardBackoff.heat();
+  openSchedule.heat(raw.key, false);
   return {
     issue: { ...issue, watchers, watchersComplete },
     full: full && JSON.parse(full),

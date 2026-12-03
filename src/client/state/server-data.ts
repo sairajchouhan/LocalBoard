@@ -1,6 +1,6 @@
 import { type Board, type Full, type Issue } from "@/shared/issue-model";
 import { type AvailableBoardsResult } from "@/shared/available-board";
-import type { PropertyEntries, PropertyPoll, PropertyProgress, SyncHealth } from "@/shared/property-poll";
+import type { PropertyEntries, PropertyPoll, PropertyProgress, SseDeltaPayload, SyncHealth } from "@/shared/property-poll";
 import type { KeptOutcome } from "@/shared/inbox-model";
 /**
  * Reading the server's mirror of Jira. Reads go through TanStack Query, which dedupes loads in flight; the property poll
@@ -17,14 +17,15 @@ import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
 import { forgetBootSearchText } from "./search-text";
 
-/** Next property poll: soon while Jira is still syncing, every 30 s once settled, 10 s after a failure. */
-export const pollDelay = (failed: boolean, pending = 0) =>
-  failed ? 10000 : pending ? 3000 : 30000;
+/** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
+export const pollDelay = (failed: boolean, pending = 0, connected = false): number | false =>
+  failed ? 10000 : pending ? 3000 : connected ? false : 30000;
+let sseConnected = false;
 const poll = new QueryObserver(queryClient, {
   queryKey: ["properties"],
   queryFn: fetchProperties,
-  refetchInterval: (q) => pollDelay(q.state.status === "error", q.state.data?.pending),
-  refetchIntervalInBackground: true,
+  refetchInterval: (q) => pollDelay(q.state.status === "error", q.state.data?.pending, sseConnected),
+  refetchIntervalInBackground: false,
   refetchOnWindowFocus: true,
 });
 type MirrorEffects = {
@@ -63,27 +64,49 @@ export function refetchProperties() {
 const eventHandlers = new Map<"views", () => void>();
 /** Runs `handler` when the server's event stream sends `kind`: "views" when any tab saved, renamed or deleted a view. */
 export const onServerEvent = (kind: "views", handler: () => void) => void eventHandlers.set(kind, handler);
-/** The server pushes "changed" when Jira did, so the poll runs at once; the timer is only a backstop. A visible tab names
- *  its open issue so the server checks it every few seconds; a hidden tab stays connected with `hidden=1` so live "inbox"
- *  events still arrive for background desktop notifications without keeping fast board polling active. */
+/** The server pushes small deltas directly over SSE (and "changed" for bulk updates), so the poll timer is only a disconnected
+ *  backstop. A visible tab names its open issue so the server checks it; a hidden tab stays connected with `hidden=1` so live
+ *  "inbox" events still arrive for background desktop notifications without keeping fast board polling active. */
 let events: EventSource | undefined,
   eventsFor: string | undefined,
-  seenInboxVersion: number | undefined;
+  seenInboxVersion: number | undefined,
+  needsCatchupOnHello = false;
 function listen() {
   const hidden = document.visibilityState !== "visible";
   const { panel, selected } = get();
   const wanted = hidden ? "?hidden=1" : panel && selected ? `?issue=${encodeURIComponent(selected)}` : "";
   if (wanted === eventsFor) return;
+  if (eventsFor === "?hidden=1" && !hidden) needsCatchupOnHello = true;
   events?.close();
   events = undefined;
+  sseConnected = false;
   eventsFor = wanted;
   events = new EventSource(`/api/events${wanted}`);
   events.addEventListener("hello", (e) => {
+    sseConnected = true;
     const version = Number((e as MessageEvent).data);
-    if (!Number.isFinite(version)) return;
-    if (seenInboxVersion !== undefined && version !== seenInboxVersion)
-      void queryClient.invalidateQueries({ queryKey: ["inbox"] });
-    seenInboxVersion = version;
+    if (Number.isFinite(version)) {
+      if (seenInboxVersion !== undefined && version !== seenInboxVersion)
+        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+      seenInboxVersion = version;
+    }
+    if (needsCatchupOnHello && document.visibilityState === "visible") {
+      needsCatchupOnHello = false;
+      void refetchProperties();
+    }
+  });
+  events.onerror = () => {
+    sseConnected = false;
+    needsCatchupOnHello = true;
+  };
+  events.addEventListener("delta", (e) => {
+    if (document.visibilityState !== "visible") return;
+    try {
+      const delta = JSON.parse((e as MessageEvent).data) as SseDeltaPayload;
+      if (applySseDelta(delta) === "gap") void refetchProperties();
+    } catch {
+      void refetchProperties();
+    }
   });
   // "inbox": Jira's bell count moved; anything else is a mirror change.
   events.onmessage = (e) =>
@@ -189,6 +212,20 @@ async function fetchProperties(): Promise<PropertyProgress> {
 }
 
 type LegacyPropertyPoll = { kind?: undefined; entries: PropertyEntries; progress: PropertyProgress; sync?: SyncHealth };
+
+export function applySseDelta(delta: SseDeltaPayload): "applied" | "stale" | "gap" {
+  const current = get().mirrorRevision;
+  if (delta.revision < current) return "stale";
+  if (
+    !needsPropertySnapshot() &&
+    (current === delta.prevRevision || (current === delta.revision && delta.kind === "unchanged"))
+  ) {
+    const progress = applyPropertyPoll(delta);
+    queryClient.setQueryData(["properties"], progress);
+    return "applied";
+  }
+  return "gap";
+}
 
 export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): PropertyProgress {
   const state = get();

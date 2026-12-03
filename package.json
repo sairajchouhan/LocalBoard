@@ -27,6 +27,7 @@
     "build:binary": "bun scripts/build-binary.ts",
     "build": "bun run build.ts",
     "typecheck": "bun check",
+    "check:all": "bun scripts/check.ts",
     "setup": "bun scripts/instance.ts setup",
     "lint": "oxlint --deny-warnings --report-unused-disable-directives",
     "lint:fix": "oxlint --fix",

@@ -6,7 +6,7 @@ const calls: string[] = [];
 // Jira and the mirror take a turn each, and count how many calls are in flight at once.
 let answer: (path: string, init?: RequestInit) => any = () => ({});
 const turn = async <T>(value: () => T) => {
-  await Bun.sleep(5);
+  await Bun.sleep(1);
   return value();
 };
 // Jira's copy of the issue, read after the write.

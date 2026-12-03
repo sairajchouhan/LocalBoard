@@ -49,7 +49,7 @@ Read-only. In the main checkout it checks `:3002`; in a worktree, the instance `
 .agents/skills/verify-better-jira/verify.sh jira '/rest/api/3/issue/SAM1-9/changelog'
 ```
 
-Fake Jira: `bun run test:e2e` runs everything. `bunx playwright test <file> -g "<name>"` runs one flow, and `--repeat-each 30` runs an intermittent one. Write a new flow in `e2e/*.e2e.ts` with `test` and `app` from `e2e/app.ts`.
+Fake Jira: `bun run test:e2e` runs everything. `bunx playwright test <file> -g "<name>"` runs one flow, and `--repeat-each 30` runs an intermittent one. Traces are off locally; `E2E_TRACE=1` keeps one per failed test. Write a new flow in `e2e/*.e2e.ts` with `test` and `app` from `e2e/app.ts`.
 
 `bun run test:real` (`e2e-real/`) runs real-Jira journeys on a dedicated build at `:3052`, reads each result back from Jira, and puts issues back after every test.
 

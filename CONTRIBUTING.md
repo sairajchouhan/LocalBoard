@@ -42,6 +42,15 @@ bunx playwright install chromium
 bun run test:e2e -- --grep-invert "speed:"
 ```
 
+It runs a worker per core. Failure traces are off locally (they cost about a third of the suite's CPU): rerun a failure with
+`E2E_TRACE=1` to keep its trace in `test-results/`. CI always keeps them.
+
+All the fast checks at once (typecheck, lint, unit tests, and the TLA+ models with their bug replays), in about 3 seconds:
+
+```sh
+bun run check:all
+```
+
 Formal sync & inbox protocol verification (requires Java 21+ and `tla2tools.jar`):
 
 ```sh

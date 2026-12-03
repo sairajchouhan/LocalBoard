@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "..");
@@ -154,15 +154,20 @@ function findJava(): string {
 
 const JAVA = findJava();
 
-function runTlc(jar: string, spec: string, config: string, workdir: string) {
-  const localSpec = join(workdir, basename(spec));
-  const localCfg = join(workdir, basename(config));
-  if (spec !== localSpec) copyFileSync(spec, localSpec);
-  if (config !== localCfg) copyFileSync(config, localCfg);
-  const proc = Bun.spawnSync(
+/** One TLC run in its own directory (its own state queue), so every run can go at once. */
+async function runTlc(jar: string, spec: string, config: string, workdir: string) {
+  mkdirSync(workdir);
+  copyFileSync(spec, join(workdir, basename(spec)));
+  copyFileSync(config, join(workdir, basename(config)));
+  const proc = Bun.spawn(
     [
       JAVA,
+      // Each model checks in well under a second: JVM startup is most of a run, so start lean (one GC thread, C1 only).
       "-XX:+UseParallelGC",
+      "-XX:ParallelGCThreads=1",
+      "-XX:TieredStopAtLevel=1",
+      // TLC unpacks its standard modules (Integers.tla …) into the temp dir: a shared one races between runs.
+      `-Djava.io.tmpdir=${workdir}`,
       "-cp",
       jar,
       "tlc2.TLC",
@@ -172,58 +177,78 @@ function runTlc(jar: string, spec: string, config: string, workdir: string) {
       "-metadir",
       join(workdir, "states"),
       "-config",
-      basename(localCfg),
-      basename(localSpec),
+      basename(config),
+      basename(spec),
     ],
     { stdout: "pipe", stderr: "pipe", cwd: workdir },
   );
-  return {
-    code: proc.exitCode,
-    output: proc.stdout.toString() + proc.stderr.toString(),
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { code, output: stdout + stderr };
+}
+
+/** Runs `jobs` with at most one per core, in order of submission. */
+async function pool<T>(jobs: Array<() => Promise<T>>, limit = availableParallelism()) {
+  const results: T[] = [];
+  let next = 0;
+  const worker = async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]!();
+    }
   };
+  await Promise.all(Array.from({ length: Math.min(limit, jobs.length) }, worker));
+  return results;
 }
 
 const proveBugs = process.argv.includes("--prove-bugs");
 const jar = findJar();
 const workdir = mkdtempSync(join(tmpdir(), "localboard-tlc-"));
 
+type Check = { model: ModelRun; variant?: ModelRun["brokenVariants"][number] };
+const checks: Check[] = MODELS.flatMap((model) => [
+  { model },
+  ...(proveBugs ? model.brokenVariants.map((variant) => ({ model, variant })) : []),
+]);
+
 try {
-  for (const model of MODELS) {
-    const res = runTlc(jar, model.spec, model.config, workdir);
-    const statesMatch = res.output.match(/(\d+) states generated, (\d+) distinct states found/);
-    if (res.code !== 0) {
-      console.error(`FAIL ${model.name} (exit ${res.code}):\n${res.output}`);
+  // Every model and every replayed bug at once; the report below keeps the sequential order.
+  const results = await pool(
+    checks.map(({ model, variant }, i) => () => {
+      const dir = join(workdir, String(i));
+      if (!variant) return runTlc(jar, model.spec, model.config, dir);
+      const baseCfg = readFileSync(model.config, "utf8");
+      const brokenCfg = baseCfg.replace(new RegExp(`${variant.bugFlag}\\s*=\\s*FALSE`), `${variant.bugFlag} = TRUE`);
+      if (brokenCfg === baseCfg) throw new Error(`Could not toggle ${variant.bugFlag} in ${model.config}`);
+      const brokenCfgPath = join(workdir, `${model.name}_${variant.name}.cfg`);
+      writeFileSync(brokenCfgPath, brokenCfg);
+      return runTlc(jar, model.spec, brokenCfgPath, dir);
+    }),
+  );
+  checks.forEach(({ model, variant }, i) => {
+    const res = results[i]!;
+    if (!variant) {
+      const statesMatch = res.output.match(/(\d+) states generated, (\d+) distinct states found/);
+      if (res.code !== 0) {
+        console.error(`FAIL ${model.name} (exit ${res.code}):\n${res.output}`);
+        process.exit(1);
+      }
+      console.log(`PASS ${model.name}: ${statesMatch ? `${statesMatch[2]} distinct states checked` : "ok"}`);
+      return;
+    }
+    if (res.code === 0 || !res.output.includes(`Invariant ${variant.expectedInvariant} is violated`)) {
+      console.error(
+        `FAIL red-proof ${model.name}/${variant.name} (commit ${variant.pastCommit}): expected ${variant.expectedInvariant} violation.\n${res.output}`,
+      );
       process.exit(1);
     }
     console.log(
-      `PASS ${model.name}: ${statesMatch ? `${statesMatch[2]} distinct states checked` : "ok"}`,
+      `PROVEN RED ${model.name}/${variant.name} (replays ${variant.pastCommit}): TLC caught ${variant.expectedInvariant}`,
     );
-
-    if (proveBugs) {
-      const baseCfg = readFileSync(model.config, "utf8");
-      for (const variant of model.brokenVariants) {
-        const brokenCfgPath = join(workdir, `${model.name}_${variant.name}.cfg`);
-        const brokenCfg = baseCfg.replace(
-          new RegExp(`${variant.bugFlag}\\s*=\\s*FALSE`),
-          `${variant.bugFlag} = TRUE`,
-        );
-        if (brokenCfg === baseCfg) {
-          throw new Error(`Could not toggle ${variant.bugFlag} in ${model.config}`);
-        }
-        writeFileSync(brokenCfgPath, brokenCfg);
-        const bad = runTlc(jar, model.spec, brokenCfgPath, workdir);
-        if (bad.code === 0 || !bad.output.includes(`Invariant ${variant.expectedInvariant} is violated`)) {
-          console.error(
-            `FAIL red-proof ${model.name}/${variant.name} (commit ${variant.pastCommit}): expected ${variant.expectedInvariant} violation.\n${bad.output}`,
-          );
-          process.exit(1);
-        }
-        console.log(
-          `PROVEN RED ${model.name}/${variant.name} (replays ${variant.pastCommit}): TLC caught ${variant.expectedInvariant}`,
-        );
-      }
-    }
-  }
+  });
 } finally {
   rmSync(workdir, { recursive: true, force: true });
 }

@@ -100,11 +100,15 @@ const selected = (s = get()) => {
 /** The issue the title line names, and ⌘⇧↑ and ⌘⇧→ open: the parent Task ("Sub-issue of"), else the epic ("In epic")
  *  (shared/epics.ts titleParentOf, BJ-289). */
 const titleParentIn = (s: State, issue: Issue | undefined) => issue && titleParentOf(issue, (key) => s.issues.get(key))?.key;
-/** Linear: an issue shortcut acts on the row under the pointer or keyboard focus, as its row menu's hints promise: a sub-issue row
- *  (its section answers the command), else a board card or list row (its React Aria row's `data-key`, ISSUE-10). The row under
+/** An issue shortcut acts on the highlighted epic, a sub-issue row, or a board card or list row (its React Aria row's
+ *  `data-key`, ISSUE-10). The row under
  *  the pointer counts only while the pointer moved over it since the last j/k step (`pointerLeads`, BJ-382): Linear acts on its
  *  one active item, which a still pointer never takes back. */
 const hoveredRow = () => {
+  if (epicsShown(get())) {
+    const highlighted = command("epics-highlighted");
+    return highlighted ? get().issues.get(highlighted) : undefined;
+  }
   const key =
     command("hovered-sub-issue") ??
     (pointerLeads()
@@ -580,7 +584,7 @@ export const shortcuts: Shortcut[] = [
     group: "Navigation",
     hotkey: "Shift+V",
     run: () => ui.send({ type: "toolbar.open", toolbar: "display" }),
-    when: boardVisible,
+    when: (s) => boardVisible(s) || epicsShown(s),
   },
   {
     // ⌘K only, like Linear's: the last issue opened before the selected one.
@@ -665,6 +669,16 @@ export const shortcuts: Shortcut[] = [
     hotkey: "I",
     issue: true,
     run: issueAction((i) => actions.assign(i.key, i.assignee?.id === ME.id ? null : ME)),
+  },
+  {
+    id: "epics-due",
+    name: "Set epic target date",
+    group: "Issues",
+    hotkey: "D",
+    hideInCommandMenu: true,
+    issue: true,
+    when: epicsShown,
+    run: issueOverlay("due"),
   },
   {
     id: "remove-due",
@@ -1029,10 +1043,10 @@ export const shortcuts: Shortcut[] = [
     name: "Find in view",
     group: "Filters",
     hotkey: "Mod+F",
-    when: boardVisible,
+    when: (s) => boardVisible(s) || epicsShown(s),
     // The Inbox's own field (Linear's inbox find) takes it there and keeps its state with the inbox.
     run: () => {
-      if (!get().inbox) set({ findInView: true });
+      if (!get().inbox && !epicsShown(get())) set({ findInView: true });
       post("focus-find", undefined);
     },
   },
@@ -1041,12 +1055,14 @@ export const shortcuts: Shortcut[] = [
     name: "Add filter",
     group: "Filters",
     hotkey: "F",
-    when: boardVisible,
+    when: (s) => boardVisible(s) || epicsShown(s),
     // Linear opens under the chip row's "+" once the board has filters, under the toolbar button otherwise.
-    run: () =>
-      get().inbox
-        ? ui.send({ type: "overlay.open", overlay: "inbox-filter" })
-        : ui.send({ type: "toolbar.open", toolbar: filterCount(viewSettings(get().board).filters) ? "add-filter" : "filter" }),
+    run: () => {
+      const state = get();
+      if (epicsShown(state)) command("epics-filter");
+      else if (state.inbox) ui.send({ type: "overlay.open", overlay: "inbox-filter" });
+      else ui.send({ type: "toolbar.open", toolbar: filterCount(viewSettings(state.board).filters) ? "add-filter" : "filter" });
+    },
   },
   {
     id: "view-create",

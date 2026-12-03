@@ -30,6 +30,8 @@ export type Commands = {
   "issue-options-start": { arg: IssueOptionsStart; result: true };
   /** Step the Epics page's highlighted row up (-1) or down (1). */
   "epics-step": { arg: number; result: true };
+  "epics-highlighted": { arg: void; result: string };
+  "epics-filter": { arg: void; result: true };
   /** The composer created `key` from description text (BJ-69): the editor it came from swaps that text for a reference. */
   "issue-from-selection": { arg: { id: string; key: string }; result: true };
 };

@@ -197,11 +197,17 @@ export function Sidebar({ boards }: { boards: Board[] }) {
             </SidebarLink>
           </ContextMenu>
         )}
-        {/* Linear's Projects row: every epic, the Epics page. */}
-        <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
-          <Icon name="layers" /> Epics
-        </SidebarLink>
         <SidebarMore prefs={prefs} />
+        <SectionDisclosure expanded={expanded("workspace")} onExpandedChange={() => toggle("workspace")}>
+          <div className="mt-5 mb-1">
+            <SectionDisclosure.Trigger label="Workspace" />
+          </div>
+          <SectionDisclosure.Panel>
+            <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
+              <Icon name="layers" /> Epics
+            </SidebarLink>
+          </SectionDisclosure.Panel>
+        </SectionDisclosure>
 
         <SectionDisclosure expanded={expanded("boards")} onExpandedChange={() => toggle("boards")}>
           <SectionHeading

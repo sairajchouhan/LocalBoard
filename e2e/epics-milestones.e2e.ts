@@ -26,7 +26,7 @@ test("G then P opens the Epics page, J steps its rows, and an epic opens over it
     "page",
   );
   const rows = page.getByRole("list", { name: "Epics" }).locator("[data-epic-row]");
-  // Open epics first, then the done one.
+  // The default order is by name.
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-7");
   await expect(rows.last()).toHaveAttribute("data-epic-row", "TEST-8");
@@ -38,11 +38,11 @@ test("G then P opens the Epics page, J steps its rows, and an epic opens over it
   await expect(epic.getByTitle("Priority: High")).toBeVisible();
 
   await page.keyboard.press("j");
-  await expect(epic).toBeFocused();
-  await page.keyboard.press("j");
-  await expect(rows.last()).toBeFocused();
+  await expect(epic.getByRole("link")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.last().getByRole("link")).toBeFocused();
   await page.keyboard.press("k");
-  await expect(epic).toBeFocused();
+  await expect(epic.getByRole("link")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/issue\/TEST-7/);
   await expect(page.getByRole("textbox", { name: "Issue title" })).toBeVisible();
@@ -52,7 +52,7 @@ test("G then P opens the Epics page, J steps its rows, and an epic opens over it
   await page.locator("body").click({ position: { x: 5, y: 5 } });
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/\/epics$/);
-  await rows.first().click();
+  await rows.first().getByRole("link").click();
   await expect(page).toHaveURL(/\/issue\/TEST-7/);
   await page.goBack();
   await expect(page).toHaveURL(/\/epics$/);
@@ -112,4 +112,139 @@ test("grouping by milestone puts each issue under its fix versions, with release
   await page.keyboard.press("ControlOrMeta+b");
   const group = page.locator('[data-list-group="Fixture 1.0"]');
   await expect(group.locator("[data-milestone-progress]")).toHaveText("33% of 3");
+});
+
+test("filters by epic properties and finds by title or key without changing the board view", async ({ page, app }) => {
+  await app.seed(milestones);
+  await boardLoaded(page);
+  await chord(page, "g", "p");
+
+  const filter = page.getByRole("button", { name: "Add filter", exact: true });
+  const rows = page.locator("[data-epic-row]");
+  await filter.click();
+  await page.getByRole("menuitem", { name: "Priority", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "High", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-7");
+
+  await page.getByRole("button", { name: "Priority operator" }).click();
+  await page.getByRole("menuitem", { name: "is not", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-8");
+  await page.getByRole("button", { name: "Clear", exact: true }).click();
+  await expect(rows).toHaveCount(2);
+
+  await page.keyboard.press("f");
+  await page.getByRole("menuitem", { name: "Milestones", exact: true }).hover();
+  await page.getByRole("menuitem", { name: "Fixture 2.0", exact: true }).click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-7");
+  await page.getByRole("button", { name: "Remove milestones filter" }).click();
+
+  await page.keyboard.press("ControlOrMeta+f");
+  const find = page.getByPlaceholder("Find in view…");
+  await expect(find).toBeFocused();
+  await find.fill("test-8");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-8");
+  await find.fill("fixture epic");
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-7");
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(2);
+});
+
+test("orders with the column header, groups, switches to Board, and remembers display on reload", async ({ page, app }) => {
+  await app.seed(milestones);
+  await boardLoaded(page);
+  await chord(page, "g", "p");
+
+  const rows = page.locator("[data-epic-row]");
+  const priority = page.getByRole("button", { name: "Order by Priority" });
+  await priority.click();
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-7");
+  await priority.click();
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-8");
+  await page.reload();
+  await expect(priority).toHaveAttribute("aria-pressed", "true");
+  await expect(rows.first()).toHaveAttribute("data-epic-row", "TEST-8");
+
+  const displayButton = page.getByRole("button", { name: "Display options" });
+  const display = page.getByRole("dialog", { name: "Display options" });
+  const choose = async (label: string, choice: string) => {
+    await display.getByRole("button", { name: new RegExp(`^${label}:`) }).click();
+    await page.getByRole("option", { name: choice, exact: true }).click();
+  };
+  await displayButton.click();
+  await choose("Grouping", "Priority");
+  await page.keyboard.press("Escape");
+  const highGroup = page.locator('[data-epic-group="High"]');
+  await expect(highGroup.locator("[data-epic-row]")).toBeVisible();
+  await highGroup.getByRole("button", { name: "Collapse high section" }).click();
+  await expect(highGroup.locator("[data-epic-row]")).toHaveCount(0);
+  await page.keyboard.press("j");
+  await expect(page.locator('[data-epic-row="TEST-8"]').getByRole("link")).toBeFocused();
+
+  await displayButton.click();
+  await display.getByRole("tab", { name: "Board" }).click();
+  await display.getByRole("button", { name: "ID", exact: true }).click();
+  await display.getByRole("button", { name: "Milestones", exact: true }).click();
+  await choose("Show closed epics", "None");
+  await page.keyboard.press("Escape");
+
+  const board = page.getByRole("region", { name: "Epics board" });
+  await expect(board.locator('[data-epic-column="High"]')).toContainText("Fixture epic");
+  await expect(board.locator("[data-epic-row]")).toHaveCount(1);
+  await expect(board).not.toContainText("TEST-7");
+  await expect(board.locator("[data-epic-milestones]")).toHaveCount(0);
+  await page.reload();
+  await expect(board.locator('[data-epic-column="High"]')).toContainText("Fixture epic");
+  await expect(board.locator("[data-epic-row]")).toHaveCount(1);
+  await expect(board).not.toContainText("TEST-7");
+  await expect(board.locator("[data-epic-milestones]")).toHaveCount(0);
+});
+
+test("Workspace collapses, New epic selects the Epic type, and row controls act on Jira without opening the issue", async ({ page, app }) => {
+  await app.seed({ ...milestones, jiraEdits: true, createSuccess: true });
+  await boardLoaded(page);
+
+  const sidebar = page.getByRole("navigation", { name: "Main navigation" });
+  await sidebar.getByRole("button", { name: "Collapse workspace section" }).click();
+  await expect(sidebar.getByRole("link", { name: "Epics" })).toHaveCount(0);
+  await chord(page, "g", "p");
+  await sidebar.getByRole("button", { name: "Expand workspace section" }).click();
+  await expect(sidebar.getByRole("link", { name: "Epics" })).toHaveAttribute("aria-current", "page");
+
+  const epic = page.locator('[data-epic-row="TEST-7"]');
+  await epic.getByRole("button", { name: "Priority on TEST-7" }).click();
+  await page.getByRole("dialog", { name: "Set priority" }).getByRole("menuitem", { name: /^Low/ }).click();
+  await expect(epic.getByTitle("Priority: Low")).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssue("TEST-7")).issue.priority).toBe("Low");
+
+  for (const [control, dialog] of [["Lead", "Assign issue"], ["Target date", "Due date"], ["Status", "Change status"]] as const) {
+    await epic.getByRole("button", { name: `${control} on TEST-7` }).click();
+    await expect(page.getByRole("dialog", { name: dialog, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await epic.getByRole("link").focus();
+  for (const [key, dialog] of [["p", "Set priority"], ["a", "Assign issue"], ["d", "Due date"]] as const) {
+    await page.keyboard.press(key);
+    await expect(page.getByRole("dialog", { name: dialog, exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+  }
+  await page.keyboard.press("s");
+  await page.getByRole("dialog", { name: "Change status" }).getByRole("menuitem", { name: /^Doing/ }).click();
+  await expect.poll(async () => (await app.jiraIssue("TEST-7")).issue.status).toBe("doing");
+
+  await epic.getByRole("link").click({ button: "right" });
+  await expect(page.getByRole("dialog", { name: "Issue options" }).getByRole("menuitem", { name: "Status", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/\/epics$/);
+
+  await page.getByRole("button", { name: "New epic" }).click();
+  const composer = page.getByRole("dialog", { name: "Create issue" });
+  await expect(composer.getByRole("button", { name: "Issue type: Epic" })).toBeVisible();
+  await composer.getByRole("textbox", { name: "Issue title" }).fill("New fixture epic");
+  await composer.getByRole("button", { name: "Create issue" }).click();
+  await expect(page.getByRole("link", { name: /New fixture epic/ })).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssue("TEST-90")).issue.type).toBe("Epic");
 });

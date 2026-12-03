@@ -1,149 +1,147 @@
-/**
- * The Epics page (Linear's Projects page, `G` then `P`): one row per epic the mirror holds, read off the epic: its milestones
- * (the fix versions its issues are on), priority, lead (its assignee), target date (its due date) and status with progress. A row opens the epic as its issue page, over this list, so Escape comes back.
- */
-import { useMemo, useRef, useState } from "react";
-import { Avatar } from "@/client/components/avatar";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Button } from "@/client/components/button";
 import { EmptyState } from "@/client/components/empty-state";
-import { EntityIdentifier } from "@/client/components/entity-identifier";
-import { DueIcon, Icon, PriorityIcon, ProgressRing, StatusIcon } from "@/client/components/icons";
+import { FindField } from "@/client/components/find-field";
+import { Icon } from "@/client/components/icons";
 import { Text } from "@/client/components/text";
-import { shortDate } from "@/client/lib/due-date";
-import { epicRows, type EpicRow } from "@/client/features/epics/epic-rows";
-import { AppLink } from "@/client/features/navigation/app-link";
-import { PAGE_HEADER, SidebarToggle } from "@/client/features/navigation/breadcrumbs";
-import { useCommand } from "@/client/features/navigation/commands";
-import { issueBoardId, statusOf, useStore } from "@/client/state/store";
-import { progressOf } from "@/shared/progress";
-
-/** Name, milestone, priority, lead, target date, status: the name takes the rest. */
-const COLUMNS = "grid-cols-[minmax(0,1fr)_160px_32px_32px_96px_120px]";
+import { EpicCollection } from "@/client/features/epics/epic-collection";
+import { EpicDisplayButton, EpicFilters } from "@/client/features/epics/epic-controls";
+import { DEFAULT_EPIC_DISPLAY, epicDisplayKey, parseEpicDisplay } from "@/client/features/epics/epic-display";
+import { epicRows, groupEpicRows, visibleEpicRows, type EpicFilter } from "@/client/features/epics/epic-rows";
+import { shelveLocalDraft } from "@/client/features/issue/composer-local-draft";
+import { PageHeader, SidebarToggle } from "@/client/features/navigation/breadcrumbs";
+import { focusNode, useCommand } from "@/client/features/navigation/commands";
+import { useBoardIssues } from "@/client/state/board-issues";
+import { beginCreate } from "@/client/state/issue-actions";
+import { useStore } from "@/client/state/store";
+import { useStoredState } from "@/client/state/stored-state";
+import { projectChoices } from "@/shared/board-catalog";
+import { isEpic } from "@/shared/epics";
 
 export function EpicsScreen() {
-  const issues = useStore((s) => s.issues),
-    boards = useStore((s) => s.boards);
-  const rows = useMemo(() => epicRows(issues, boards), [issues, boards]);
+  const issues = useStore((s) => s.issues);
+  const boards = useStore((s) => s.boards);
+  const namespace = useStore((s) => s.namespace);
+  const [display, setDisplay] = useStoredState(epicDisplayKey(namespace), parseEpicDisplay, DEFAULT_EPIC_DISPLAY);
+  const [filters, setFilters] = useState<EpicFilter[]>([]);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const [highlighted, setHighlighted] = useState<string | null>(null);
   const links = useRef(new Map<string, HTMLAnchorElement>());
-  // ↑/↓ and J/K step the rows, as on a board; Enter opens the focused one.
+  const findRef = useRef<HTMLInputElement>(null);
+
+  const rows = useMemo(() => epicRows(issues, boards), [issues, boards]);
+  const visible = useMemo(() => visibleEpicRows(rows, { display, filters, query }), [rows, display, filters, query]);
+  const groups = useMemo(() => groupEpicRows(visible, display), [visible, display]);
+  const expandedRows = () => groups.flatMap((group) =>
+    display.layout === "board" || display.grouping === "none" || !collapsed.has(group.value) ? group.rows : [],
+  );
   useCommand("epics-step", (direction) => {
-    if (!rows.length) return true;
-    const at = rows.findIndex((r) => r.epic.key === highlighted);
-    const next = rows[at < 0 ? 0 : Math.max(0, Math.min(rows.length - 1, at + direction))]!;
-    setHighlighted(next.epic.key);
-    links.current.get(next.epic.key)?.focus();
+    const shown = expandedRows();
+    const at = shown.findIndex((row) => row.epic.key === highlighted);
+    const next = shown[at < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, at + direction))];
+    if (next) focusNode(links.current.get(next.epic.key));
     return true;
   });
+  useCommand("epics-highlighted", () => highlighted && links.current.has(highlighted) ? highlighted : undefined);
+  useCommand("focus-find", () => {
+    if (findRef.current) {
+      findRef.current.focus();
+      findRef.current.select();
+    } else setFinding(true);
+    return true;
+  });
+  useLayoutEffect(() => {
+    if (finding) focusNode(findRef.current);
+  }, [finding]);
+
   return (
     <section aria-label="Epics" className="absolute inset-0 z-10 flex flex-col bg-panel" data-epics-page="">
-      <header className={`${PAGE_HEADER} gap-1`}>
-        <SidebarToggle />
-        <Text as="h2" variant="smallPlus" color="base" className="px-2.5">
-          Epics
-        </Text>
-        <Text variant="small" color="muted">
-          {rows.length}
-        </Text>
-      </header>
-      {rows.length ? (
-        <div role="list" aria-label="Epics" className="ui-scroll-stable flex-1 overflow-auto pb-2">
-          <div
-            aria-hidden="true"
-            className={`grid ${COLUMNS} sticky top-0 z-[1] h-9 items-center gap-3 border-b border-line bg-col px-5 text-xs font-medium text-fg-3`}
-          >
-            <span>Name</span>
-            <span>Milestone</span>
-            <span title="Priority" />
-            <span>Lead</span>
-            <span>Target date</span>
-            <span>Status</span>
+      <header className="shrink-0">
+        <PageHeader className="gap-1">
+          <SidebarToggle />
+          <Text as="h2" variant="smallPlus" color="base" className="px-2.5">Epics</Text>
+          <span className="rounded-md bg-btn px-2.5 py-1 text-xs font-medium text-fg-2" aria-current="page">All epics</span>
+          <NewEpicButton namespace={namespace} />
+        </PageHeader>
+        <div className="flex min-h-10 items-start gap-2 border-b border-line px-3 py-2">
+          <EpicFilters rows={rows} filters={filters} onChange={setFilters} />
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <FindField.Presence open={finding}>
+              <FindField
+                ref={findRef}
+                placeholder="Find in view…"
+                defaultValue={query}
+                onValueChange={setQuery}
+                onClose={() => { setFinding(false); setQuery(""); }}
+                className="w-36 min-w-0 sm:w-40"
+              >
+                <FindField.Clear />
+              </FindField>
+            </FindField.Presence>
+            <EpicDisplayButton display={display} onChange={(next) => {
+              if (next.grouping !== display.grouping) setCollapsed(new Set());
+              setDisplay(next);
+            }} />
           </div>
-          {rows.map((row) => (
-            <EpicListRow
-              key={row.epic.key}
-              row={row}
-              highlighted={row.epic.key === highlighted}
-              linkRef={(node) => {
-                if (node) links.current.set(row.epic.key, node);
-                else links.current.delete(row.epic.key);
-              }}
-              onFocus={() => setHighlighted(row.epic.key)}
-            />
-          ))}
         </div>
+      </header>
+      {visible.length > 0 ? (
+        <EpicCollection
+          groups={groups}
+          display={display}
+          collapsed={collapsed}
+          toggleGroup={(key) => {
+            const next = new Set(collapsed);
+            if (next.has(key)) next.delete(key);
+            else next.add(key);
+            setCollapsed(next);
+          }}
+          orderBy={(ordering) => setDisplay({ ...display, ordering, descending: ordering === display.ordering && !display.descending })}
+          highlighted={highlighted}
+          highlight={setHighlighted}
+          register={(key, link) => {
+            if (link) links.current.set(key, link);
+            else links.current.delete(key);
+          }}
+        />
       ) : (
-        <EmptyState icon={<Icon name="layers" size={28} />} title="No epics">
-          <p>Epics in your spaces show here, with their progress.</p>
-        </EmptyState>
+        <EmptyState icon={<Icon name="layers" size={28} />} title={rows.length ? "No matching epics" : "No epics"} />
       )}
     </section>
   );
 }
 
-function EpicListRow({
-  row: { epic, progress, milestones },
-  highlighted,
-  linkRef,
-  onFocus,
-}: {
-  row: EpicRow;
-  highlighted: boolean;
-  linkRef: (node: HTMLAnchorElement | null) => void;
-  onFocus: () => void;
-}) {
-  const status = statusOf(epic),
-    shown = progressOf(progress);
+function NewEpicButton({ namespace }: { namespace: string }) {
+  const board = useStore((s) => s.boards.find((b) => b.id === s.board));
+  const issues = useBoardIssues(board?.id);
+  const typeCatalog = useStore((s) => s.options.types);
+  const canEdit = useStore((s) => s.canEdit);
+  const typeFor = (projectKey: string) => {
+    const types = typeCatalog?.[projectKey];
+    if (types) return types.find((type) => type.hierarchyLevel === 1)?.name;
+    return issues.find((issue) => issue.project?.key === projectKey && isEpic(issue))?.type;
+  };
+  const target = board && projectChoices(issues, board)
+    .map((project) => ({ board: board.id, project, type: typeFor(project.key) }))
+    .find(({ type }) => type !== undefined);
   return (
-    <div role="listitem">
-      <AppLink
-        ref={linkRef}
-        // Afresh (`trail: null`): its crumb is its space, and the hidden board's counter doesn't step it.
-        to={{ board: issueBoardId(epic), epics: true, selected: epic.key, panel: true, view: "page", trail: null }}
-        onFocus={onFocus}
-        data-epic-row={epic.key}
-        data-selected={highlighted || undefined}
-        className={`grid ${COLUMNS} h-11 items-center gap-3 border-b border-line px-5 text-[13px] text-fg outline-none hover:bg-card-hover data-selected:bg-sel`}
+    <div className="ml-auto shrink-0">
+      <Button
+        variant="muted"
+        size="medium"
+        icon={<Icon name="plus" />}
+        disabled={!target || !canEdit}
+        disabledReason={!target ? "This space has no Epic issue type" : "Local storage is unavailable"}
+        onClick={() => {
+          if (!target) return;
+          shelveLocalDraft(namespace);
+          beginCreate({ ...target, title: "" });
+        }}
       >
-        <span className="flex min-w-0 items-center gap-2">
-          <span className="flex shrink-0 text-fg-2">
-            <Icon name="layers" size={16} />
-          </span>
-          <span className="truncate font-medium">{epic.summary}</span>
-          <EntityIdentifier className="shrink-0 text-xs text-fg-3">{epic.key}</EntityIdentifier>
-        </span>
-        <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-2" data-epic-milestones={milestones.length}>
-          {milestones[0] ? (
-            <>
-              <Icon name="milestone" />
-              <span className="truncate">{milestones[0].name}</span>
-              {milestones.length > 1 && (
-                <span className="shrink-0 text-fg-3" title={milestones.map((m) => m.name).join("\n")}>
-                  +{milestones.length - 1}
-                </span>
-              )}
-            </>
-          ) : null}
-        </span>
-        <span className="flex justify-center" title={epic.priority ? `Priority: ${epic.priority}` : "No priority"}>
-          <PriorityIcon name={epic.priority} />
-        </span>
-        <span className="flex justify-center" title={epic.assignee ? `Lead: ${epic.assignee.name}` : "No lead"}>
-          <Avatar user={epic.assignee ?? null} size={18} />
-        </span>
-        <span className="flex items-center gap-1.5 text-xs text-fg-2" data-epic-due={epic.due ?? undefined}>
-          {epic.due ? (
-            <>
-              <DueIcon due={epic.due} resolved={epic.resolved} />
-              {shortDate(epic.due)}
-            </>
-          ) : null}
-        </span>
-        <span className="flex items-center gap-2 text-xs text-fg-2 tabular-nums" data-epic-progress={shown.percent}>
-          {status && <StatusIcon status={status} />}
-          <ProgressRing value={shown.value} />
-          {shown.percent}
-        </span>
-      </AppLink>
+        New epic
+      </Button>
     </div>
   );
 }

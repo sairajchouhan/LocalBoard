@@ -138,19 +138,48 @@ export const pullRequestIdentifier = (pr: Pick<PullRequest, "owner" | "repo" | "
 export const pullRequestDescription = (pr: PullRequest, now = Date.now()) =>
   [pullRequestIdentifier(pr), pullRequestStatusText(pr, now)].filter(Boolean).join(" · ");
 
-/** Linear's PR list order (`qg(prs, "desc")`): by status in `LEADING` order, then the newest first. */
+/** Linear's PR list order (`qg(prs, "desc")`): by status in `LEADING` order, then the newest first, then URL for stability. */
 export const sortPullRequests = (prs: PullRequest[]) =>
   prs.toSorted(
     (a, b) =>
       LEADING.indexOf(a.status) - LEADING.indexOf(b.status) ||
-      (Date.parse(b.updated ?? "") || 0) - (Date.parse(a.updated ?? "") || 0),
+      (Date.parse(b.updated ?? "") || 0) - (Date.parse(a.updated ?? "") || 0) ||
+      pullRequestKey(a.url).localeCompare(pullRequestKey(b.url)),
   );
 
-/** One list of an issue's pull requests from Jira's development panel and from GitHub, one row per URL. GitHub's row wins: it
- *  carries the review state Jira doesn't. */
-export function mergePullRequests(jira: PullRequest[], github: PullRequest[]): PullRequest[] {
-  const byUrl = new Map(jira.map((pr) => [pr.url, pr]));
-  for (const pr of github) byUrl.set(pr.url, pr);
+/** Canonical deduplication key for a pull request URL: GitHub PR URLs normalize owner/repo casing and strip suffixes. */
+function pullRequestKey(url: string): string {
+  const parsed = parseGitHubPullRequestUrl(url);
+  return parsed ? parsed.url.toLowerCase() : url;
+}
+
+/** Named pull request sources for `reconcilePullRequests`. Precedence is fixed by source trust
+ *  (`github > server > jira > fallback`), never by argument position, so lower-trust or fallback
+ *  entries can never overwrite live status. */
+export type PullRequestSources = {
+  /** Live GitHub API responses (GraphQL poll or single-PR lookup). Highest precedence. */
+  github?: readonly PullRequest[];
+  /** Already-reconciled server response from `/api/issues/:key/pull-requests`. Beats client fallback links. */
+  server?: readonly PullRequest[];
+  /** Jira development panel responses (`/rest/dev-status/latest/issue/detail`). Beats fallback links; yields to GitHub. */
+  jira?: readonly PullRequest[];
+  /** Synthetic fallback entries built from raw PR URLs before live data arrives. Lowest precedence. */
+  fallback?: readonly PullRequest[];
+};
+
+/** Reconciles pull requests from named sources into one sorted list, one row per canonical URL.
+ *  Live GitHub always wins over Jira dev-status, and both (plus already-reconciled server responses)
+ *  always win over synthetic fallback link entries. */
+export function reconcilePullRequests(sources: PullRequestSources): PullRequest[] {
+  const byUrl = new Map<string, PullRequest>();
+  const apply = (list?: readonly PullRequest[]) => {
+    if (!list) return;
+    for (const pr of list) byUrl.set(pullRequestKey(pr.url), pr);
+  };
+  apply(sources.fallback);
+  apply(sources.jira);
+  apply(sources.server);
+  apply(sources.github);
   return sortPullRequests([...byUrl.values()]);
 }
 
@@ -172,9 +201,17 @@ export function withGitHubPullRequests<T extends PullRequestFields>(issue: T, gi
   if (!github.length) return issue;
   const jira = issue.prCount ?? 0;
   if (!jira) return { ...issue, prCount: github.length, prStatus: leadingStatus(github) };
-  const extra = jiraUrls ? github.filter((pr) => !jiraUrls.includes(pr.url)) : github;
+  const jiraKeys = jiraUrls ? new Set(jiraUrls.map(pullRequestKey)) : undefined;
+  const githubKeys = new Set(github.map((pr) => pullRequestKey(pr.url)));
+  const extra = jiraKeys ? github.filter((pr) => !jiraKeys.has(pullRequestKey(pr.url))) : github;
   const count = (jiraUrls ? jiraUrls.length : jira) + extra.length;
-  return { ...issue, prCount: count, prStatus: leadingStatus([...(issue.prStatus ? [{ status: issue.prStatus }] : []), ...github]) };
+  // When every Jira-linked URL is covered by live GitHub data, Jira's cached summary status is superseded by GitHub's.
+  const jiraUncovered = !jiraUrls || jiraUrls.some((url) => !githubKeys.has(pullRequestKey(url)));
+  return {
+    ...issue,
+    prCount: count,
+    prStatus: leadingStatus([...(jiraUncovered && issue.prStatus ? [{ status: issue.prStatus }] : []), ...github]),
+  };
 }
 
 /** The one pull request's number a list gives ("#12"), or "" when it lists none or several. */

@@ -18,10 +18,10 @@ import type { Issue } from "@/shared/issue-model";
 import {
   leadingStatus,
   linkedPullRequestEntries,
-  mergePullRequests,
   pullRequestBadgeText,
   pullRequestDescription,
   pullRequestStatusText,
+  reconcilePullRequests,
   reviewDecision,
   type PullRequest,
 } from "@/shared/pull-requests";
@@ -197,7 +197,7 @@ export function PullRequestsCardContent({ prs }: { prs: PullRequest[] }) {
 function PullRequestsCard({ issue }: { issue: Issue }) {
   const { data, isError } = usePullRequests(issue);
   const linked = linkedPullRequestEntries(issue);
-  const merged = mergePullRequests(linked, data ?? []);
+  const merged = reconcilePullRequests({ server: data, fallback: linked });
   if (isError && !merged.length) return <span className="text-fg-3">Could not read the pull requests.</span>;
   if (!data && !merged.length)
     return (
@@ -281,10 +281,10 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const linked = linkedPullRequestEntries(issue);
   const { data, isError } = usePullRequests(issue, pullRequestBadgeReads(issue) || linked.length > 0);
-  const merged = mergePullRequests(linked, data ?? []);
+  const merged = reconcilePullRequests({ server: data, fallback: linked });
   const go = async (target: HTMLElement) => {
     const fetched = await fetchPullRequests(issue).catch(() => []);
-    const prs = mergePullRequests(linked, fetched);
+    const prs = reconcilePullRequests({ server: fetched, fallback: linked });
     if (prs.length === 1) openExternal(prs[0]!.url);
     else setAnchor(target);
   };

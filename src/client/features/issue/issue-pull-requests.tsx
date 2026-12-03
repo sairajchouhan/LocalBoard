@@ -12,8 +12,8 @@ import type { Issue } from "@/shared/issue-model";
 import {
   issuePullRequestOrder,
   linkedPullRequestEntries,
-  mergePullRequests,
   pullRequestSections,
+  reconcilePullRequests,
   reviewDecision,
   type PullRequest,
 } from "@/shared/pull-requests";
@@ -26,7 +26,7 @@ import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
 export function IssueDiffs({ issue }: { issue: Issue }) {
   const linked = linkedPullRequestEntries(issue);
   const { data } = usePullRequests(issue, !!issue.prCount || linked.length > 0);
-  const prs = mergePullRequests(linked, data ?? []);
+  const prs = reconcilePullRequests({ server: data, fallback: linked });
   if (!prs.length) return null;
   return (
     <IssueDetailsSection name="Diffs">

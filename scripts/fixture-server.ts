@@ -22,7 +22,8 @@ import { adfToText, descriptionBases, textToAdf } from "../src/shared/document";
 import { searchFixture } from "./fixtures/search";
 import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
 import { inverseKind } from "../src/shared/relations";
-import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, Refusal, Unanswered } from "./fixture-controls";
+import { leadingStatus, type PullRequest } from "../src/shared/pull-requests";
+import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, PullRequestChange, Refusal, Unanswered } from "./fixture-controls";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -435,7 +436,7 @@ function newIssue(key: string, fields: Record<string, any>, creator: { id: strin
   };
 }
 /** Jira's development panel pull requests as the server projects them (src/shared/pull-requests.ts), made up. */
-const fixturePullRequests: Record<string, unknown[]> = {
+const fixturePullRequests: Record<string, PullRequest[]> = {
   "TEST-1": [
     { url: "https://github.com/example/app/pull/12", title: "Fix the fixture sync", number: "#12", status: "open", repo: "example/app", author: "Alex", updated: "2026-11-10T10:00:00Z" },
     { url: "https://github.com/example/app/pull/9", title: "Add the fixture board", number: "#9", status: "merged", repo: "example/app", author: "Sam", updated: "2026-11-01T10:00:00Z" },
@@ -456,6 +457,21 @@ const fixturePullRequestFields: Record<string, object> = {
   "TEST-2": { prCount: 1, prStatus: "open", prNumber: "#7" },
   "TEST-3": { prCount: 1, prStatus: "open" },
   "TEST-4": { prCount: 1, prStatus: "open", prNumber: "#2965" },
+};
+/** Per-issue pull request lists mutated mid-test by `POST /__fixture/pull-request`. */
+const pullRequestOverrides = new Map<string, PullRequest[]>();
+const pullRequestsFor = (key: string): PullRequest[] =>
+  pullRequestOverrides.get(key) ?? (pullRequests ? fixturePullRequests[key] ?? [] : []);
+const pullRequestFieldsFor = (key: string): object | undefined => {
+  const overridden = pullRequestOverrides.get(key);
+  if (overridden) {
+    return {
+      prCount: overridden.length,
+      prStatus: leadingStatus(overridden),
+      ...(overridden.length === 1 ? { prNumber: overridden[0]!.number } : {}),
+    };
+  }
+  return pullRequests ? fixturePullRequestFields[key] : undefined;
 };
 const pair = (a: string, b: string) => [a, b].sort().join(" ");
 // Jira's createmeta types for TEST, with their hierarchy levels.
@@ -571,7 +587,7 @@ const listed = () =>
     ...(parents.has(issue.key)
       ? { parent: parents.get(issue.key) ?? undefined, parentLevel: parents.get(issue.key) ? 1 : undefined }
       : {}),
-    ...(pullRequests ? fixturePullRequestFields[issue.key] : {}),
+    ...pullRequestFieldsFor(issue.key),
     ...(startingMilestones[issue.key]
       ? { milestones: issueVersions((v) => startingMilestones[issue.key]!.includes(v.name)) }
       : {}),
@@ -1534,6 +1550,7 @@ async function handle(req: Request) {
     smartLinks = settings.smartLinks ?? false;
     pullRequests = settings.pullRequests ?? false;
     pullRequestDelay = settings.pullRequestDelay ?? 0;
+    pullRequestOverrides.clear();
     catalog = {
       priorities: settings.catalog?.priorities ?? [],
       labels: settings.catalog?.labels ?? [],
@@ -1582,6 +1599,32 @@ async function handle(req: Request) {
     return Response.json({ ok: true });
   }
   if (path === "/__fixture/jira" && req.method === "POST") return Response.json(changeInJira(await req.json()));
+  if (path === "/__fixture/pull-request" && req.method === "POST") {
+    const change: PullRequestChange = await req.json();
+    const current = pullRequestsFor(change.key);
+    const targetUrl = change.url ?? current[0]?.url;
+    const nowIso = new Date().toISOString();
+    const next = current.map((pr) =>
+      pr.url === targetUrl
+        ? {
+            ...pr,
+            status: change.status,
+            updated: nowIso,
+            ...(change.status === "merged" || change.status === "declined" ? { closedAt: nowIso } : {}),
+          }
+        : pr,
+    );
+    pullRequestOverrides.set(change.key, next);
+    if (change.manualLink && targetUrl) {
+      const existing = remoteLinks.get(change.key) ?? [];
+      if (!existing.some((l) => l.url === targetUrl)) {
+        remoteLinks.set(change.key, [...existing, { url: targetUrl, title: `PR ${next[0]?.number ?? ""}`.trim() }]);
+      }
+    }
+    stamp(change.key);
+    push("changed");
+    return Response.json({ ok: true });
+  }
   // What Jira holds now: every issue, or one issue's slim and full records (null once deleted).
   if (path === "/__fixture/jira" && req.method === "GET") {
     const key = url.searchParams.get("key"),
@@ -1849,7 +1892,7 @@ async function handle(req: Request) {
       : new Response(null, { status: 404 });
   } else if (path.match(/^\/api\/issues\/[^/]+\/pull-requests$/)) {
     if (pullRequestDelay) await Bun.sleep(pullRequestDelay);
-    body = fixturePullRequests[decodeURIComponent(path.split("/").at(-2)!)] ?? [];
+    body = pullRequestsFor(decodeURIComponent(path.split("/").at(-2)!));
   } else if (path.match(/^\/api\/issues\/[^/]+\/history$/)) {
     if (historyDelay) await Bun.sleep(historyDelay);
     body = history[decodeURIComponent(path.split("/").at(-2)!)] ?? [];

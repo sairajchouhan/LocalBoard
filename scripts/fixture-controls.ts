@@ -1,5 +1,6 @@
 /** What the fixture server (scripts/fixture-server.ts) accepts on its control endpoints, shared with the e2e harness. */
 import type { Op } from "../src/shared/jira-ops";
+import type { PullRequest } from "../src/shared/pull-requests";
 
 /** `POST /__fixture`: resets the fake Jira. Every field left out resets to its default. */
 /** A catalog fix version: its name, or its name with the dates and state Jira lists it with. */
@@ -116,6 +117,16 @@ export type InboxPush = {
   actor?: string;
   comment?: string;
   commentId?: string;
+};
+
+/** `POST /__fixture/pull-request`: updates a pull request's status (e.g. merged on GitHub) and tells open tabs ("changed"). */
+export type PullRequestChange = {
+  key: string;
+  /** Which PR URL to update (defaults to the issue's first PR). */
+  url?: string;
+  status: PullRequest["status"];
+  /** Also attach the PR URL as a manual remote link on the issue (exercises fallback-link precedence). */
+  manualLink?: boolean;
 };
 
 /** One write the app sent to Jira: the ops for one issue, as `GET /__fixture` lists them. */

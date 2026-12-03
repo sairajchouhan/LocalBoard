@@ -8,6 +8,7 @@ import type {
   InboxPush,
   JiraChange,
   JiraWrite,
+  PullRequestChange,
 } from "../scripts/fixture-controls";
 
 export type { FixtureSettings, JiraWrite } from "../scripts/fixture-controls";
@@ -36,6 +37,8 @@ export type App = {
   unanswered(count: number, options?: { applied?: boolean; uploads?: boolean }): Promise<void>;
   /** Someone changes an issue in Jira, and open tabs are told. Answers the id of a comment it added. */
   changeInJira(change: JiraChange): Promise<{ commentId?: string }>;
+  /** Updates a pull request's status (e.g. merged on GitHub) and notifies open tabs via SSE. */
+  updatePullRequest(change: PullRequestChange): Promise<void>;
   /** A new notification lands in Jira's bell, and open tabs are told. */
   pushInbox(notification: InboxPush): Promise<void>;
   /** Every trip to Jira the server kept since the last seed (src/shared/jira-trips.ts), oldest first. */
@@ -115,6 +118,7 @@ export const test = base.extend<{ app: App }, { fixtureUrl: string }>({
       unanswered: async (count, { applied, uploads } = {}) =>
         void (await call("/__fixture/retry", { count, applied, uploads })),
       changeInJira: (change) => call("/__fixture/jira", change),
+      updatePullRequest: async (change) => void (await call("/__fixture/pull-request", change)),
       pushInbox: async (notification) => void (await call("/__fixture/inbox", notification)),
       trips: async () => (await call<{ trips: Trip[] }>("/__fixture/trips")).trips,
     });

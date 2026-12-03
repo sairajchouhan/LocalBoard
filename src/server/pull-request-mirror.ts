@@ -5,9 +5,9 @@ import type { jira as jiraRequest } from "./jira";
 import { linkedPullRequests, pullRequestNumbers, readPullRequests } from "./pull-requests";
 import { gitHubPullRequests, GitHubPaused, readGitHubPullRequest, type GitHubOptions } from "./github-pull-requests";
 import {
-  mergePullRequests,
   parseGitHubPullRequestUrl,
   pullRequestFromLink,
+  reconcilePullRequests,
   singlePullRequestNumber,
   withGitHubPullRequests,
   withPullRequestNumber,
@@ -44,25 +44,29 @@ export function createPullRequestMirror({
   /** Live GitHub metadata cached for manually linked PR URLs (from Jira remote links), keyed by canonical PR URL. A merged one is
    *  never read again (`manualPrTtl`). */
   const manualPrCache = new Map<string, { pr: PullRequest; at: number }>();
-  /** Manually linked GitHub PR URLs stored on the issue in `issue_properties` (remote links). */
-  function manualPullRequestsFor(key: string): PullRequest[] {
+  /** Manually linked GitHub PR URLs stored on the issue in `issue_properties` (remote links), split by source trust:
+   *  `hydrated` entries carry live GitHub metadata; `fallback` entries are synthetic placeholders built from raw URLs. */
+  function manualPullRequestsFor(key: string): { hydrated: PullRequest[]; fallback: PullRequest[] } {
     let raw: string | undefined;
     try {
       raw = db.query<{ data: string }, [string]>("SELECT data FROM issue_properties WHERE key = ?").get(key)?.data;
     } catch {
-      return [];
+      return { hydrated: [], fallback: [] };
     }
-    if (!raw) return [];
+    if (!raw) return { hydrated: [], fallback: [] };
     const data = JSON.parse(raw) as { remoteLinks?: string[]; linkTitles?: Record<string, string> };
-    const out: PullRequest[] = [];
+    const hydrated: PullRequest[] = [];
+    const fallback: PullRequest[] = [];
     const seen = new Set<string>();
     for (const url of data.remoteLinks ?? []) {
-      const fallback = pullRequestFromLink(url, data.linkTitles?.[url]);
-      if (!fallback || seen.has(fallback.url)) continue;
-      seen.add(fallback.url);
-      out.push(manualPrCache.get(fallback.url)?.pr ?? fallback);
+      const entry = pullRequestFromLink(url, data.linkTitles?.[url]);
+      if (!entry || seen.has(entry.url)) continue;
+      seen.add(entry.url);
+      const cached = manualPrCache.get(entry.url)?.pr;
+      if (cached) hydrated.push(cached);
+      else fallback.push(entry);
     }
-    return out;
+    return { hydrated, fallback };
   }
   /** The number of each issue's one pull request by Jira's development detail, for its badge's first paint. */
   const prNumbers = pullRequestNumbers(db);
@@ -73,7 +77,11 @@ export function createPullRequestMirror({
    *  request links are read per board). */
   const slimOf = (raw: unknown, boards: number[]) => {
     const slim = jiraSlimOf(raw, boards),
-      fromGitHub = mergePullRequests(manualPullRequestsFor(slim.key), github.forKey(slim.key));
+      manual = manualPullRequestsFor(slim.key),
+      fromGitHub = reconcilePullRequests({
+        github: [...manual.hydrated, ...github.forKey(slim.key)],
+        fallback: manual.fallback,
+      });
     return withPullRequestNumber(
       withGitHubPullRequests(slim, fromGitHub, jiraPrUrls.get(slim.key)),
       fromGitHub,
@@ -239,43 +247,53 @@ export function createPullRequestMirror({
    *  a card's pull request badge or sidebar asks. Jira's list also settles the issue's count where both link the same pull request. */
   async function pullRequests(key: string) {
     const fromGitHub = github.forKey(key);
-    const manualFallback = manualPullRequestsFor(key);
+    const manual = manualPullRequestsFor(key);
     // Jira's count and state as they were when the detail was asked for: the number read is stored for them.
     const [row] = store.rowsByKeys([key]);
     const at = row && jiraSlimOf(JSON.parse(row.full), store.boardsOf(key));
     const fromJira = await readPullRequests(jira, key).catch((error) => {
-      if (!fromGitHub.length && !manualFallback.length) throw error;
+      if (!fromGitHub.length && !manual.hydrated.length && !manual.fallback.length) throw error;
       return undefined;
     });
     const knownUrls = new Set([...(fromJira ?? []), ...fromGitHub].map((pr) => pr.url));
-    const manualHydrated: PullRequest[] = [];
+    const manualLive: PullRequest[] = [];
+    const manualFallback: PullRequest[] = [];
     let manualChanged = false;
-    for (const fallback of manualFallback) {
-      if (knownUrls.has(fallback.url)) continue;
-      const cached = manualPrCache.get(fallback.url);
+    for (const entry of [...manual.hydrated, ...manual.fallback]) {
+      if (knownUrls.has(entry.url)) continue;
+      const cached = manualPrCache.get(entry.url);
       if (cached && Date.now() - cached.at < manualPrTtl(policy, cached.pr.status)) {
-        manualHydrated.push(cached.pr);
+        manualLive.push(cached.pr);
         continue;
       }
-      const parsed = parseGitHubPullRequestUrl(fallback.url);
+      const parsed = parseGitHubPullRequestUrl(entry.url);
       const live = parsed && githubOptions.client
         ? await readGitHubPullRequest(githubOptions.client, parsed.owner, parsed.repo, parsed.number).catch(() => null)
         : null;
       if (live) {
-        manualPrCache.set(fallback.url, { pr: live, at: Date.now() });
-        manualHydrated.push(live);
+        manualPrCache.set(entry.url, { pr: live, at: Date.now() });
+        manualLive.push(live);
         manualChanged = true;
+      } else if (cached) {
+        manualLive.push(cached.pr);
       } else {
-        manualHydrated.push(fallback);
+        manualFallback.push(entry);
       }
     }
-    const extra = mergePullRequests(manualHydrated, fromGitHub);
+    const extra = reconcilePullRequests({
+      github: [...manualLive, ...fromGitHub],
+      fallback: manualFallback,
+    });
     if (fromJira || manualChanged) {
       if (fromJira && extra.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
       if (fromJira && at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));
       if (reprojectPullRequests(store.rowsByKeys([key]))) notify();
     }
-    return mergePullRequests(fromJira ?? [], extra);
+    return reconcilePullRequests({
+      github: [...manualLive, ...fromGitHub],
+      jira: fromJira,
+      fallback: manualFallback,
+    });
   }
 
   function reprojectKey(key: string) {

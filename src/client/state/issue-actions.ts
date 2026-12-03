@@ -6,7 +6,9 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  */
 import { cancelWrites, send } from "./jira-sync";
 import { touch } from "./browser-outbox";
-import { fetchJson } from "./server-data";
+import { fetchJson, loadFull } from "./server-data";
+import { loadSearchText } from "./search-text";
+import { issueDescription } from "@/shared/issue-search-text";
 import type { Snapshot } from "./local-data";
 import {
   addLocalFiles,
@@ -904,7 +906,20 @@ export const actions = {
     }
   },
   /** Linear's Make a copy: the composer, prefilled, saves the copy; nothing is created until then. */
-  duplicate(key: string) {
+  async duplicate(key: string) {
+    const target = get().issues.get(key);
+    if (!target) return;
+    if (target.description === undefined && !get().full.has(key) && !isLocalIssue(key)) {
+      try {
+        await loadSearchText();
+      } catch {
+        await loadFull(key);
+        if (!get().full.has(key)) {
+          showNotification({ text: "Could not load the issue description" });
+          return;
+        }
+      }
+    }
     const issue = get().issues.get(key);
     if (!issue) return;
     navigate({ board: issueBoardId(issue) });
@@ -921,7 +936,7 @@ export const actions = {
       parent: issue.parent,
       type: issue.type,
       descriptionDoc: normalizeDocument(
-        get().full.get(key)?.fields.description ?? issue.description,
+        get().full.get(key)?.fields.description ?? issueDescription(issue),
       ),
     });
   },

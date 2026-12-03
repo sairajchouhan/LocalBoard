@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import type { SearchTextEntries } from "@/shared/issue-search-text";
 
 /** A mirrored issue with what enrichment stored for it (null until enriched). */
 export type PropertyRow = {
@@ -34,7 +35,8 @@ export function issueStore(db: Database) {
   );
   const member = db.query<{ seen: number }, [string, number]>("SELECT seen FROM issue_boards WHERE key = ? AND board = ?");
   const see = db.query(
-    "INSERT INTO issue_boards (key, board, seen) VALUES (?, ?, ?) ON CONFLICT(key, board) DO UPDATE SET seen = excluded.seen",
+    `INSERT INTO issue_boards (key, board, seen) VALUES (?, ?, ?)
+     ON CONFLICT(key, board) DO UPDATE SET seen = excluded.seen WHERE seen < excluded.seen`,
   );
   const boardsOfKey = db.query<{ board: number }, [string]>("SELECT board FROM issue_boards WHERE key = ? ORDER BY board");
   const updatedOf = db.query<{ updated: string | null }, [string]>(
@@ -83,8 +85,8 @@ export function issueStore(db: Database) {
     },
     /** A board's sync read the issue: it is on that board as of `seen`. Returns whether that is new. */
     see(key: string, board: number, seen: number) {
-      const known = member.get(key, board) !== null;
-      see.run(key, board, seen);
+      const known = member.get(key, board);
+      if (!known || known.seen < seen) see.run(key, board, seen);
       return !known;
     },
     /** Without a board to say otherwise, an issue made from a board's composer starts on that board: when no configured board
@@ -165,6 +167,14 @@ export function issueStore(db: Database) {
     /** Every issue on the configured `boards`, and every issue kept on no board, as JSON with its `boards`. Issues only on other
      *  boards (removed from the sidebar, until the next start forgets them) are left out. */
     slims: (boards: readonly number[]) => listed<{ key: string; slim: string }>(boards, "i.key, i.slim").map((r) => r.slim),
+    searchText(boards: readonly number[]): SearchTextEntries {
+      const rows = db.query<{ key: string; description: string; comments: string }, []>(
+        `SELECT i.key, COALESCE(json_extract(i.slim, '$.description'), '') AS description,
+                      COALESCE(json_extract(i.slim, '$.commentText'), '') AS comments
+         FROM issues i WHERE (${visible(inList(boards))}) AND (description <> '' OR comments <> '')`,
+      ).all();
+      return Object.fromEntries(rows.map(({ key, description, comments }) => [key, [description, comments]]));
+    },
     /** The same issues with what enrichment stored for them (see `propertyEntries`). */
     propertyRows: (boards: readonly number[]) =>
       listed<PropertyRow>(

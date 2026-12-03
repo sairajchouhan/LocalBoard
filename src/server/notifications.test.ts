@@ -1,5 +1,5 @@
-import { afterAll, afterEach, expect, test } from "bun:test";
-import { clearUnseen, feed, group, groupsToPrefetch, mark, markAllRead, NoAnswer, unreadGroups } from "./notifications";
+import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
+import { clearUnseen, feed, firstPage, group, groupsToPrefetch, keptFirstPage, mark, markAllRead, NoAnswer, refreshKept, unreadGroups, writing } from "./notifications";
 
 // A made-up writable site for this file only: env, not mock.module, which would reach every other test file.
 const SITE = "https://fixture.atlassian.net";
@@ -111,4 +111,71 @@ test("groupsToPrefetch prioritizes unread multi-item groups and caps read prefet
   }));
   // Unread g12, g15 come first, then top read grouped nodes fill up to minTop (6), skipping g0 (size 1).
   expect(groupsToPrefetch(nodes)).toEqual(["g12", "g15", "g1", "g2", "g3", "g4"]);
+});
+
+test("first pages coalesce per category, share the warm read, and reuse its fresh result", async () => {
+  using clock = spyOn(Date, "now");
+  const now = Date.now();
+  clock.mockReturnValue(now);
+  const calls: string[] = [];
+  const gateway = Promise.withResolvers<void>();
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/_edge/tenant_info")) return Response.json({ cloudId: "cloud-1" });
+    const { operationName, variables } = JSON.parse(String(init?.body));
+    calls.push(operationName === "InboxFeed" ? variables.category ?? "all" : operationName);
+    await gateway.promise;
+    return Response.json({ data: { notifications: { notificationFeed: { nodes: [] } } } });
+  }) as typeof fetch;
+
+  refreshKept();
+  const all = firstPage();
+  const direct = firstPage("direct");
+  const watching = firstPage("watching");
+  expect(firstPage()).toBe(all);
+  expect(firstPage("direct")).toBe(direct);
+  expect(firstPage("watching")).toBe(watching);
+  gateway.resolve();
+  const [page] = await Promise.all([all, direct, watching]);
+  expect(calls.sort()).toEqual(["InboxUnread", "all", "direct", "watching"]);
+  expect(await firstPage()).toBe(page);
+  expect(calls).toHaveLength(4);
+
+  clock.mockReturnValue(now + 3_001);
+  await firstPage("direct");
+  expect(calls).toHaveLength(5);
+  expect(calls.at(-1)).toBe("direct");
+});
+
+test("a first page in flight across a write cannot replace the post-write kept page", async () => {
+  const old = Promise.withResolvers<Response>();
+  const began = Promise.withResolvers<void>();
+  let direct = 0;
+  const answer = (unseen: number) => Response.json({
+    data: { notifications: { unseenNotificationCount: unseen, notificationFeed: { nodes: [] } } },
+  });
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).endsWith("/_edge/tenant_info")) return Response.json({ cloudId: "cloud-1" });
+    const { variables } = JSON.parse(String(init?.body));
+    if (variables.category !== "direct") return answer(0);
+    if (++direct === 1) {
+      began.resolve();
+      return old.promise;
+    }
+    return answer(2);
+  }) as typeof fetch;
+  // Expire the prior test's page while leaving the pre-write request in flight.
+  const now = Date.now() + 10_000;
+  using clock = spyOn(Date, "now");
+  clock.mockReturnValue(now);
+  const stale = firstPage("direct");
+  await began.promise;
+  await writing(async () => {});
+  await firstPage(); // The write's warm read shares this request.
+  const fresh = await firstPage("direct");
+  expect(fresh.unseen).toBe(2);
+  old.resolve(answer(1));
+  expect((await stale).unseen).toBe(1);
+  expect(keptFirstPage("direct")).toBe(fresh);
+  expect(await firstPage("direct")).toBe(fresh);
+  expect(direct).toBe(2);
 });

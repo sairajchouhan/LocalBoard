@@ -29,6 +29,7 @@ import "./view-editor.css";
 import { NO_AUTOFILL } from "@/client/components/field";
 import { useFilterCatalog } from "@/client/features/filters/property-filter";
 import { copyText } from "@/client/lib/clipboard";
+import { loadSearchText } from "@/client/state/search-text";
 
 export function openViewEditor(draft: ViewDraft): void {
   beginViewEditor(draft);
@@ -158,7 +159,13 @@ function Editor({ draft }: { draft: ViewDraft }) {
     </form>
   );
 }
-function exportView(view: SavedView) {
+async function exportView(view: SavedView) {
+  try {
+    await loadSearchText();
+  } catch {
+    showNotification({ text: "Could not load descriptions for the export" });
+    return;
+  }
   const s = get(),
     board = s.boards.find((b) => b.id === view.board);
   if (!board) return;

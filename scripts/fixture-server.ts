@@ -18,7 +18,7 @@ import { boardFromInput } from "../src/server/config";
 import { filterAvailableBoards, type AvailableBoardsResult } from "../src/shared/available-board";
 import { avatarProxy, memoryAvatarCache } from "../src/shared/avatar-proxy";
 import { DESCRIPTION_CONFLICT } from "../src/shared/jira-ops";
-import { descriptionBases, textToAdf } from "../src/shared/document";
+import { adfToText, descriptionBases, textToAdf } from "../src/shared/document";
 import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
 import { inverseKind } from "../src/shared/relations";
 import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, Refusal, Unanswered } from "./fixture-controls";
@@ -1704,7 +1704,14 @@ async function handle(req: Request) {
           : bulk || added
             ? [board, { ...board, id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
             : [board];
-  else if (path === "/api/issues") body = listed();
+  else if (path === "/api/issues")
+    body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
+  else if (path === "/api/search-text")
+    body = Object.fromEntries(listed().flatMap((issue: Issue) => {
+      const description = issue.description ?? adfToText(descriptions.get(issue.key) ?? (issue.key === "TEST-1" ? rich : undefined));
+      const comments = issue.commentText ?? (posted.get(issue.key) ?? []).map((comment) => adfToText(comment.body)).join("\n");
+      return description || comments ? [[issue.key, [description, comments]]] : [];
+    }));
   else if (path === "/api/options")
     body = {
       priorities: catalog.priorities.map((name, i) => ({ id: String(i + 1), name })),

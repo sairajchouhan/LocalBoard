@@ -7,6 +7,7 @@ import type { Op } from "@/shared/jira-ops";
 import type { PropertyPoll } from "@/shared/property-poll";
 import { parsePreferences } from "@/shared/view-model";
 import { jiraIssueSearchResponse, type createJiraIssueSearch } from "./jira-issue-search";
+import type { SearchTextEntries } from "@/shared/issue-search-text";
 import { jiraProblem } from "./jira-problem";
 import type { JiraAttachment as UploadedJiraAttachment } from "./jira-writes";
 import { localWritableOnly, retryWriteResponse, writeJsonResponse } from "./write-response";
@@ -109,6 +110,7 @@ export type RuntimeRoutesDeps<Index> = {
     isNoAnswer: (error: unknown) => boolean;
   };
   issues: {
+    searchText: () => SearchTextEntries;
     list: () => { body: string; revision: number };
     search: ReturnType<typeof createJiraIssueSearch>;
     detail: (key: string) => Promise<string | undefined>;
@@ -340,6 +342,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       response.headers.set("X-Mirror-Revision", String(revision));
       return response;
     }),
+    "/api/search-text": { GET: localOnly(() => Response.json(deps.issues.searchText())) },
     "/api/search": { GET: localOnly(jiraIssueSearchResponse(deps.issues.search)) },
     "/api/avatar": { GET: localOnly(deps.avatar) },
     "/api/favicon": { GET: localOnly(deps.favicon) },

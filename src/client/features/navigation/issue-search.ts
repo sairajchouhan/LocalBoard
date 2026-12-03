@@ -2,6 +2,7 @@ import { adfToText } from "@/client/state/document-text";
 import { type Issue } from "@/shared/issue-model";
 import { matchRank } from "@/shared/search-rank";
 import type { IssueResource } from "@/shared/issue-resource";
+import { issueCommentText, issueDescription, type SearchTextLookup } from "@/shared/issue-search-text";
 
 import { valuesFor } from "@/shared/view-model";
 import { epicOf, type IssueLookup } from "@/shared/epics";
@@ -19,10 +20,10 @@ const assignedTo = (i: Issue, person: string) =>
 
 /** Issues whose key, title, description or comments hold every typed word and quoted phrase: the key the query names
  *  first, then title matches, then the most recently updated (top 50). */
-const haystack = (i: Issue) =>
-  `${i.key} ${i.summary}\n${i.description ?? ""}\n${i.commentText ?? ""}`.toLowerCase();
+const haystack = (i: Issue, lookup?: SearchTextLookup) =>
+  `${i.key} ${i.summary}\n${issueDescription(i, lookup)}\n${issueCommentText(i, lookup)}`.toLowerCase();
 
-export function matchIssues(issues: Map<string, Issue>, q: string, ordering: SearchOrdering = "relevance"): Issue[] {
+export function matchIssues(issues: Map<string, Issue>, q: string, ordering: SearchOrdering = "relevance", lookup?: SearchTextLookup): Issue[] {
   const { phrases, words, people } = parseQuery(q);
   const terms = [...phrases, ...words];
   const exact = shorthandKey(q) ?? q.trim().toUpperCase();
@@ -33,7 +34,12 @@ export function matchIssues(issues: Map<string, Issue>, q: string, ordering: Sea
   };
   const date = (i: Issue) => (ordering === "createdAt" ? (i.created ?? "") : i.updated);
   return [...issues.values()]
-    .filter((i) => i.key === exact || (terms.every((t) => haystack(i).includes(t)) && people.every((p) => assignedTo(i, p))))
+    .filter((i) => {
+      if (i.key === exact) return true;
+      if (!people.every((p) => assignedTo(i, p))) return false;
+      const text = terms.length ? haystack(i, lookup) : "";
+      return terms.every((term) => text.includes(term));
+    })
     .map((i) => [rank(i), i] as const)
     .sort(([ra, a], [rb, b]) => ra - rb || (date(a) < date(b) ? 1 : -1))
     .slice(0, 50)

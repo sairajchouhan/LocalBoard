@@ -50,6 +50,7 @@ import { resolveHomePlace } from "@/shared/home-view";
 import { commit, get, set, ME } from "./store";
 import { reopenComposer, restoreSelection } from "@/client/features/issue/refused-create";
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
+import { scheduleSearchText } from "./search-text";
 
 const app = createActor(appMachine.provide({ actors: { load: fromPromise(loadApplication) } }), {
   inspect: inspector("app"),
@@ -164,6 +165,7 @@ async function loadApplication() {
   });
   // Undo covers this tab's own edits only, as Linear's per-client history does; a reload keeps them (R2-inbox-D3).
   const history = loadHistory(local);
+  scheduleSearchText();
   set({
     boards,
     site: client.site,

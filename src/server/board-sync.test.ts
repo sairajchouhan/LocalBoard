@@ -1,5 +1,37 @@
-import { describe, expect, test } from "bun:test";
-import { readWholeBoard } from "./board-sync";
+import { describe, expect, mock, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { issueStore } from "./issue-store";
+import { readWholeBoard, saveBoardPage } from "./board-sync";
+
+test("only current board members from an incremental page skip projection and the issue update", () => {
+  using db = new Database(":memory:");
+  const store = issueStore(db);
+  const old = { key: "TEST-1", fields: { updated: "2026-01-01" } };
+  const saveContent = mock((raw: typeof old) => store.put({
+    key: raw.key, slim: { key: raw.key, updated: raw.fields.updated }, full: raw,
+  }));
+  saveContent(old);
+  store.see(old.key, 1, 1);
+  saveContent.mockClear();
+  const writer = { see: store.see, updated: store.updated, saveContent };
+  const save = (board: number, seen: number, skipUnchanged = true, issue = old) =>
+    saveBoardPage(writer, [issue], { board, seen, skipUnchanged });
+  const changes = () => db.query<{ total: number }, []>("SELECT total_changes() AS total").get()?.total;
+  const before = changes() ?? 0;
+
+  expect(save(1, 2)).toEqual([]);
+  expect(changes()).toBe(before + 1);
+  expect(save(1, 2)).toEqual([]);
+  expect(changes()).toBe(before + 1);
+  expect(db.query("SELECT seen FROM issue_boards WHERE board = 1").get()).toEqual({ seen: 2 });
+  expect(saveContent).not.toHaveBeenCalled();
+
+  expect(save(1, 3, false)).toEqual([]);
+  expect(save(2, 4)).toEqual([old.key]);
+  expect(save(1, 5, true, { ...old, fields: { updated: "2026-01-02" } })).toEqual([old.key]);
+  expect(saveContent).toHaveBeenCalledTimes(3);
+  expect(store.updated(old.key)).toBe("2026-01-02");
+});
 
 const cols = async () => ({ id: 1, name: "Engineering", columns: [{ name: "In Progress", statuses: [] }] });
 

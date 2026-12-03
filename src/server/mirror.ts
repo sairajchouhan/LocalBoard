@@ -26,7 +26,7 @@ import { serverConfiguration } from "./server-config";
 import { unseenChanged } from "./notifications";
 import { writeLedger } from "./write-ledger";
 import { droppedBoardMeta, issueStore } from "./issue-store";
-import { readWholeBoard, syncHealthOf } from "./board-sync";
+import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
 
 const configuration = serverConfiguration();
@@ -85,22 +85,16 @@ if (getMeta("source") && getMeta("source") !== source)
     "This cache belongs to another Jira site or account. Choose a different JIRA_CACHE or rerun setup.",
   );
 setMeta("source", source);
-/** A board's sync read these issues: they are on `board`, and their content is saved when newer. Returns the keys Jira changed
- *  since the mirror last saw them, and the keys newly on the board. */
-const save = db.transaction((board: number, issues: any[], seen: number) => {
-  const changed: string[] = [];
-  for (const i of issues) {
-    const joined = store.see(i.key, board, seen);
-    // Jira's search index can lag behind a newer copy saved from an issue read; the upsert keeps the newer one, so that is no change.
-    if (joined || store.updated(i.key) < i.fields.updated) changed.push(i.key);
-    saveContent(i);
-  }
-  return changed;
-});
 /** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
  *  is kept on none. */
-const saveContent = (raw: any) =>
+const saveContent = (raw: any) => {
   store.put({ key: raw.key, slim: pullRequestMirror.project(raw, store.boardsOf(raw.key)), full: raw });
+  propertyCache.issueChanged();
+};
+const boardWrites = { see: store.see, updated: store.updated, saveContent };
+const save = db.transaction((board: number, issues: Parameters<typeof saveBoardPage>[1], seen: number, skipUnchanged = false) =>
+  saveBoardPage(boardWrites, issues, { board, seen, skipUnchanged }),
+);
 
 /** Whether the mirror has the issue, reading it from Jira the first time something asks for it by key (kept-issues.ts). */
 const kept = keptIssues({
@@ -192,13 +186,14 @@ async function readFullBoard(board: number, shown?: () => void) {
 async function incrementalSync(board: number): Promise<string[]> {
   const t0 = Date.now();
   const since = Number(getMeta(`inc:${board}`));
+  const skipUnchanged = getMeta(`fields:${board}`) === FIELDS;
   // Relative minutes avoid JQL's profile-timezone date parsing; +1 minute of overlap.
   const jql = `updated >= -${Math.ceil((t0 - since) / 60_000) + 1}m ORDER BY key ASC`;
   const keys: string[] = [];
   for (let s = 0, total = 1; s < total; s += PAGE) {
     const p = await page(board, jql, s);
     total = p.total;
-    keys.push(...save(board, p.issues, t0));
+    keys.push(...save(board, p.issues, t0, skipUnchanged));
   }
   setMeta(`inc:${board}`, String(t0));
   return keys;
@@ -251,6 +246,7 @@ const feed = propertyFeed({
   sync: syncHealth,
 });
 export const { issues, poll: properties } = feed;
+export const searchText = () => store.searchText(BOARDS);
 
 type Client = { issue?: string; active?: boolean; send: (kind?: "changed" | "inbox" | "boards" | "views") => void };
 const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {} });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Issue } from "@/shared/issue-model";
+import type { SearchTextLookup } from "@/shared/issue-search-text";
 import { distinctJiraHits, matchIssues, matchesSearchFilters, toggleSearchValue, type SearchFilter } from "./issue-search";
 
 function issue(key: string, fields: Partial<Issue> = {}): Issue {
@@ -8,6 +9,19 @@ function issue(key: string, fields: Partial<Issue> = {}): Issue {
     updated: "2026-11-01", resolved: null, ...fields,
   };
 }
+
+test("local search uses deferred descriptions and comments and honors text already on the issue", () => {
+  const key = "TEST-1";
+  const row = issue(key);
+  const issues = new Map([[key, row]]);
+  const text: SearchTextLookup = new Map([[key, ["Original description", "Original comment"]]]);
+  expect(matchIssues(issues, "original description", "relevance", text)).toEqual([row]);
+  expect(matchIssues(issues, '"original comment"', "relevance", text)).toEqual([row]);
+  const edited = { ...row, description: "", commentText: "Edited comment" };
+  issues.set(key, edited);
+  expect(matchIssues(issues, "original", "relevance", text)).toEqual([]);
+  expect(matchIssues(issues, "edited comment", "relevance", text)).toEqual([edited]);
+});
 
 test("assignee, epic and type intersect and use the mirrored issue hierarchy", () => {
   const epic = issue("TEST-1", { level: 1, type: "Epic", summary: "Release planning" });

@@ -49,7 +49,9 @@ export function propertyFeed(
     issues: () => read(() => {
       const { revision } = store.revision();
       // The boot cursor covers enrichment too, so the first poll can start at this exact revision.
-      const issues = Object.values(snapshot(revision)).map(({ errors: _errors, ...issue }) => issue);
+      const issues = Object.values(snapshot(revision)).map(
+        ({ errors: _errors, description: _description, commentText: _comments, ...issue }) => issue,
+      );
       return { revision, body: JSON.stringify(issues) };
     }),
     poll: (after = 0): PropertyPoll => read(() => {

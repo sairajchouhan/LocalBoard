@@ -3,6 +3,8 @@ import { ME, get, statusOf } from "@/client/state/store";
 import { actions } from "@/client/state/issue-actions";
 import { issueURL } from "./issue-urls";
 import { loadFull } from "@/client/state/server-data";
+import { loadSearchText } from "@/client/state/search-text";
+import { issueDescription } from "@/shared/issue-search-text";
 import { isLocalIssue } from "@/client/state/local-edits";
 import { COPY_FAILED, showNotification, type Notification } from "@/client/state/app-notifications";
 import type { AdfNode } from "@/client/features/editor/rich-document";
@@ -196,7 +198,7 @@ export function issueCopy(
         context: issueCopy("everything as Markdown", issue, full, url, status, user),
       });
     default: {
-      const description = adfToMarkdown(full?.fields.description ?? issue.description);
+      const description = adfToMarkdown(full?.fields.description ?? issueDescription(issue));
       const base = `# ${escape(title)}\n\n${description}`;
       if (kind === "issue as Markdown") return base;
       const comments = (full?.fields.comment?.comments ?? [])
@@ -235,6 +237,8 @@ export function copyToast(kind: CopyKind, issue: Pick<Issue, "key">, copied: str
 export const PAGE_URL_COPIED: Notification = { text: "Current URL copied to clipboard" };
 /** Kinds whose text needs the full issue (its comments), loaded first. */
 const needsFull = (kind: CopyKind) => kind === "everything as Markdown" || kind === "as prompt";
+const needsDescription = (kind: CopyKind, issue: Issue) =>
+  kind === "issue as Markdown" && issue.description === undefined && !get().full.has(issue.key) && !isLocalIssue(issue.key);
 /** Linear's Copy as prompt when the prompt itself couldn't be made (`wX`: `ll(e, "Couldn’t generate prompt")`). */
 export const PROMPT_FAILED: Notification = { text: "Couldn’t generate prompt" };
 /** Linear's ⌥ Copy ID toast (`Rmt`): `${Model} ${pluralize("ID")} copied to clipboard`. */
@@ -264,7 +268,7 @@ export async function copyIssue(
       await copyLinkedTexts([titleLinkText(issue)], [url]);
       return showNotification(copyToast(kind, issue, ""));
     }
-    if (needsFull(kind)) {
+    if (needsFull(kind) || needsDescription(kind, issue)) {
       // Linear toasts once the write settles, whether or not a newer copy superseded it.
       await copyTextAsync(
         issueText(kind, issue, url).catch((error: unknown) => {
@@ -305,6 +309,7 @@ export async function issueText(kind: CopyKind, issue: Issue, url = issueURL(iss
     await loadFull(issue.key);
     if (!get().full.has(issue.key)) throw new Error("Issue details unavailable");
   }
+  if (needsDescription(kind, issue)) await loadSearchText();
   return textOf(kind, issue, url);
 }
 

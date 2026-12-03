@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { issueStore } from "./issue-store";
 import { createPropertyCache } from "./property-cache";
@@ -53,4 +53,38 @@ test("enrichment runs once and watcher and link refreshes preserve the cached re
   cache.storeWatchers(key, { watchers: [{ id: "one", name: "Watcher" }], watchersComplete: true });
   expect(issues.propertyRows([1])[0]?.source_updated).toBe(updated);
   expect(poll(second.revision)).toMatchObject({ entries: { [key]: { links: [] } }, progress: { pending: 1, completed: 0 } });
+});
+
+test("idle enrichment scans wait thirty seconds unless issues or remote links change", async () => {
+  using db = new Database(":memory:");
+  issueStore(db);
+  using clock = spyOn(Date, "now");
+  const now = Date.now();
+  clock.mockReturnValue(now);
+  const cache = createPropertyCache({
+    db, boards: () => [], maxAgeMs: 6 * 3600_000,
+    jira: async () => { throw new Error("No issues are due"); },
+  });
+  db.run("INSERT INTO issue_properties VALUES ('TEST-1', '', 1, '{}')");
+  using query = spyOn(db, "query");
+  const scans = () => query.mock.calls.filter(([sql]) => sql.includes("FROM issue_properties p JOIN issues")).length;
+
+  await cache.enrich();
+  clock.mockReturnValue(now + 5_000);
+  await cache.enrich();
+  expect(scans()).toBe(1);
+  clock.mockReturnValue(now + 30_000);
+  await cache.enrich();
+  expect(scans()).toBe(2);
+
+  cache.issueChanged();
+  await cache.enrich();
+  expect(scans()).toBe(3);
+  const links = { remoteLinks: ["https://example.com/one"], linkTitles: { "https://example.com/one": "One" } };
+  expect(cache.storeRemoteLinks("TEST-1", links)).toBe(true);
+  await cache.enrich();
+  expect(scans()).toBe(4);
+  expect(cache.storeRemoteLinks("TEST-1", links)).toBe(false);
+  await cache.enrich();
+  expect(scans()).toBe(4);
 });

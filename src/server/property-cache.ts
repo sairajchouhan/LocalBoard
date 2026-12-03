@@ -11,7 +11,11 @@ type PropertyCacheOptions = {
   maxAgeMs: number;
 };
 
+const IDLE_SCAN_MS = 30_000;
+
 export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCacheOptions) {
+  let nextScan = 0;
+  const issueChanged = () => { nextScan = 0; };
   function save(key: string, sourceUpdated: string, data: PropertyEnrichment) {
     db.query(`INSERT INTO issue_properties (key, source_updated, synced, data) VALUES (?,?,?,?)
       ON CONFLICT(key) DO UPDATE SET source_updated = excluded.source_updated, synced = excluded.synced, data = excluded.data`).run(
@@ -46,6 +50,7 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
       JSON.stringify({ ...data, ...links }),
       key,
     );
+    issueChanged();
     return true;
   }
 
@@ -54,8 +59,9 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
 
   /** Extra reads never sit on the board's request path. Cache them across process restarts. */
   async function enrichProperties() {
-    if (enriching) return;
-    const recent = [...recentlyTouched(db), ...missingLinkTitles(db)];
+    const now = Date.now();
+    if (enriching || now < nextScan) return;
+    const recent = [...recentlyTouched(db, now), ...missingLinkTitles(db)];
     const rows = db
       .query<{ key: string; full: string; slim: string }, [number, number, string]>(
         `SELECT i.key,i.full,i.slim FROM issues i LEFT JOIN issue_properties p ON p.key=i.key
@@ -63,8 +69,11 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
         OR (json_array_length(p.data,'$.errors') > 0 AND p.synced < ?)
         OR i.key IN (SELECT value FROM json_each(?))`,
       )
-      .all(Date.now() - maxAgeMs, Date.now() - 15 * 60000, JSON.stringify(recent));
-    if (!rows.length) return;
+      .all(now - maxAgeMs, now - 15 * 60000, JSON.stringify(recent));
+    if (!rows.length) {
+      nextScan = now + IDLE_SCAN_MS;
+      return;
+    }
     enriching = true;
     pending = rows.length;
     const byStatus = new Map(
@@ -161,6 +170,7 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCach
 
   return {
     enrich: enrichProperties,
+    issueChanged,
     get pending() { return pending; },
     storeRemoteLinks,
     storeWatchers,

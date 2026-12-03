@@ -1,6 +1,8 @@
 import { isMyIssues } from "@/client/features/navigation/navigation";
 import { get, useStore } from "@/client/state/store";
-import { defaultPreferences, hasEstimates } from "@/shared/view-model";
+import { useSearchText } from "@/client/state/search-text";
+import { defaultPreferences, hasContentFilter, hasEstimates } from "@/shared/view-model";
+import { useMemo } from "react";
 
 type State = ReturnType<typeof get>;
 const fallback = defaultPreferences();
@@ -19,7 +21,14 @@ export const viewSettings = (board: number, s = get()) => edited(s, board);
 export const useViewSettings = (board: number) => useStore((s) => edited(s, board));
 /** The settings the issues are selected with. Inside a saved view, `filters` is its base AND its overlay. */
 export const effectiveSettings = (board: number) => effective(get(), board);
-export const useEffectiveSettings = (board: number) => useStore((s) => effective(s, board));
+export function useEffectiveSettings(board: number) {
+  const settings = useStore((s) => effective(s, board));
+  const finding = useStore((s) => s.board === board && (s.findInView || !!s.query));
+  const usesText = finding || hasContentFilter(settings.filters);
+  // Only a view using text needs to recompute when that text arrives.
+  const loaded = useSearchText(usesText).status === "ready";
+  return useMemo(() => loaded ? { ...settings } : settings, [settings, loaded]);
+}
 /** Whether the issues a board shows carry estimates: My issues shows every board's. */
 const estimates = (s: State, board: number) => hasEstimates(s.issues, board === s.board && isMyIssues(s) ? undefined : board);
 export const boardHasEstimates = (board: number) => estimates(get(), board);

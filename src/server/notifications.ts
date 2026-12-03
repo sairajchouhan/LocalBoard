@@ -228,53 +228,51 @@ export type FirstPage = InboxFeed & { unread?: { id: string; head: string; count
 /** The last first page Jira gave, per bell tab. Jira's feed takes 3–4 s to read (feed, then its groups); a browser with no
  *  page of its own shows this one at once and reads Jira's meanwhile, as one with a stored page does (R4-inbox-D5). Linear's
  *  inbox is instant because notifications are synced models in its local pool; this server is the nearest local copy. */
-const kept = new Map<string, FirstPage>();
-/** Bumped as each write to the feed starts and ends: a page read across a write may predate it, so it isn't kept. */
-let writes = 0;
-/** Jira's first page, fresh, kept for browsers that have none. */
-export async function firstPage(kind?: "direct" | "watching"): Promise<FirstPage> {
-  const at = writes;
-  const [page, unread] = await Promise.all([
-    feed(kind),
-    kind ? undefined : unreadGroups().catch(() => undefined),
-  ]);
-  const result: FirstPage = { ...page, ...(unread ? { unread } : {}) };
-  if (at === writes) kept.set(kind ?? "all", result);
-  return result;
+type BellTab = "all" | "direct" | "watching";
+const FIRST_PAGE_FRESH_MS = 3_000;
+const kept = new Map<BellTab, { page: FirstPage; at: number; generation: number }>();
+const firstPages = new Map<BellTab, { read: Promise<FirstPage>; generation: number }>();
+/** A page read across a write or a change detected by the pulse may predate it, so it isn't kept. */
+let generation = 0;
+export function firstPage(kind?: "direct" | "watching"): Promise<FirstPage> {
+  const tab = kind ?? "all";
+  const at = generation;
+  const active = firstPages.get(tab);
+  if (active?.generation === at) return active.read;
+  const cached = kept.get(tab);
+  if (cached?.generation === at && Date.now() - cached.at < FIRST_PAGE_FRESH_MS)
+    return Promise.resolve(cached.page);
+  const read = Promise.all([feed(kind), kind ? undefined : unreadGroups().catch(() => undefined)])
+    .then(([page, unread]): FirstPage => {
+      const result = { ...page, ...(unread ? { unread } : {}) };
+      if (at === generation) kept.set(tab, { page: result, at: Date.now(), generation: at });
+      return result;
+    })
+    .finally(() => {
+      if (firstPages.get(tab)?.read === read) firstPages.delete(tab);
+    });
+  firstPages.set(tab, { read, generation: at });
+  return read;
 }
 /** The kept first page, without asking Jira; undefined until one was read since the server started or last wrote. */
-export const keptFirstPage = (kind?: "direct" | "watching") => kept.get(kind ?? "all");
+export const keptFirstPage = (kind?: "direct" | "watching") => kept.get(kind ?? "all")?.page;
 /** Runs a write to the feed's read state (read, unread, read all): the kept pages go, since they may now be wrong, and a fresh one is read
  *  once it lands. */
 export async function writing<T>(write: () => Promise<T>): Promise<T> {
-  writes++;
+  generation++;
   kept.clear();
   try {
     return await write();
   } finally {
-    writes++;
+    generation++;
     kept.clear();
     refreshKept();
   }
 }
-let refreshing = false,
-  again = false;
-/** Reads the whole feed's first page into the kept copy: at start, and after writes (one at a time, the last write wins). */
+/** Warms the whole feed at startup and after it changes. Tabs asking for it share this read. */
 export function refreshKept() {
-  if (refreshing) {
-    again = true;
-    return;
-  }
-  refreshing = true;
   void firstPage()
-    .catch((e) => console.error("[inbox] refresh", String(e).slice(0, 200)))
-    .finally(() => {
-      refreshing = false;
-      if (again) {
-        again = false;
-        refreshKept();
-      }
-    });
+    .catch((e) => console.error("[inbox] refresh", String(e).slice(0, 200)));
 }
 
 /** Read or unread, per row: a row is a Jira notification group, so the whole group changes. */
@@ -311,12 +309,15 @@ export async function readAll(except: string[]) {
 }
 
 /** Opening the inbox clears Jira's bell count, as opening the bell does. */
-export const clearUnseen = () =>
-  gateway(
+export async function clearUnseen() {
+  await gateway(
     "InboxSeen",
     `mutation InboxSeen($ari: String) { notifications { clearUnseenCount(collabContextRoutingAri: $ari) } }`,
     {},
   );
+  generation++;
+  for (const entry of kept.values()) entry.page = { ...entry.page, unseen: 0 };
+}
 
 const PULSE = `query InboxPulse($ari: String) {
   notifications {
@@ -350,6 +351,7 @@ export async function unseenChanged(): Promise<boolean> {
   g.inboxPulse = pulse;
   if (changed) {
     g.inboxVersion = (g.inboxVersion ?? 0) + 1;
+    generation++;
     refreshKept();
   }
   return changed;

@@ -6,6 +6,7 @@ import { statusById } from "./board-catalog";
 import { priorityRank } from "./priority";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
+import { issueCommentText, issueDescription, searchTextSnapshot } from "./issue-search-text";
 
 export type Grouping =
   | "none"
@@ -461,7 +462,7 @@ export function valuesFor(i: Issue, field: Field, issues: Issue[]): string[] {
         ...(i.relations ?? []).map((r) => r.kind),
       ];
     case "content":
-      return [`${i.key} ${i.summary} ${i.description ?? ""}`];
+      return [`${i.key} ${i.summary} ${issueDescription(i)}`];
     case "links": // description links, Jira web links, and link resources
       return [
         ...new Set([
@@ -618,6 +619,9 @@ export function matchesFilters(
     "children" in c ? matchesFilters(i, c, issues, me, now) : matchesRule(i, c, issues, me, now);
   return group.join === "or" ? children.some(match) : children.every(match);
 }
+
+export const hasContentFilter = (group: FilterGroup): boolean =>
+  group.children.some((rule) => "children" in rule ? hasContentFilter(rule) : rule.field === "content" && rule.values.length > 0);
 
 export type Bucket = {
   id: string;
@@ -789,6 +793,10 @@ export function rankBetween(a = "", b?: string): string {
   }
 }
 
+const matchesQuery = (issue: Issue, query: string) =>
+  !query || [`${issue.key} ${issue.summary}`, issueDescription(issue), issueCommentText(issue)]
+    .some((value) => value.toLowerCase().includes(query));
+
 /** `mine` keeps my assigned issues; on the personal page, the open person's tab instead (people.ts). */
 export function selectIssues(
   all: Issue[],
@@ -851,7 +859,7 @@ function matchingIssues(
           ? isBacklog(i, board)
           : !isBacklog(i, board) && statusById(board, i.status)?.category !== "done")) &&
       (typeof mine === "function" ? mine(i) : !mine || i.assignee?.id === me) &&
-      (!q || `${i.key} ${i.summary}`.toLowerCase().includes(q)) &&
+      matchesQuery(i, q) &&
       matchesFilters(i, prefs.filters, all, me, now),
   );
 }
@@ -1094,7 +1102,8 @@ export function boardView(state: OrderState, me: string): BoardView | undefined 
   const prefs = state.effectiveViewPreferences ?? state.preferences[personal ? 0 : board.id] ?? noPreferences,
     mine = state.mine || !!state.savedViews.find((v) => v.id === state.activeViewId)?.mine,
     who = personal ? personIssues(state.person ?? me, state.personTab ?? "assigned", me) : mine,
-    inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab];
+    inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab,
+      state.query || hasContentFilter(prefs.filters) ? searchTextSnapshot() : undefined];
   if (lastView?.inputs.every((x, i) => x === inputs[i])) return lastView.view;
   const all = [...state.issues.values()],
     visible = selectIssues(all, board, prefs, who, state.query, me, Date.now(), personal),

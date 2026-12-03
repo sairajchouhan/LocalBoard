@@ -15,6 +15,7 @@ import { mergeFull, mergeProperties, mergePropertiesDelta, needsFull, needsPrope
 import { get, set, subscribe, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
+import { forgetBootSearchText } from "./search-text";
 
 /** Next property poll: soon while Jira is still syncing, every 30 s once settled, 10 s after a failure. */
 export const pollDelay = (failed: boolean, pending = 0) =>
@@ -193,6 +194,8 @@ export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): Prop
   const state = get();
   const revision = data.kind ? data.revision : 0;
   if (revision < state.mirrorRevision) return state.propertySync;
+  if (data.kind === "delta" || data.kind === "snapshot") forgetBootSearchText(Object.keys(data.entries));
+  if (data.kind === "delta") forgetBootSearchText(data.removed);
   const patch: Partial<Pick<State, "mirrorRevision" | "syncProblem" | "firstSync" | "syncingBoards" | "propertySync" | "issues">> = {};
   if (revision !== state.mirrorRevision) patch.mirrorRevision = revision;
   const problem = syncProblem(data.sync, false),

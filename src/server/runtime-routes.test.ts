@@ -71,6 +71,7 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
     },
     issues: {
       list: () => ({ body: "[]", revision: 1 }),
+      searchText: () => ({}),
       search: async () => [],
       detail: async () => '{"key":"TEST-1","fields":{}}',
       pullRequests: async () => [],
@@ -107,6 +108,37 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
 }
 
 describe("createRuntimeRoutes", () => {
+  test("boot rows omit text and the search-text endpoint serves only visible nonempty pairs", async () => {
+    using db = new Database(":memory:");
+    const store = issueStore(db);
+    store.put({ key: "TEST-1", slim: { key: "TEST-1", description: "Description only" }, full: {} });
+    store.put({ key: "TEST-2", slim: { key: "TEST-2", commentText: "Comment only" }, full: {} });
+    store.put({ key: "TEST-3", slim: { key: "TEST-3", description: "", commentText: "" }, full: {} });
+    store.put({ key: "TEST-4", slim: { key: "TEST-4", description: "Hidden", commentText: "Hidden too" }, full: {} });
+    store.see("TEST-1", 1, 1);
+    store.see("TEST-4", 2, 1);
+    const boards = () => [1];
+    const feed = propertyFeed({
+      store, read: (run) => db.transaction(run)(), boards, pending: () => 0,
+      sync: () => ({ errors: [], syncing: [] }),
+    });
+    const deps = makeDeps();
+    const routes = createRuntimeRoutes({
+      ...deps, issues: { ...deps.issues, list: feed.issues, searchText: () => store.searchText(boards()) },
+    });
+    const boot = await routes["/api/issues"](localRequest("/api/issues"));
+    expect(await boot.json()).toEqual([
+      { key: "TEST-1", boards: [1], links: [] },
+      { key: "TEST-2", boards: [], links: [] },
+      { key: "TEST-3", boards: [], links: [] },
+    ]);
+    const text = await routes["/api/search-text"].GET(localRequest("/api/search-text"));
+    expect(await text.json()).toEqual({
+      "TEST-1": ["Description only", ""],
+      "TEST-2": ["", "Comment only"],
+    });
+  });
+
   test("the issues array carries the revision of its enriched rows for the first incremental poll", async () => {
     using db = new Database(":memory:");
     const store = issueStore(db);
@@ -152,6 +184,7 @@ describe("createRuntimeRoutes", () => {
       ["GET /api/remote-image", Promise.resolve(routes["/api/remote-image"](crossOriginRequest("/api/remote-image")))],
       ["GET /api/search", Promise.resolve(routes["/api/search"].GET(crossOriginRequest("/api/search?q=test")))],
       ["GET /api/issues", Promise.resolve(routes["/api/issues"](crossOriginRequest("/api/issues")))],
+      ["GET /api/search-text", Promise.resolve(routes["/api/search-text"].GET(crossOriginRequest("/api/search-text")))],
       ["GET /api/avatar", Promise.resolve(routes["/api/avatar"].GET(crossOriginRequest("/api/avatar")))],
       ["GET /api/favicon", Promise.resolve(routes["/api/favicon"].GET(crossOriginRequest("/api/favicon")))],
       ["GET /api/smart-link", Promise.resolve(routes["/api/smart-link"](crossOriginRequest("/api/smart-link")))],

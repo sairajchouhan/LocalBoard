@@ -9,6 +9,8 @@ import { statusOf } from "./sub-issue-model";
 import { Text } from "@/client/components/text";
 import { statusDuration } from "@/shared/view-model";
 import { epicName, epicOf } from "@/shared/epics";
+import { issueDescription } from "@/shared/issue-search-text";
+import { useSearchText } from "@/client/state/search-text";
 
 /** Linear's Quick look (→ in a menu): the highlighted issue's peek body. Where it sits is the caller's. */
 export function IssuePeek({ issue, className = "", ...props }: { issue: Issue } & HTMLAttributes<HTMLElement>) {
@@ -33,7 +35,9 @@ export function IssuePeekContent({ issue }: { issue: Issue }) {
   const boards = useStore((s) => s.boards);
   const status = statusOf(boards, issue);
   // The mirrored record holds the rich description; the list's issue only its text.
-  const description = useStore((s) => s.full.get(issue.key)?.fields?.description) ?? issue.description;
+  const full = useStore((s) => s.full.get(issue.key));
+  const { entries } = useSearchText(!full && issue.description === undefined);
+  const description = full?.fields.description ?? issueDescription(issue, entries);
   const clock = useStore((s) => s.clock);
   // Linear's project slot is the issue's epic (shared/epics.ts), never its Jira project (Linear's team).
   const epic = useStore((s) => {

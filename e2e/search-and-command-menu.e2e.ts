@@ -180,3 +180,29 @@ test("Local Search stays usable while Jira is loading and when Jira fails", asyn
   await result.click();
   await expect(title(page)).toHaveValue("Browser fixture 5");
 });
+
+test("Search and Find in view include deferred issue descriptions and comments", async ({ page, app }) => {
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/search-text", async (route) => {
+    await release.promise;
+    await route.fulfill({ json: { "TEST-2": ["Deferred description", "Deferred comment"] } });
+  });
+  await page.route("**/api/search?*", (route) => route.abort());
+  await app.seed();
+  const { dialog, search } = await openSearch(page);
+  try {
+    await search.fill("deferred comment");
+    await expect(dialog.getByText("Loading descriptions and comments…")).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(dialog.getByRole("menuitem", { name: "TEST-2 Browser fixture 2" })).toBeVisible();
+  await search.fill("deferred description");
+  await expect(dialog.getByRole("menuitem", { name: "TEST-2 Browser fixture 2" })).toBeVisible();
+
+  await search.press("Escape");
+  await page.keyboard.press("ControlOrMeta+f");
+  await page.getByRole("searchbox", { name: "Find in view…" }).fill("deferred comment");
+  await expect(column(page, "Todo", "TEST-2", "Browser fixture 2")).toBeVisible();
+  await expect(column(page, "Todo", "TEST-1", "Rich browser fixture")).toHaveCount(0);
+});

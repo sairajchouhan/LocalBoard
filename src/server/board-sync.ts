@@ -1,4 +1,26 @@
 import type { SyncHealth } from "@/shared/property-poll";
+import type { IssueStore } from "./issue-store";
+
+type BoardIssue = { key: string; fields: { updated?: string } };
+
+/** Incremental reads overlap. Already-current members only need their membership timestamp advanced. */
+export function saveBoardPage<T extends BoardIssue>(
+  store: Pick<IssueStore, "see" | "updated"> & { saveContent: (raw: T) => void },
+  issues: readonly T[],
+  { board, seen, skipUnchanged }: { board: number; seen: number; skipUnchanged: boolean },
+) {
+  const changed: string[] = [];
+  for (const issue of issues) {
+    const joined = store.see(issue.key, board, seen);
+    const updated = store.updated(issue.key);
+    const incoming = issue.fields.updated ?? "";
+    if (!joined && skipUnchanged && updated && updated === incoming) continue;
+    // Jira's search index can lag a newer issue read. The upsert keeps the newer content.
+    if (joined || updated < incoming) changed.push(issue.key);
+    store.saveContent(issue);
+  }
+  return changed;
+}
 
 /** A board's columns as the app shows them: Jira's board configuration with each status's name and category. */
 export type BoardColumns = { id: number; name: string; columns: { name: string; statuses: unknown[] }[]; project?: unknown };

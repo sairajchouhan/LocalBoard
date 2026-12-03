@@ -14,6 +14,8 @@ import { useSortableDragging } from "@/client/components/sortable";
 import { useAnyDrag } from "@/client/components/drag-state";
 import { ordinalDate, shortDate } from "@/client/lib/due-date";
 import { statusOf, useStore } from "@/client/state/store";
+import { useSearchText } from "@/client/state/search-text";
+import { issueDescription } from "@/shared/issue-search-text";
 import { subIssueCount } from "@/client/features/issue/sub-issue-model";
 import { IssueCard } from "@/client/features/issue/issue-hover-card";
 import { DocumentGlyph, documentEditor } from "@/client/features/issue/document-glyph";
@@ -117,6 +119,8 @@ export function FavoriteCard({ kind, thing }: { kind: FavoriteCardKind; thing: F
  * (`activeMilestone`), feature flags or estimates, so those don't show.
  */
 function ProjectCard({ epic }: { epic: Issue }) {
+  const { entries } = useSearchText(epic.description === undefined);
+  const description = issueDescription(epic, entries).trim();
   const status = statusOf(epic),
     space = useStore((s) => s.boards.find((b) => b.id === boardFor(epic, s.board))),
     count = useStore((s) => subIssueCount(s.issues, s.boards, epic.key, "descendants")),
@@ -132,7 +136,7 @@ function ProjectCard({ epic }: { epic: Issue }) {
           {epic.summary}
         </IssueKeyLink>
       </div>
-      {epic.description?.trim() ? <p className="line-clamp-2 text-xs text-fg-3">{epic.description.trim()}</p> : null}
+      {description && <p className="line-clamp-2 text-xs text-fg-3">{description}</p>}
       <CardProperties>
         {status ? (
           <CardProperty icon={<StatusIcon status={status} />} title="Status">

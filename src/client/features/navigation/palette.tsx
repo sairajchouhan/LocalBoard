@@ -72,6 +72,7 @@ import type { SmartLinkDetails } from "@/shared/smart-link";
 import { IssuePeek } from "@/client/features/issue/issue-peek";
 import { copyIssue } from "@/client/features/issue/issue-copy";
 import { useJiraSearch } from "./jira-search";
+import { useSearchText } from "@/client/state/search-text";
 import { SearchFilterBar } from "./search-filter-bar";
 import {
   groupPriority,
@@ -702,7 +703,8 @@ function IssueRows({
   });
   const [searches] = useState(recentSearches);
   const searching = !!q.trim() || filters.length > 0;
-  const results = useMemo(() => (searching ? matchIssues(issues, q, ordering) : []), [searching, q, issues, ordering]);
+  const { status: localText, entries: searchText } = useSearchText();
+  const results = useMemo(() => (searching ? matchIssues(issues, q, ordering, searchText) : []), [searching, q, issues, ordering, searchText]);
   const named = pastedIn(q, site);
   const namedKey = pastedKey(named);
   const useJira = jira && named?.kind !== "elsewhere";
@@ -718,6 +720,13 @@ function IssueRows({
       <>
         <PastedIssueGroup pasted={pasted} />
         <IssueResults results={localResults} q={q} />
+        {q.trim() && localText !== "ready" && (
+          <Menu.Group>
+            <Menu.Item value="local-search-status" disabled>
+              {localText === "unavailable" ? "Local search text is unavailable" : "Loading descriptions and comments…"}
+            </Menu.Item>
+          </Menu.Group>
+        )}
         {useJira && (
           <Menu.Group heading="Search Jira">
             {remoteHits.length ? remoteHits.map((issue) => {
@@ -912,9 +921,10 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
   const site = useStore((s) => s.site);
   const pasted = pastedIn(q, site);
   const lifted = pastedKey(pasted);
+  const { entries: searchText } = useSearchText();
   const results = useMemo(
-    () => (q.trim() ? matchIssues(issues, q).filter((i) => i.key !== lifted) : []),
-    [q, issues, lifted],
+    () => (q.trim() ? matchIssues(issues, q, undefined, searchText).filter((i) => i.key !== lifted) : []),
+    [q, issues, lifted, searchText],
   );
 
   const command = (entry: (typeof shortcuts)[number]): Cmd => {

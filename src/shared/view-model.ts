@@ -938,7 +938,7 @@ export function columnInScope(column: Board["columns"][number] | undefined, scop
     ? backlog
     : !backlog && column.statuses.some((s) => s.category !== "done");
 }
-export function isBacklog(issue: Issue, board: Board): boolean {
+export function isBacklog(issue: Pick<Issue, "status">, board: Board): boolean {
   return (
     board.columns.some(
       (c) => /backlog/i.test(c.name) && c.statuses.some((s) => s.id === issue.status),

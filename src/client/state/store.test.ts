@@ -3128,6 +3128,35 @@ test("SSE delta applies contiguous updates directly, flags gaps, and disables st
   }
 });
 
+test("boot batches fill missing issues without reverting saved edits or resurrecting deletions", async () => {
+  const { get, set } = await import("./store");
+  const { adoptJira, forgetIssue, installChanges, mergeBootRemainder } = await import("./local-edits");
+  const before = get().issues;
+  const edited = writableIssue("BOOT-EDIT");
+  const deleted = writableIssue("BOOT-DELETED");
+  const confirmed = writableIssue("BOOT-CONFIRMED");
+  const remaining = writableIssue("BOOT-REMAINING");
+  const remote = new Map([edited, deleted, confirmed].map((issue) => [issue.key, issue]));
+  const local = new Map(remote);
+  try {
+    installChanges([
+      { key: edited.key, issue: { ...edited, priority: "High" }, issueFields: ["priority"], fullFields: [], created: false },
+      { key: deleted.key, issue: null, issueFields: [], fullFields: [], created: false },
+    ], local, new Map(), remote, true);
+    set({ issues: local });
+    adoptJira(confirmed.key, { issue: null, created: {}, others: [] }, false);
+    const filled = mergeBootRemainder([edited, deleted, confirmed, remaining]);
+    expect(filled.get(edited.key)?.priority).toBe("High");
+    expect(filled.has(deleted.key)).toBe(false);
+    expect(filled.has(confirmed.key)).toBe(false);
+    expect(filled.get(remaining.key)).toEqual(remaining);
+  } finally {
+    forgetIssue(edited.key);
+    forgetIssue(deleted.key);
+    set({ issues: before });
+  }
+});
+
 test("every issue is an issue: a drop into a Parent group follows Jira's hierarchy, not the parent's type name", async () => {
   const { get, set } = await import("./store");
   const { actions } = await import("./issue-actions");

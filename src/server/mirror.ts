@@ -260,7 +260,7 @@ const feed = propertyFeed({
   sync: syncHealth,
   onBootCache: (hit) => telemetry.recordBootCache(hit),
 });
-export const { issues } = feed;
+export const { issues, streamIssues } = feed;
 export const properties = (after?: number) => {
   telemetry.recordHttpPoll();
   return feed.poll(after);

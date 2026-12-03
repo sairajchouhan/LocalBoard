@@ -838,6 +838,7 @@ const ColumnView = memo(function ColumnView({
           selected={selected}
           selectedKeys={columnSelection}
           estimate={124}
+          column={!!scroll}
           drop={drop}
           onRowKeyDown={issueKeys}
           className="flex-1"

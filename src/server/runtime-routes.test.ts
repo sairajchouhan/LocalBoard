@@ -4,6 +4,8 @@ import { Database } from "bun:sqlite";
 import { issueStore } from "./issue-store";
 import { propertyFeed } from "./property-feed";
 import { completeUploadedAttachment, createRuntimeRoutes, type RuntimeRoutesDeps } from "./runtime-routes";
+import { ISSUE_BATCH_SIZE, ISSUE_STREAM_TYPE, type IssueBootFrame } from "@/shared/issue-boot";
+import type { Board } from "@/shared/issue-model";
 
 class FakeNoAnswer extends Error {}
 
@@ -158,6 +160,74 @@ describe("createRuntimeRoutes", () => {
     expect(await poll.json()).toMatchObject({ kind: "unchanged", revision: Number(revision) });
     const snapshot = await routes["/api/properties"](localRequest("/api/properties"));
     expect(await snapshot.json()).toMatchObject({ kind: "snapshot", entries: { "TEST-1": { watchers: [] } } });
+  });
+
+  test("streams visible columns and saved-edit rows first, with every batch at the same revision", async () => {
+    using db = new Database(":memory:");
+    const store = issueStore(db);
+    const board: Board = {
+      id: 1, name: "Primary", columns: [
+        { name: "Todo", statuses: [{ id: "todo", name: "Todo", category: "new" }] },
+        { name: "Doing", statuses: [{ id: "doing", name: "Doing", category: "indeterminate" }] },
+        { name: "Done", statuses: [{ id: "done", name: "Done", category: "done" }] },
+      ],
+    };
+    const put = (key: string, status: string, board: number) => {
+      store.put({ key, full: {}, slim: { key, status, summary: key, updated: "1", description: "Deferred" } });
+      store.see(key, board, 1);
+    };
+    put("TEST-VISIBLE", "todo", 1);
+    put("TEST-HIDDEN", "doing", 1);
+    put("TEST-DONE", "done", 1);
+    put("TEST-EDIT", "todo", 2);
+    for (let i = 0; i < ISSUE_BATCH_SIZE; i++) put(`OTHER-${i}`, "todo", 2);
+    const hits: boolean[] = [];
+    const feed = propertyFeed({
+      store, read: (run) => db.transaction(run)(), boards: () => [1, 2], pending: () => 0,
+      sync: () => ({ errors: [], syncing: [] }), onBootCache: (hit) => hits.push(hit),
+    });
+    const deps = makeDeps();
+    const routes = createRuntimeRoutes({
+      ...deps, boards: { ...deps.boards, list: () => [board] },
+      issues: { ...deps.issues, list: feed.issues, stream: feed.streamIssues, properties: feed.poll },
+    });
+    const path = "/api/issues?stream=1&board=1&scope=active&hide=Doing&key=TEST-EDIT";
+    const response = await routes["/api/issues"](localRequest(path));
+    const revision = response.headers.get("X-Mirror-Revision");
+    expect(response.headers.get("Content-Type")).toBe(ISSUE_STREAM_TYPE);
+    if (!response.body) throw new Error("No issue stream");
+    const stream = response.body.getReader();
+    const decoder = new TextDecoder();
+    const first: IssueBootFrame = JSON.parse(decoder.decode((await stream.read()).value));
+    expect(first).toMatchObject({ kind: "initial", total: ISSUE_BATCH_SIZE + 4 });
+    expect(first.issues.map((issue) => issue.key)).toEqual(["TEST-VISIBLE", "TEST-EDIT"]);
+    expect(first.issues.every((issue) => !("description" in issue))).toBe(true);
+    const warm = await routes["/api/issues"](localRequest(path));
+    await warm.body?.cancel();
+    expect(hits).toEqual([false, true]);
+
+    store.replaceSlim("TEST-HIDDEN", { key: "TEST-HIDDEN", status: "todo", summary: "Newer", updated: "2" });
+    store.remove("TEST-DONE");
+    const remainder: IssueBootFrame[] = [];
+    for (;;) {
+      const { done, value } = await stream.read();
+      if (done) break;
+      remainder.push(JSON.parse(decoder.decode(value)));
+    }
+    expect(remainder.map((frame) => [frame.kind, frame.issues.length])).toEqual([
+      ["batch", ISSUE_BATCH_SIZE], ["batch", 2],
+    ]);
+    expect(remainder[0]?.issues.slice(0, 2)).toMatchObject([
+      { key: "TEST-HIDDEN", status: "doing", summary: "TEST-HIDDEN" },
+      { key: "TEST-DONE", status: "done" },
+    ]);
+    const poll = await routes["/api/properties"](localRequest(`/api/properties?after=${revision}`));
+    expect(await poll.json()).toMatchObject({
+      kind: "delta", entries: { "TEST-HIDDEN": { summary: "Newer" } }, removed: ["TEST-DONE"],
+    });
+    const legacy = await routes["/api/issues"](localRequest("/api/issues"));
+    expect(await legacy.json()).toHaveLength(ISSUE_BATCH_SIZE + 3);
+    expect(hits).toEqual([false, true, false]);
   });
 
   test("every /api/* runtime route enforces local-only access", async () => {

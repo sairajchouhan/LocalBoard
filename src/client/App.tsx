@@ -1,5 +1,5 @@
 import "./index.css";
-import { Suspense, memo, useEffect, useState, type ReactNode } from "react";
+import { Suspense, memo, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { router, ui } from "@/client/features/navigation/app-navigation";
 import { AppRouterProvider } from "@/client/features/navigation/app-link";
@@ -66,8 +66,7 @@ export function App() {
   const ready = useStore((s) => s.boards.length > 0);
   const needsSetup = useStore((s) => s.needsSetup);
   const [opened, setOpened] = useState(false);
-  useEffect(() => void load(), []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     // A first route load that fails is rethrown in render, so the app's error boundary shows it, not the splash forever.
     if (ready)
       router.load().then(

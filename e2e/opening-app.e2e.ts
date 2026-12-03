@@ -1,4 +1,6 @@
 import { expect, test } from "./app";
+import { ISSUE_STREAM_TYPE, type IssueBootFrame } from "@/shared/issue-boot";
+import type { Issue } from "@/shared/issue-model";
 import type { PropertyPoll } from "@/shared/property-poll";
 
 const todoCard = (page: import("@playwright/test").Page) =>
@@ -10,9 +12,19 @@ test("the first poll uses the boot revision and moving the board cursor keeps th
     const url = new URL(request.url());
     if (url.pathname === "/api/events") eventStreams.push(url.search);
   });
-  await page.route("**/api/issues", async (route) => {
+  await page.route((url) => url.pathname === "/api/issues", async (route) => {
+    expect(new URL(route.request().url()).searchParams.get("stream")).toBe("1");
     const response = await route.fetch();
-    await route.fulfill({ response, headers: { ...response.headers(), "X-Mirror-Revision": "7" } });
+    const issues: Issue[] = await response.json();
+    const frames: IssueBootFrame[] = [
+      { kind: "initial", total: issues.length, issues: issues.filter((issue) => issue.key !== "TEST-6") },
+      { kind: "batch", issues: issues.filter((issue) => issue.key === "TEST-6") },
+    ];
+    await route.fulfill({
+      contentType: ISSUE_STREAM_TYPE,
+      headers: { "X-Mirror-Revision": "7" },
+      body: frames.map((frame) => JSON.stringify(frame) + "\n").join(""),
+    });
   });
   const cursors: (string | null)[] = [];
   const meta = { progress: { total: 6, pending: 0, completed: 6, errors: 0 }, sync: { errors: [], syncing: [] } };
@@ -33,6 +45,7 @@ test("the first poll uses the boot revision and moving the board cursor keeps th
   await app.seed({ writable: true });
   await expect(todoCard(page)).toBeVisible();
   await expect.poll(() => cursors[0]).toBe("7");
+  await expect(page.getByRole("row", { name: "TEST-6 Browser fixture 6" })).toBeVisible();
   await expect.poll(() => eventStreams).toEqual([""]);
 
   await page.keyboard.press("j");
@@ -47,6 +60,26 @@ test("the first poll uses the boot revision and moving the board cursor keeps th
   await expect(changed).toBeVisible();
   await changed.getByText("Updated by delta", { exact: true }).click();
   await expect.poll(() => eventStreams).toEqual(["", "?issue=TEST-2"]);
+});
+
+test("an interrupted issue stream recovers the rest with a full property poll", async ({ page, app }) => {
+  await page.route((url) => url.pathname === "/api/issues", async (route) => {
+    const response = await route.fetch();
+    const issues: Issue[] = await response.json();
+    const first: IssueBootFrame = {
+      kind: "initial", total: issues.length, issues: issues.filter((issue) => issue.key === "TEST-2"),
+    };
+    await route.fulfill({
+      contentType: ISSUE_STREAM_TYPE,
+      headers: { "X-Mirror-Revision": "7" },
+      body: JSON.stringify(first) + "\n",
+    });
+  });
+  const poll = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/properties");
+  await app.seed({ writable: true });
+  expect(new URL((await poll).url()).searchParams.get("after")).toBeNull();
+  await expect(todoCard(page)).toBeVisible();
+  await expect(page.getByRole("row", { name: "TEST-6 Browser fixture 6" })).toBeVisible();
 });
 
 test("2. when Jira data fails to load, an error screen explains it and Try again opens the app", async ({ page, app }) => {

@@ -350,6 +350,7 @@ function GridListWindow<T>({
   className,
   footer,
   shown = true,
+  column = false,
   children,
 }: {
   "aria-label": string;
@@ -375,6 +376,8 @@ function GridListWindow<T>({
   /** False while the list sits on a hidden screen: a hidden scroller has no size, so the list keeps its window instead of
    *  measuring one, and measures again before the paint that shows it. */
   shown?: boolean;
+  /** An independently scrolling board column starts at the top and can mount its first viewport before measuring. */
+  column?: boolean;
   /** One row's content. The row is the list's: React Aria's, with its state on it (`data-selected`, `data-focus-visible`,
    *  `data-dragging`) for the look inside (`in-data-*`). Keep it stable (a `useCallback`): a new one re-renders every row. */
   children: (item: T) => ReactNode;
@@ -383,8 +386,7 @@ function GridListWindow<T>({
   const list = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
-  // The mounted items `[start, end)`. Null until the first layout effect measures the viewport, so a new collection mounts
-  // no items it would drop before paint. Only a change of range renders: a scroll within it renders nothing.
+  // The measured window `[start, end)`. A board column can start with an estimate before layout.
   const [range, setRange] = useState<readonly [number, number] | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
   const [dragged, setDragged] = useState<ReadonlySet<string>>(() => new Set());
@@ -396,8 +398,11 @@ function GridListWindow<T>({
     for (const key of keys) result.push(result.at(-1)! + (heights.get(key) ?? estimate));
     return result;
   }, [keys, heights, estimate]);
+  const mounted = range ?? (column && shown && typeof window !== "undefined"
+    ? windowOf(offsets, 0, window.innerHeight)
+    : null);
   // What the scroll handler reads between renders: the latest offsets, the range last asked for and the viewport's last top.
-  const geometry = useRef({ offsets, range, top: null as number | null, shown });
+  const geometry = useRef({ offsets, range: mounted, top: null as number | null, shown, column });
   const measure = () => {
     const node = root.current, parent = scroller.current;
     if (!node || !parent || !geometry.current.shown) return;
@@ -416,7 +421,8 @@ function GridListWindow<T>({
   };
   useLayoutEffect(() => {
     let parent = root.current!.parentElement;
-    while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
+    if (!geometry.current.column)
+      while (parent && !/auto|scroll/.test(getComputedStyle(parent).overflowY)) parent = parent.parentElement;
     if (!parent) return;
     scroller.current = parent;
     let frame = 0;
@@ -433,8 +439,13 @@ function GridListWindow<T>({
   // Every render re-measures before paint, against its own offsets: a layout switch, a collapse or new items never paint a
   // stale window.
   useLayoutEffect(() => {
-    geometry.current.offsets = offsets;
-    geometry.current.shown = shown;
+    const g = geometry.current;
+    g.offsets = offsets;
+    g.shown = shown;
+    g.column = column;
+    // The starting range already covers a board column's first screen. The resize observer measures it once the browser
+    // has laid it out, so the first commit does not force a separate layout just to add overscan.
+    if (g.column && g.top === null && !document.body.classList.contains("loaded")) return;
     measure();
   });
   // One observer for the list's life, told about each row as it mounts: re-observing every row on every render would report
@@ -462,7 +473,7 @@ function GridListWindow<T>({
     for (const row of node.querySelectorAll(":scope > [data-key]")) if (!s.rows.has(row)) { s.observer.observe(row); s.rows.add(row); }
   });
   const count = keys.length;
-  const end = range ? Math.min(range[1], count) : 0, start = range ? Math.min(range[0], end) : 0;
+  const end = mounted ? Math.min(mounted[1], count) : 0, start = mounted ? Math.min(mounted[0], end) : 0;
   const at = selected === null ? -1 : (index.get(selected) ?? -1);
   // This list's own selection: another list's selected item never changes this one's React Aria state or window.
   const own = at >= 0 ? selected : null;

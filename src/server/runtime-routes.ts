@@ -1,11 +1,13 @@
 import type { BunRequest } from "bun";
 import type { AvailableBoardsResult } from "@/shared/available-board";
 import type { InboxFeed, InboxGroupPage } from "@/shared/inbox-model";
-import type { JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
+import type { Board, JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
 import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
 import type { PropertyPoll, ServerEvent } from "@/shared/property-poll";
-import { parsePreferences } from "@/shared/view-model";
+import { columnInScope, isBacklog, parsePreferences } from "@/shared/view-model";
+import { ISSUE_STREAM_TYPE } from "@/shared/issue-boot";
+import type { propertyFeed } from "./property-feed";
 import { jiraIssueSearchResponse, type createJiraIssueSearch } from "./jira-issue-search";
 import type { SearchTextEntries } from "@/shared/issue-search-text";
 import { jiraProblem } from "./jira-problem";
@@ -100,7 +102,7 @@ export type RuntimeRoutesDeps<Index> = {
     handle: (req: Request, namespace: string, id?: string) => Response | Promise<Response>;
   };
   boards: {
-    list: () => unknown;
+    list: () => Board[];
     add: (input: string) => Promise<unknown>;
     remove: (id: number) => Promise<void>;
     has: (id: number) => boolean;
@@ -132,6 +134,7 @@ export type RuntimeRoutesDeps<Index> = {
   issues: {
     searchText: () => SearchTextEntries;
     list: () => { body: string; revision: number };
+    stream?: ReturnType<typeof propertyFeed>["streamIssues"];
     search: ReturnType<typeof createJiraIssueSearch>;
     detail: (key: string) => Promise<string | undefined>;
     pullRequests: (key: string) => Promise<unknown>;
@@ -369,7 +372,47 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     "/api/remote-image": localOnly((req: Request) =>
       deps.remoteImage(new URL(req.url).searchParams.get("url") ?? ""),
     ),
-    "/api/issues": localOnly(() => {
+    "/api/issues": localOnly((req: Request) => {
+      const params = new URL(req.url).searchParams;
+      if (params.get("stream") === "1" && deps.issues.stream) {
+        const board = deps.boards.list().find(({ id }) => id === Number(params.get("board")));
+        const scope = params.get("scope");
+        if (board && (scope === "all" || scope === "active" || scope === "backlog")) {
+          const hidden = new Set(params.getAll("hide"));
+          const statuses = new Map<string, boolean>();
+          for (const column of board.columns) {
+            const shown = columnInScope(column, scope) && !hidden.has(column.name);
+            for (const status of column.statuses) {
+              if (statuses.has(status.id)) continue;
+              const backlog = isBacklog({ status: status.id }, board);
+              statuses.set(status.id, shown && (scope === "all" || (scope === "backlog"
+                ? backlog
+                : !backlog && status.category !== "done")));
+            }
+          }
+          const { revision, frames } = deps.issues.stream({
+            board: board.id,
+            visible: (status) => statuses.get(status) ?? (scope !== "backlog" && !hidden.has("Other")),
+            keys: new Set(params.getAll("key")),
+          });
+          deps.disableTimeout(req);
+          const encoder = new TextEncoder();
+          return new Response(new ReadableStream<Uint8Array>({
+            async pull(controller) {
+              const frame = frames.next();
+              if (frame.done) controller.close();
+              else {
+                controller.enqueue(encoder.encode(frame.value));
+                await Bun.sleep(0);
+              }
+            },
+          }), { headers: {
+            "Content-Type": ISSUE_STREAM_TYPE,
+            "Cache-Control": "no-store",
+            "X-Mirror-Revision": String(revision),
+          } });
+        }
+      }
       const { body, revision } = deps.issues.list();
       const response = json(body);
       response.headers.set("X-Mirror-Revision", String(revision));

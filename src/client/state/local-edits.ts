@@ -403,6 +403,15 @@ const sameDocument = (a: unknown, b: unknown) =>
 const answeredWrites = new Map<string, number>();
 export const writesAnswered = (key: string) => answeredWrites.get(key) ?? 0;
 
+/** A boot batch can fill holes in the initial snapshot. The live tab owns any issue it has since edited or deleted. */
+export function mergeBootRemainder(rows: readonly Issue[]) {
+  const issues = new Map(get().issues);
+  for (const issue of rows)
+    if (!issues.has(issue.key) && !changedKeys.has(issue.key) && !writesAnswered(issue.key))
+      issues.set(issue.key, issue);
+  return issues;
+}
+
 /** Takes Jira's copy of what Jira owns, once no later write for the issue waits. `force` rolls a failed write back; a refused
  *  write whose answer has no copy settles at once (`settleRefusal`) and rolls back with the next copy. Returns the key
  *  when this answer removes an issue from the store. */

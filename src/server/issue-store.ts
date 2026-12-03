@@ -64,7 +64,10 @@ export function issueStore(db: Database) {
          WHERE ${visible(ids)}`,
       )
       .all()
-      .map(({ held, ...row }) => ({ ...(row as unknown as Row), slim: withBoards(row.slim, orderedBoards(held, order)) }));
+      .map(({ held, ...row }) => {
+        const boards = orderedBoards(held, order);
+        return { ...(row as unknown as Row), boards, slim: withBoards(row.slim, boards) };
+      });
   };
   const revision = db.query<{ revision: number; minRevision: number }, []>(
     "SELECT revision, min_revision AS minRevision FROM mirror_revision WHERE id = 1",

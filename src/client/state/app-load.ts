@@ -14,7 +14,17 @@ import {
   unsentWrites,
 } from "./jira-sync";
 import { issuesDeletedInJira } from "./deleted-issues";
-import { fetchIssueList, fetchJson, loadFull, onServerEvent, preloadFound, preloadFull, startPoll } from "./server-data";
+import {
+  fetchBoardIssueBoot,
+  fetchIssueList,
+  fetchJson,
+  holdIssueBoot,
+  loadFull,
+  onServerEvent,
+  preloadFound,
+  preloadFull,
+  startPoll,
+} from "./server-data";
 import { queryClient } from "./query-client";
 import {
   flushLocalChanges,
@@ -26,7 +36,7 @@ import {
 } from "./local-database";
 import { loadHistory, savedHistory } from "./undo-history";
 import { localDataName } from "./local-data";
-import { resetLocalEdits, savedChanges } from "./local-edits";
+import { mergeBootRemainder, resetLocalEdits, savedChanges } from "./local-edits";
 import { navigate, startNavigation, ui } from "@/client/features/navigation/app-navigation";
 import { liveFavorites } from "@/client/features/navigation/favorites";
 import { savedViewData, viewError } from "@/client/features/views/saved-view-data";
@@ -51,6 +61,8 @@ import { commit, get, set, ME } from "./store";
 import { reopenComposer, restoreSelection } from "@/client/features/issue/refused-create";
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
 import { scheduleSearchText } from "./search-text";
+import { issueBootPath } from "./issue-boot";
+import { afterBootPaint } from "@/client/boot-shell";
 
 const app = createActor(appMachine.provide({ actors: { load: fromPromise(loadApplication) } }), {
   inspect: inspector("app"),
@@ -114,27 +126,20 @@ async function loadApplication() {
   Object.assign(ME, client.user);
   const namespace = `${client.site}/${client.user.id}`;
   scopePreferences(namespace);
-  // Views load with the issues, so a view route paints as the view, never the plain board first.
-  const [boards, listed, savedViews] = await Promise.all([
+  const [boards, savedViews, { local, start: startSaving }] = await Promise.all([
     fetchJson<Board[]>("/api/boards"),
-    fetchIssueList(),
     savedViewData.load(true),
+    openLocalData(localDataName(namespace, client.writable === true), {
+      snapshot: () => ({ changes: savedChanges(), ...savedHistory(), keys: keyMoves() }),
+      moved: learnKeys,
+    }),
   ]);
-  // The address names an issue no board holds: its preloaded read had the mirror keep it, so it is in the list read after.
-  const { issues: remote, revision } =
-    opened && !listed.issues.some((i) => i.key === opened) && (await preloadFound(opened))
-      ? await fetchIssueList()
-      : listed;
   // A board shows once its first sync has read its first page (BJ-338); until then say how far it has got, or why it can't.
   if (!boards.length) {
     const health = await fetchJson<SyncHealth>("/api/sync");
     if (health.errors.length) throw new Error(health.errors.join(" "));
     throw new StillSyncing(syncProgress(health));
   }
-  const { local, start: startSaving } = await openLocalData(localDataName(namespace, client.writable === true), {
-    snapshot: () => ({ changes: savedChanges(), ...savedHistory(), keys: keyMoves() }),
-    moved: learnKeys,
-  });
   const defaults = savedDefaults();
   const preferences = savedViewPreferences(),
     pageFilters = savedPageFilters();
@@ -155,10 +160,19 @@ async function loadApplication() {
     lastVisited,
   });
   const board = home.to === "board" && boards.some((b) => b.id === home.board) ? home.board : fallbackBoard;
-  const issues = new Map(remote.map((i) => [i.key, i])),
+  const path = get().boards.length ? undefined
+    : issueBootPath(new URL(location.href), home, boards, preferences, local.changes.map((change) => change.key));
+  const list = async () => ({ kind: "list" as const, ...(await fetchIssueList()) });
+  const first = path ? await fetchBoardIssueBoot(path).catch(list) : await list();
+  // A direct read can have the mirror keep an issue that no board holds.
+  const boot = opened && !first.issues.some((i) => i.key === opened) && (await preloadFound(opened))
+    ? await list()
+    : first;
+  const inJira = new Map(boot.issues.map((i) => [i.key, i]));
+  const issues = new Map(inJira),
     full = new Map<string, Full>();
   resetLocalEdits();
-  restartSync(local, remote, issues, full, client.writable === true, {
+  restartSync(local, inJira, issues, full, client.writable === true, {
     restoreSelection,
     reopenComposer,
     issuesDeleted: issuesDeletedInJira,
@@ -172,7 +186,7 @@ async function loadApplication() {
     namespace,
     writable: client.writable === true,
     issues,
-    mirrorRevision: revision,
+    mirrorRevision: boot.kind === "list" ? boot.revision : 0,
     full,
     defaults,
     preferences,
@@ -183,7 +197,17 @@ async function loadApplication() {
   });
   navigate({ board, view: preferences[board]?.display.openIn ?? "side" });
   startSaving();
-  if (client.writable === true) pruneSubIssueDrafts(namespace, issues);
+  const hydration = boot.kind === "stream" ? (async () => {
+    await afterBootPaint();
+    // An incomplete stream leaves the cursor unset, so the first property poll asks for a full snapshot.
+    const remaining = await boot.remaining().catch(() => undefined);
+    if (!remaining) return;
+    for (const issue of remaining) inJira.set(issue.key, issue);
+    set({ issues: mergeBootRemainder(remaining), mirrorRevision: boot.revision });
+    if (client.writable === true) pruneSubIssueDrafts(namespace, get().issues);
+  })() : undefined;
+  if (hydration) holdIssueBoot(hydration);
+  else if (client.writable === true) pruneSubIssueDrafts(namespace, issues);
   resumeSync(local.changes);
   if (!listening) {
     listening = true;
@@ -206,6 +230,7 @@ async function loadApplication() {
     issuesDeleted: issuesDeletedInJira,
     selectFallbackBoard: (board) => navigate({ board, selected: null, panel: false }),
   });
+  if (hydration) await hydration;
   if (get().writable)
     void retryImport(() => import("@/client/features/issue/draft-uploads")).then(({ keepDraftUploadsClean }) =>
       keepDraftUploadsClean(namespace, () => JSON.stringify(savedChanges()), {

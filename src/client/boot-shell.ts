@@ -1,7 +1,7 @@
 /**
  * Hands the boot shell (index.html #loading) over to the app, as Linear's loading-done observer (`E`, Root.DgAGfQ2G.js):
- * once #root holds the app and no element in it is marked `data-app-loading`, the shell fades out over 100ms (at once
- * after a reload that has not painted yet, Linear's `D`) and body gets `loaded`. Linear then sets display:none; this
+ * once #root holds the app and no element in it is marked `data-app-loading`, the shell fades out over 100ms if its
+ * logo has appeared and body gets `loaded`. Linear then sets display:none; this
  * removes the shell so nothing hidden stays in the page.
  */
 
@@ -24,7 +24,7 @@ export function firstPaintPending(perf: Pick<Performance, "getEntriesByType">) {
 
 type Environment = {
   document: Pick<Document, "getElementById" | "body">;
-  performance: Pick<Performance, "getEntriesByType">;
+  performance: Pick<Performance, "getEntriesByType" | "now">;
   MutationObserver: typeof MutationObserver;
   setTimeout: (fn: () => void, ms: number) => unknown;
 };
@@ -36,7 +36,9 @@ export function handOverBootShell(root: Root & Node, env: Environment = globalTh
   const observer = new env.MutationObserver(() => {
     if (!appPainted(root)) return;
     observer.disconnect();
-    const ms = firstPaintPending(env.performance) ? 0 : HANDOVER_MS;
+    // The logo's animation in index.css starts one second after the shell enters the page.
+    const fast = env.performance.now() < 1000 || firstPaintPending(env.performance);
+    const ms = fast ? 0 : HANDOVER_MS;
     shell.style.transitionDuration = `${ms}ms`;
     env.document.body.classList.add("loaded");
     if (ms === 0) shell.remove();
@@ -44,4 +46,24 @@ export function handOverBootShell(root: Root & Node, env: Environment = globalTh
   });
   observer.observe(root, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-app-loading"] });
   return () => observer.disconnect();
+}
+
+/** Let the board's first frame finish before publishing the remainder. Hidden tabs still finish loading. */
+export function afterBootPaint() {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      observer.disconnect();
+      clearTimeout(timeout);
+      resolve();
+    };
+    const frame = () => {
+      if (!document.body.classList.contains("loaded")) return;
+      observer.disconnect();
+      requestAnimationFrame(() => setTimeout(finish, 0));
+    };
+    const observer = new MutationObserver(frame);
+    const timeout = setTimeout(finish, 500);
+    observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    frame();
+  });
 }

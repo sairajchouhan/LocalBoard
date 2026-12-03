@@ -1,6 +1,27 @@
 import type { PropertyEntries, PropertyPoll, SyncHealth } from "@/shared/property-poll";
+import { ISSUE_BATCH_SIZE } from "@/shared/issue-boot";
 import { projectProperty } from "./issue-projection";
 import type { IssueStore } from "./issue-store";
+
+type BootSelection = { board: number; visible: (status: string) => boolean; keys: ReadonlySet<string> };
+type SnapshotRow = ReturnType<IssueStore["propertyRows"]>[number];
+type BootRow = {
+  key: string;
+  boards: number[];
+  value:
+    | { kind: "row"; row: SnapshotRow }
+    | { kind: "json"; json: string; status: string; progress: ReturnType<typeof projectProperty>["status"] };
+};
+type IssueList = { revision: number; body: string };
+
+function bootIssue(row: BootRow) {
+  if (row.value.kind === "row") {
+    const { entry, status: progress } = projectProperty(row.value.row);
+    const { errors: _errors, description: _description, commentText: _comments, ...issue } = entry;
+    row.value = { kind: "json", json: JSON.stringify(issue), status: issue.status, progress };
+  }
+  return row.value;
+}
 
 /** Revision and rows are read together in one SQLite snapshot. Progress follows the same changed keys as the feed. */
 export function propertyFeed(
@@ -14,7 +35,8 @@ export function propertyFeed(
   },
 ) {
   let countedThrough = 0;
-  let cachedIssues: { revision: number; body: string } | undefined;
+  let cachedBoot: { revision: number; rows: BootRow[]; list?: IssueList } | undefined;
+  let configuredRows: { revision: number; rows: SnapshotRow[] } | undefined;
   const counts = { pending: 0, error: 0, complete: 0 };
   const statusByKey = new Map<string, ReturnType<typeof projectProperty>["status"]>();
   function count(key: string, status?: ReturnType<typeof projectProperty>["status"]) {
@@ -31,10 +53,9 @@ export function propertyFeed(
     completed: counts.complete + counts.error,
     errors: counts.error,
   });
-  function snapshot(revision: number): PropertyEntries {
+  function snapshot(revision: number, rows = store.propertyRows(boards())): PropertyEntries {
     statusByKey.clear();
     counts.pending = counts.error = counts.complete = 0;
-    const rows = store.propertyRows(boards());
     const entries = Object.fromEntries(rows.map((row) => {
       const { entry, status } = projectProperty(row);
       count(row.key, status);
@@ -43,27 +64,65 @@ export function propertyFeed(
     countedThrough = revision;
     return entries;
   }
+  const boot = () => read(() => {
+    const { revision } = store.revision();
+    if (cachedBoot?.revision === revision) {
+      onBootCache?.(true);
+      return cachedBoot;
+    }
+    // Capture immutable rows and membership under the cursor. Project only the first board before sending its frame.
+    const snapshotRows = configuredRows?.revision === revision ? configuredRows.rows : store.propertyRows(boards());
+    configuredRows = undefined;
+    const rows: BootRow[] = snapshotRows.map((row) => ({
+      key: row.key, boards: row.boards, value: { kind: "row", row },
+    }));
+    cachedBoot = { revision, rows };
+    onBootCache?.(false);
+    return cachedBoot;
+  });
   return {
     configure() {
-      cachedIssues = undefined;
+      cachedBoot = undefined;
       store.setRevisionBoards(boards());
-      read(() => snapshot(store.revision().revision));
+      read(() => {
+        const { revision } = store.revision();
+        const rows = store.propertyRows(boards());
+        snapshot(revision, rows);
+        // Boot can reuse the rows read to initialize progress while this revision is still current.
+        configuredRows = { revision, rows };
+      });
     },
     revision: () => store.revision().revision,
-    issues: () => read(() => {
-      const { revision } = store.revision();
-      if (cachedIssues?.revision === revision) {
-        onBootCache?.(true);
-        return cachedIssues;
+    issues(): IssueList {
+      const current = boot();
+      if (current.list) return current.list;
+      statusByKey.clear();
+      counts.pending = counts.error = counts.complete = 0;
+      const issues = current.rows.map((row) => {
+        const { json, progress } = bootIssue(row);
+        count(row.key, progress);
+        return json;
+      });
+      countedThrough = current.revision;
+      return current.list = { revision: current.revision, body: `[${issues.join(",")}]` };
+    },
+    streamIssues({ board, visible, keys }: BootSelection) {
+      const { revision, rows } = boot();
+      function* frames() {
+        const first: string[] = [], rest: BootRow[] = [];
+        for (const row of rows) {
+          if (keys.has(row.key) || (row.boards.includes(board) && visible(bootIssue(row).status)))
+            first.push(bootIssue(row).json);
+          else rest.push(row);
+        }
+        yield `{"kind":"initial","total":${rows.length},"issues":[${first.join(",")}]}\n`;
+        for (let offset = 0; offset < rest.length; offset += ISSUE_BATCH_SIZE) {
+          const batch = rest.slice(offset, offset + ISSUE_BATCH_SIZE).map((row) => bootIssue(row).json);
+          yield `{"kind":"batch","issues":[${batch.join(",")}]}\n`;
+        }
       }
-      // The boot cursor covers enrichment too, so the first poll can start at this exact revision.
-      const issues = Object.values(snapshot(revision)).map(
-        ({ errors: _errors, description: _description, commentText: _comments, ...issue }) => issue,
-      );
-      cachedIssues = { revision, body: JSON.stringify(issues) };
-      onBootCache?.(false);
-      return cachedIssues;
-    }),
+      return { revision, frames: frames() };
+    },
     poll: (after = 0): PropertyPoll => read(() => {
       const { revision, minRevision } = store.revision();
       const health = sync();

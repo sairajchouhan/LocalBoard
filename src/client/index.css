@@ -298,7 +298,7 @@
    "Loading…" fading in under it after about 8.8s (its body.loadingText class at 8s, then a .8s transition delayed .8s).
    The panel takes the real <main>'s box (App.tsx Shell: 244px sidebar, my-2 mr-2 above the 28px status bar, rounded-xl,
    0.5px --frame border, --panel, --frame-shadow), so the app replaces it without a jump. boot-shell.ts adds body.loaded
-   (opacity 0 over .1s) and removes it. Colours of the logo are Linear's --content-color. */
+   and removes it, fading it out over .1s if the logo has appeared. Colours of the logo are Linear's --content-color. */
 :root {
   --boot-sidebar: 244px;
   --boot-logo: #b0b5c0;

@@ -219,12 +219,10 @@ type SyncEffects = {
   reopenComposer: (draft: IssueDraft) => void;
 };
 let loaded: {
-  remote: Issue[];
   inJira: Map<string, Issue>;
   writable: boolean;
   effects?: SyncEffects;
 } = {
-  remote: [],
   inJira: new Map(),
   writable: false,
 };
@@ -237,14 +235,14 @@ function install(changes: LocalChange[], issues: Map<string, Issue>, full: Map<s
  *  `remote`) and takes the saved key moves. Call after resetLocalEdits, before the issues are set. */
 export function restartSync(
   local: Pick<LocalState, "changes" | "keys">,
-  remote: Issue[],
+  inJira: Map<string, Issue>,
   issues: Map<string, Issue>,
   full: Map<string, Full>,
   writable: boolean,
   effects: SyncEffects,
 ) {
   writes.reset();
-  loaded = { remote, inJira: new Map(remote.map((i) => [i.key, i])), writable, effects };
+  loaded = { inJira, writable, effects };
   install(local.changes, issues, full);
   writes.restoreKeys(local.keys);
 }
@@ -261,11 +259,11 @@ export function resumeSync(saved: LocalChange[]) {
             (change) =>
               (!keys || keys.has(change.key)) &&
               change.issue &&
-              (change.created || loaded.remote.some((i) => i.key === change.key)),
+              (change.created || loaded.inJira.has(change.key)),
           )
           .map(async (change): Promise<[string, Side, Side]> => {
             const after = snapshot(change.key),
-              known = loaded.remote.find((i) => i.key === change.key),
+              known = loaded.inJira.get(change.key),
               f = after.full;
             const full = f && {
               ...f,
@@ -330,7 +328,7 @@ export function resumeSync(saved: LocalChange[]) {
                 const response = await fetch("/api/issues");
                 if (!response.ok) throw new Error("Could not read issues for pending Jira writes");
                 const remote: Issue[] = await response.json();
-                loaded = { ...loaded, remote, inJira: new Map(remote.map(i => [i.key, i])) };
+                loaded = { ...loaded, inJira: new Map(remote.map(i => [i.key, i])) };
               }
               // The copy read back may lack what this tab changed since (a document draft put back): that stays.
               const merged = withOwnChanges(changes).filter((c) => claimed.has(c.key));

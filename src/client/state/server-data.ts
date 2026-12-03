@@ -16,6 +16,7 @@ import { get, set, subscribe, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
 import { forgetBootSearchText } from "./search-text";
+import { readIssueBoot } from "./issue-boot";
 
 /** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
 export const pollDelay = (failed: boolean, pending = 0, connected = false): number | false =>
@@ -33,6 +34,13 @@ type MirrorEffects = {
   selectFallbackBoard: (id: number) => void;
 };
 let mirrorEffects: MirrorEffects | undefined;
+let issueBoot: Promise<void> | undefined;
+
+export function holdIssueBoot(pending: Promise<void>) {
+  issueBoot = pending;
+  const clear = () => { if (issueBoot === pending) issueBoot = undefined; };
+  void pending.then(clear, clear);
+}
 export function startPoll(effects: MirrorEffects) {
   if (mirrorEffects) void refetchProperties();
   else {
@@ -123,6 +131,7 @@ function listen() {
 /** Boards added or removed on the server since load, by this tab or another: the list, the new boards' issues (a removed
  *  board's leave), and their default view. */
 async function refreshBoards() {
+  if (issueBoot) await issueBoot;
   const [boards, remote] = await Promise.all([
     json<Board[]>("/api/boards"),
     fetchIssueList(),
@@ -192,10 +201,12 @@ export const fetchIssueList = () => queryClient.fetchQuery({
     return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
   },
 });
+export const fetchBoardIssueBoot = async (path: string) =>
+  readIssueBoot(await read(path, AbortSignal.timeout(15_000)));
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
 const json = async <T>(path: string): Promise<T> => (await read(path)).json();
-async function read(path: string): Promise<Response> {
-  const response = await fetch(path);
+async function read(path: string, signal?: AbortSignal): Promise<Response> {
+  const response = await fetch(path, { signal });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.error === "string" ? body.error : `Could not load ${path}`);
@@ -204,6 +215,7 @@ async function read(path: string): Promise<Response> {
 }
 /** One property poll; the poll query schedules the next. */
 async function fetchProperties(): Promise<PropertyProgress> {
+  if (issueBoot) await issueBoot;
   const { mirrorRevision } = get();
   const after = mirrorRevision > 0 && !needsPropertySnapshot() ? `?after=${mirrorRevision}` : "";
   const res = await fetch(`/api/properties${after}`);
@@ -214,6 +226,7 @@ async function fetchProperties(): Promise<PropertyProgress> {
 type LegacyPropertyPoll = { kind?: undefined; entries: PropertyEntries; progress: PropertyProgress; sync?: SyncHealth };
 
 export function applySseDelta(delta: SseDeltaPayload): "applied" | "stale" | "gap" {
+  if (issueBoot) return "gap";
   const current = get().mirrorRevision;
   if (delta.revision < current) return "stale";
   if (
@@ -297,6 +310,7 @@ const fullPath = (key: string) => `/api/issues/${encodeURIComponent(key)}`;
  *  unreachable), so a passing failure is never told as not found (BJ-355). Asks while one read is out share it; the last
  *  read's outcome is kept (`gcTime`), as `keptOutcome` reads it with no observer. */
 export async function keptIssue(key: string): Promise<Issue | undefined> {
+  if (!get().issues.has(key) && issueBoot) await issueBoot;
   if (!get().issues.has(key) && !(await queryClient.fetchQuery({ queryKey: keptKey(key), queryFn: () => readKept(key), gcTime: Infinity })))
     return undefined;
   return get().issues.get(key);

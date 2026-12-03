@@ -63,6 +63,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     },
     issues: {
       list: mirror.issues,
+      stream: mirror.streamIssues,
       searchText: mirror.searchText,
       search: createJiraIssueSearch({ read: jira, configuredBoards: () => mirror.BOARDS }),
       detail: mirror.issue,

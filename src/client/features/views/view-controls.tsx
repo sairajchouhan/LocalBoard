@@ -2,9 +2,9 @@ import { lazyLoadable } from "@/client/lib/lazy-loadable";
 import { loadable } from "@/client/lib/loadable";
 import { type Issue, type Board } from "@/shared/issue-model";
 import { showNotification } from "@/client/state/app-notifications";
-import { useActiveView, useOverlayFilters, saveOverlayToView } from "./saved-views";
-import { clearFilters, resetDisplay, setDisplay, updateRule } from "./view-settings";
-import { useBoardHasEstimates, useViewSettings } from "./view-preferences";
+import { useActiveView, useOverlayFilters } from "./saved-views";
+import { saveOverlayToView, ui } from "@/client/features/navigation/app-navigation";
+import { clearFilters, resetDisplay, setDisplay, updateRule, useBoardHasEstimates, useViewSettings, saveDefault } from "./view-settings";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { viewShortcutId } from "./view-shortcut";
 import { createToolbarView } from "./view-toolbar-actions";
@@ -34,8 +34,6 @@ import { shortcutTitle, type Keys } from "@/client/components/keycap";
 import { GROUPING_ACTION, ORDERING_ACTION, estimateChoices, groupingOptions, orderingOptions } from "./view-choices";
 import { shortDate } from "@/client/lib/due-date";
 import { ME, timed, useStore } from "@/client/state/store";
-import { ui } from "@/client/features/navigation/app-navigation";
-import { saveDefault } from "./view-settings";
 import {
   canOrderGroups,
   defaultDisplay,

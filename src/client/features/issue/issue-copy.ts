@@ -2,8 +2,7 @@ import { type Full, type Issue } from "@/shared/issue-model";
 import { ME, get, statusOf } from "@/client/state/store";
 import { actions } from "@/client/state/issue-actions";
 import { issueURL } from "./issue-urls";
-import { loadFull } from "@/client/state/server-data";
-import { loadSearchText } from "@/client/state/search-text";
+import { loadFull, loadSearchText } from "@/client/state/server-data";
 import { issueDescription } from "@/shared/issue-search-text";
 import { isLocalIssue } from "@/client/state/local-edits";
 import { COPY_FAILED, showNotification, type Notification } from "@/client/state/app-notifications";
@@ -310,7 +309,7 @@ export async function issueText(kind: CopyKind, issue: Issue, url = issueURL(iss
     if (!get().full.has(issue.key)) throw new Error("Issue details unavailable");
   }
   if (needsDescription(kind, issue)) await loadSearchText();
-  return textOf(kind, issue, url);
+  return textOf(kind, get().issues.get(issue.key) ?? issue, url);
 }
 
 /** The same URL clipboard feedback for mirrored and cross-project relation rows. */

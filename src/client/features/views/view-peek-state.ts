@@ -1,5 +1,4 @@
-import { useSyncExternalStore } from "react";
-import { get, subscribe, type State } from "@/client/state/store";
+import { get, set, subscribe, useStore, type State } from "@/client/state/store";
 import { onActionMenuOpen } from "@/client/components/open-action-menus";
 import { loadFull } from "@/client/state/server-data";
 
@@ -63,20 +62,16 @@ export function peekClosesFor(peek: NonNullable<Peek>, s: State, board: number):
   );
 }
 
-let peek: Peek = null;
-let board = 0;
-const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 
 function update(next: Peek) {
-  if (next === peek) return;
-  const was = peek;
-  peek = next;
+  const was = get().peek;
+  if (next === was) return;
+  set({ peek: next });
   // Linear's peek hydrates the issue it shows (`wv(t.hydrate())`) for its description.
   if (next && next.key !== was?.key && !get().fullErrors.get(next.key)) void loadFull(next.key);
   if (!was && next) start();
   if (was && !next) stop?.();
-  listeners.forEach((l) => l());
 }
 
 /** Adds a listener where the target can take one (unit tests run without a DOM), and returns its removal. */
@@ -88,9 +83,9 @@ function listen(target: EventTarget | undefined, type: string, fn: (e: KeyboardE
 
 /** While the peek is open: Space's release, Escape, store changes and an opening action menu can close it. */
 function start() {
-  board = get().board;
+  const board = get().board;
   const keyUp = (e: KeyboardEvent) => {
-    if (e.key === " ") update(peekKeyUp(peek, Date.now()));
+    if (e.key === " ") update(peekKeyUp(get().peek, Date.now()));
   };
   // Capture on window, so Escape closes the peek before anything else (clearing the selection) sees it: Linear's
   // `C("Escape", e => { d && (e.preventDefault(), e.stopPropagation(), m(!1)) })`.
@@ -102,7 +97,8 @@ function start() {
   };
   const blur = () => update(null);
   const unsubscribe = subscribe(() => {
-    if (peek && peekClosesFor(peek, get(), board)) update(null);
+    const state = get();
+    if (state.peek && peekClosesFor(state.peek, state, board)) update(null);
   });
   const unwatch = onActionMenuOpen(() => update(null));
   const unlisten = [
@@ -121,20 +117,20 @@ function start() {
 
 /** Space on `key` (the focused or hovered item): opens the peek on it, or closes the open one. */
 export function togglePeek(key: string | undefined) {
-  update(peekKeyDown(peek, key, Date.now()));
+  update(peekKeyDown(get().peek, key, Date.now()));
 }
 /** Focus moved to `key` (j/k, or the pointer entering a card): an open peek follows it. */
 export function followPeek(key: string) {
+  const { peek } = get();
   if (peek && peek.key !== key) update({ ...peek, key });
 }
 export function closePeek() {
   update(null);
 }
 /** Linear's `isPeekMounted`. */
-export const isPeekOpen = () => peek !== null;
+export const isPeekOpen = () => get().peek !== null;
 /** The peeked issue's key, read once (keys and tests); components use `usePeekKey`. */
-export const peekKeyOf = () => peek?.key ?? null;
+export const peekKeyOf = () => get().peek?.key ?? null;
 
-const subscribePeek = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
 /** The peeked issue's key, or null while the peek is closed. */
-export const usePeekKey = () => useSyncExternalStore(subscribePeek, peekKeyOf, peekKeyOf);
+export const usePeekKey = () => useStore((s) => s.peek?.key ?? null);

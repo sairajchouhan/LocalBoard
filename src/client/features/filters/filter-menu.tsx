@@ -5,7 +5,7 @@ import { Icon, type IconName } from "@/client/components/icons";
 import { Menu } from "@/client/components/menu";
 import { ui } from "@/client/features/navigation/app-navigation";
 import { datePresets, FieldValues, Path, PresetRow, PropertyFilter, useFieldFilter } from "./property-filter";
-import { useBoardHasEstimates } from "@/client/features/views/view-preferences";
+import { useBoardHasEstimates } from "@/client/features/views/view-settings";
 
 import { type Field } from "@/shared/view-model";
 

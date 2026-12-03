@@ -1,3 +1,5 @@
+import { isMyIssues } from "@/client/features/navigation/navigation";
+import { useSearchText } from "@/client/state/server-data";
 /** A board's view settings: filters, display, scope, hidden and collapsed groups.
  *
  * Callers say what they want ("remove this rule", "clear filters", "hide this group"); this module decides where
@@ -7,14 +9,15 @@
  * preferences. While the view editor is open, everything goes to the editor's draft. Any other board's settings are its
  * own preferences, which hold no filter.
  */
-import { get, set } from "@/client/state/store";
+import { boardPreferenceKey, get, set, storedViewPreferences, useStore, effectiveViewSettings } from "@/client/state/store";
 import { navigate, setOverlay, setViewDraft } from "@/client/features/navigation/app-navigation";
-import { savedViewData, viewError } from "./saved-view-data";
-import { boardPreferenceKey, storedViewPreferences, viewSettings } from "./view-preferences";
+import { savedViewData, viewError } from "./saved-views";
 import { saveDefaults } from "@/client/state/browser-preferences";
 import {
   defaultDisplay,
   defaultPreferences,
+  hasContentFilter,
+  hasEstimates,
   collapseAllFrom,
   resetDisplayPreferences,
   storedGroupOrder,
@@ -121,3 +124,21 @@ export async function saveDefault(board: number) {
     set({ perf: "Could not save your default in this browser" });
   }
 }
+
+/** The settings the view controls show and edit. Inside a saved view, `filters` is only its overlay. */
+export const viewSettings = (board: number, s = get()) =>
+  (board === s.board ? s.viewPreferences : null) ?? storedViewPreferences(s, board);
+export const useViewSettings = (board: number) => useStore((s) => viewSettings(board, s));
+/** The settings the issues are selected with. Inside a saved view, `filters` is its base AND its overlay. */
+export { effectiveSettings } from "@/client/state/store";
+export function useEffectiveSettings(board: number) {
+  const settings = useStore((s) => effectiveViewSettings(s, board));
+  const finding = useStore((s) => s.board === board && (s.findInView || !!s.query));
+  const usesText = finding || hasContentFilter(settings.filters);
+  useSearchText(usesText);
+  return settings;
+}
+/** Whether the issues a board shows carry estimates: My issues shows every board's. */
+const estimates = (s: State, board: number) => hasEstimates(s.issues, board === s.board && isMyIssues(s) ? undefined : board);
+export const boardHasEstimates = (board: number) => estimates(get(), board);
+export const useBoardHasEstimates = (board: number) => useStore((s) => estimates(s, board));

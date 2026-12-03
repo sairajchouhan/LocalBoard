@@ -19,7 +19,7 @@ import {
 } from "./description-versions";
 import type { Actor, PropertyActivity } from "./issue-activity";
 import { absoluteDate, fullTime } from "./issue-dates";
-import { useIssueHistory } from "./use-issue-history";
+import { useIssueHistory } from "@/client/state/issue-history-query";
 import "./description-history.css";
 
 /** Linear's history dialog width (`uo.widths.xxlarge`, startup-entry). */

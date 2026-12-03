@@ -90,6 +90,36 @@ test("confirmed read/unread mark survives a failed feed refetch without snapping
   }
 });
 
+test("a pre-mark inbox read cannot replace the confirmed page or its reload seed", async () => {
+  const started = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<Feed>();
+  let reads = 0;
+  const { store, queryClient, storage } = harness({
+    send: async () => ({}),
+    fetchPage: async () => {
+      if (++reads > 1) throw new Unreachable(new Error("offline"));
+      started.resolve();
+      return late.promise;
+    },
+  });
+  const feed = store.feed("all");
+  const unsubscribe = feed.subscribe(() => {});
+  try {
+    const read = feed.refetch({ cancelRefetch: false });
+    await started.promise;
+    await store.markRead([row(1, true)], true);
+    late.resolve({ unseen: 0, items: [row(1, true)], more: false, writable: true });
+    await read;
+    await late.promise;
+    expect(queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"])?.pages[0]?.items[0]?.unread).toBe(false);
+    const saved: Feed = JSON.parse(storage.get("feed-all")!);
+    expect(saved.items[0]?.unread).toBe(false);
+    expect(store.pendingCount()).toBe(0);
+  } finally {
+    unsubscribe();
+  }
+});
+
 test("pendingCount tracks unconfirmed offline marks and retryNow wakes waiting retries immediately", async () => {
   let attempts = 0;
   const { store } = harness({

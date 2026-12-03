@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { commentAnchor, unreadCount, type InboxItem } from "@/shared/inbox-model";
 import { clearedComments, visitClears } from "@/shared/inbox-visit";
-import { statusOf as issueStatusOf, get, set, useStore, issueBoardId, subscribe as onStore, type State } from "@/client/state/store";
+import { queryClient, statusOf as issueStatusOf, get, set, useStore, issueBoardId, subscribe as onStore, type State } from "@/client/state/store";
 import { keepIssue, keptOutcome, subscribeKept } from "@/client/state/server-data";
-import { queryClient } from "@/client/state/query-client";
 import { navigate, router, showAnchorSoon, ui } from "@/client/features/navigation/app-navigation";
-import { createInboxStore, type Category, type DeleteConfirmation, type Feed } from "@/client/state/inbox-store";
+import { createInboxStore, type Category, type Feed } from "@/client/state/inbox-store";
 import type { InfiniteData } from "@tanstack/query-core";
 import { writeStored } from "@/client/state/stored-state";
 import { readStored } from "@/client/lib/browser-storage";
@@ -59,16 +58,8 @@ async function send(body: object) {
 }
 
 /** The bulk delete waiting for Linear's confirmation dialog (R3-inbox-D6); the inbox screen renders it. */
-type Confirmation = DeleteConfirmation & { answer: (ok: boolean) => void };
-let confirmation: Confirmation | null = null;
-const confirmListeners = new Set<() => void>();
-const subscribeConfirmation = (l: () => void) => (
-  confirmListeners.add(l),
-  () => void confirmListeners.delete(l)
-);
-/** The question waiting for an answer, if any. */
-export const pendingConfirmation = () => confirmation;
-export const useConfirmation = () => useSyncExternalStore(subscribeConfirmation, pendingConfirmation);
+export const pendingConfirmation = () => get().inboxConfirmation;
+export const useConfirmation = () => useStore((s) => s.inboxConfirmation);
 
 /** How reading the issue of a notification shown on its own went (`missingIssueNote` words it). */
 export function useKeptOutcome(key: string) {
@@ -111,6 +102,7 @@ function openInboxRow(item: InboxItem, open: "side" | "page") {
 
 export const inbox = createInboxStore({
   queryClient,
+  scope: () => get().namespace,
   get,
   set,
   ui,
@@ -129,8 +121,8 @@ export const inbox = createInboxStore({
     );
   },
   send,
-  fetchPage: async (query) => {
-    const res = await fetch(`/api/inbox${query.size ? `?${query}` : ""}`).catch((cause) => {
+  fetchPage: async (query, signal) => {
+    const res = await fetch(`/api/inbox${query.size ? `?${query}` : ""}`, { signal }).catch((cause) => {
       throw new Unreachable(cause);
     });
     if (!res.ok)
@@ -156,16 +148,16 @@ export const inbox = createInboxStore({
   },
   confirm: (question) =>
     new Promise((resolve) => {
-      confirmation?.answer(false);
-      confirmation = {
-        ...question,
-        answer: (ok) => {
-          confirmation = null;
-          confirmListeners.forEach((l) => l());
-          resolve(ok);
+      pendingConfirmation()?.answer(false);
+      set({
+        inboxConfirmation: {
+          ...question,
+          answer: (ok) => {
+            set({ inboxConfirmation: null });
+            resolve(ok);
+          },
         },
-      };
-      confirmListeners.forEach((l) => l());
+      });
     }),
 });
 /** The issue open in the inbox's pane, if any. */

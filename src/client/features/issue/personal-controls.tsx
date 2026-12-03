@@ -75,8 +75,7 @@ import {
 } from "@/shared/view-model";
 import { clearPriorityRow, statuses, projectChoices } from "@/shared/board-catalog";
 import { canNest, epicLocked, epicOf, epicPatch, isEpic, parentOf } from "@/shared/epics";
-import { setDisplay, setOnlyRule, updateRule } from "@/client/features/views/view-settings";
-import { useViewSettings } from "@/client/features/views/view-preferences";
+import { setDisplay, setOnlyRule, updateRule, useViewSettings } from "@/client/features/views/view-settings";
 
 export { MenuSurface as Modal } from "@/client/components/menu-surface";
 import { MenuSurface as Modal } from "@/client/components/menu-surface";

@@ -11,7 +11,8 @@ import { useEffect, useState } from "react";
 import { VIEW_SHORTCUT_IDS, viewShortcutId } from "@/client/features/views/view-shortcut";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
 import { GROUPING_ACTION, ORDERING_ACTION } from "@/client/features/views/view-choices";
-import { activeView, saveOverlayToView } from "@/client/features/views/saved-views";
+import { activeView } from "@/client/features/views/saved-views";
+import { saveOverlayToView, backToInbox, navigate, openIssueByKey, ui, pageURL } from "@/client/features/navigation/app-navigation";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { boardView, filterCount, groupStep, groupVisibility, visibleOrder } from "@/shared/view-model";
 import { collapseTarget } from "@/client/features/views/group-collapse";
@@ -24,11 +25,9 @@ import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId
 import { actions, beginCreate, beginCreateInView } from "@/client/state/issue-actions";
 import { currentKey } from "@/client/state/browser-outbox";
 import { redoEdit, undoEdit } from "@/client/state/undo-actions";
-import { backToInbox, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { dropPlan } from "@/client/routes/board-drop";
-import { clearFilters, setDisplay, toggleAllCollapsed, toggleCollapsed, updateRule } from "@/client/features/views/view-settings";
-import { viewSettings } from "@/client/features/views/view-preferences";
+import { clearFilters, setDisplay, toggleAllCollapsed, toggleCollapsed, updateRule, viewSettings } from "@/client/features/views/view-settings";
 import { copyIssue, PAGE_URL_COPIED, type CopyKind } from "@/client/features/issue/issue-copy";
 import { codeBlockBindings, editorBindings } from "@/client/features/editor/editor-bindings";
 import { Dialog } from "@/client/components/dialog";
@@ -374,7 +373,7 @@ export const shortcuts: Shortcut[] = [
     id: "sidebar",
     name: "Toggle left sidebar",
     // Linear's `[`: `${sidebarCollapsed ? "Expand" : "Collapse"} navigation sidebar`.
-    label: () => `${ui.getSnapshot().context.sidebarHidden ? "Expand" : "Collapse"} navigation sidebar`,
+    label: () => `${get().sidebarHidden ? "Expand" : "Collapse"} navigation sidebar`,
     group: "Navigation",
     hotkey: "[",
     // Below 768px the sidebar opens over the page instead (Linear's Menu button).

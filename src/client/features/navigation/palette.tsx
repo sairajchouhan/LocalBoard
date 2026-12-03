@@ -2,8 +2,8 @@ import { compareText } from "@/shared/compare";
 import { DocumentGlyph } from "@/client/features/issue/document-glyph";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { type Issue } from "@/shared/issue-model";
-import { useActiveView, useOverlayFilters, saveOverlayToView } from "@/client/features/views/saved-views";
-import { createViewDraft, editViewDraft, duplicateViewDraft } from "@/client/features/views/saved-view-data";
+import { useActiveView, useOverlayFilters, createViewDraft, editViewDraft, duplicateViewDraft } from "@/client/features/views/saved-views";
+import { saveOverlayToView, navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
@@ -14,12 +14,10 @@ import { Icon, StatusIcon, TypeDot, type IconName } from "@/client/components/ic
 import { get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
 import { Text } from "@/client/components/text";
 import { currentKey } from "@/client/state/browser-outbox";
-import { navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnHover, ui } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { peopleOf } from "@/shared/people";
 import { filterCount, type Display } from "@/shared/view-model";
-import { boardHasEstimates, useViewSettings } from "@/client/features/views/view-preferences";
-import { setDisplay } from "@/client/features/views/view-settings";
+import { boardHasEstimates, useViewSettings, setDisplay } from "@/client/features/views/view-settings";
 import {
   GROUPING_ACTION,
   ORDERING_ACTION,
@@ -72,7 +70,7 @@ import type { SmartLinkDetails } from "@/shared/smart-link";
 import { IssuePeek } from "@/client/features/issue/issue-peek";
 import { copyIssue } from "@/client/features/issue/issue-copy";
 import { useJiraSearch } from "./jira-search";
-import { useSearchText } from "@/client/state/search-text";
+import { useSearchText } from "@/client/state/server-data";
 import { SearchFilterBar } from "./search-filter-bar";
 import {
   groupPriority,
@@ -703,8 +701,8 @@ function IssueRows({
   });
   const [searches] = useState(recentSearches);
   const searching = !!q.trim() || filters.length > 0;
-  const { status: localText, entries: searchText } = useSearchText();
-  const results = useMemo(() => (searching ? matchIssues(issues, q, ordering, searchText) : []), [searching, q, issues, ordering, searchText]);
+  const localText = useSearchText();
+  const results = useMemo(() => (searching ? matchIssues(issues, q, ordering) : []), [searching, q, issues, ordering]);
   const named = pastedIn(q, site);
   const namedKey = pastedKey(named);
   const useJira = jira && named?.kind !== "elsewhere";
@@ -921,10 +919,10 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
   const site = useStore((s) => s.site);
   const pasted = pastedIn(q, site);
   const lifted = pastedKey(pasted);
-  const { entries: searchText } = useSearchText();
+  useSearchText();
   const results = useMemo(
-    () => (q.trim() ? matchIssues(issues, q, undefined, searchText).filter((i) => i.key !== lifted) : []),
-    [q, issues, lifted, searchText],
+    () => (q.trim() ? matchIssues(issues, q).filter((i) => i.key !== lifted) : []),
+    [q, issues, lifted],
   );
 
   const command = (entry: (typeof shortcuts)[number]): Cmd => {

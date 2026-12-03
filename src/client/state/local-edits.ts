@@ -1,3 +1,5 @@
+import { replaceEqualDeep } from "@tanstack/query-core";
+import type { SearchText } from "@/shared/issue-search-text";
 import {
   copyFullField,
   copyIssueField,
@@ -46,8 +48,8 @@ const changedKeys = new Set<string>(),
 const needsFullRefresh = new Set<string>();
 /** Local edits per issue in this tab, so a slow read can tell whether the issue was edited meanwhile. */
 const editCounts = new Map<string, number>();
-/** The last property-poll entry per issue, so an unchanged one costs nothing. */
-const lastProperties = new Map<string, string>();
+/** Issues whose live projection supplied search text (including an empty description). */
+const withPropertyText = new Set<string>();
 const heldEntries = new Set<string>(),
   heldRemovals = new Set<string>(),
   heldFullRefreshes = new Set<string>();
@@ -202,8 +204,7 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
   for (const [key, entry] of Object.entries(entries)) {
     const issue = state.issues.get(key);
     heldRemovals.delete(key);
-    const signature = JSON.stringify(entry);
-    if (issue && lastProperties.get(key) === signature) continue;
+    withPropertyText.add(key);
     const { errors: _errors, ...extra } = entry;
     const patch: Partial<Issue> = extra;
     // The row is the mirror's whole projection: a mirrored field it no longer sends (a parent, priority or estimate cleared in
@@ -224,19 +225,16 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
         else {
           heldEntries.delete(key);
           (issues ??= new Map(state.issues)).set(key, extra);
-          lastProperties.set(key, signature);
         }
       }
       continue;
     }
     heldEntries.delete(key);
     const refreshWasHeld = heldFullRefreshes.delete(key);
-    lastProperties.set(key, signature);
     // Edited in Jira: the cached description and comments are stale, so a later edit would overwrite Jira's newer text.
     if (state.writable && state.full.has(key) && extra.updated && (refreshWasHeld || extra.updated !== issue.updated)) {
       // With a local edit still unsent, look again once its write lands (the write's refresh notifies), or the change is never read (R2-D1).
       if (fullFields.get(key)?.size) {
-        lastProperties.delete(key);
         heldFullRefreshes.add(key);
       }
       else stale.push(key);
@@ -247,14 +245,15 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
       delete extra.statusSince;
       delete extra.started;
     }
-    (issues ??= new Map(state.issues)).set(key, { ...issue, ...extra });
+    const next = replaceEqualDeep(issue, { ...issue, ...extra });
+    if (next !== issue) (issues ??= new Map(state.issues)).set(key, next);
   }
   // Issues deleted in Jira, or moved off every board. Writes still in flight keep theirs.
   for (const key of removed) {
     heldEntries.delete(key);
     heldFullRefreshes.delete(key);
     if (state.writable) {
-      lastProperties.delete(key);
+      withPropertyText.delete(key);
       if (createdKeys.has(key) || hasPendingWrite(key)) heldRemovals.add(key);
       else {
         heldRemovals.delete(key);
@@ -399,8 +398,10 @@ function settleRefusal(key: string, error: string, describes: boolean) {
 const sameDocument = (a: unknown, b: unknown) =>
   JSON.stringify(normalizeDocument(a as never)) === JSON.stringify(normalizeDocument(b as never));
 
-/** How many writes to each issue Jira has answered: a read of its record sent before the count moved may predate a write. */
+/** The last write Jira answered for each issue; a read started before that answer may predate the write. */
 const answeredWrites = new Map<string, number>();
+let answered = 0;
+export const writeAnswerRevision = () => answered;
 export const writesAnswered = (key: string) => answeredWrites.get(key) ?? 0;
 
 /** A boot batch can fill holes in the initial snapshot. The live tab owns any issue it has since edited or deleted. */
@@ -410,6 +411,23 @@ export function mergeBootRemainder(rows: readonly Issue[]) {
     if (!issues.has(issue.key) && !changedKeys.has(issue.key) && !writesAnswered(issue.key))
       issues.set(issue.key, issue);
   return issues;
+}
+
+/** Boot issue rows omit search text. A property entry already provided authoritative text, including clears. */
+export function mergeBootSearchText(entries: ReadonlyMap<string, SearchText>) {
+  const state = get();
+  let issues: Map<string, Issue> | undefined;
+  for (const [key, [description, commentText]] of entries) {
+    if (withPropertyText.has(key)) continue;
+    const issue = state.issues.get(key);
+    if (!issue || createdKeys.has(key)) continue;
+    const fields = localFields.get(key);
+    const desc = fields?.has("description") ? issue.description : issue.description ?? description;
+    const comments = fields?.has("commentText") ? issue.commentText : issue.commentText ?? commentText;
+    if (desc === issue.description && comments === issue.commentText) continue;
+    (issues ??= new Map(state.issues)).set(key, { ...issue, description: desc, commentText: comments });
+  }
+  set({ ...(issues && { issues }), searchTextStatus: "ready" });
 }
 
 /** Takes Jira's copy of what Jira owns, once no later write for the issue waits. `force` rolls a failed write back; a refused
@@ -423,11 +441,11 @@ export function adoptJira(
   describes = false,
 ): string | undefined {
   if (result.issue === undefined) {
-    if (!result.error) answeredWrites.set(key, writesAnswered(key) + 1);
+    if (!result.error) answeredWrites.set(key, ++answered);
     if (force && result.error) settleRefusal(key, result.error, describes);
     return;
   }
-  answeredWrites.set(key, writesAnswered(key) + 1);
+  answeredWrites.set(key, ++answered);
   const refusal = refusals.get(key);
   if (refusal !== undefined) {
     refusals.delete(key);
@@ -448,6 +466,7 @@ export function adoptJira(
     return;
   }
   if (!issue) return;
+  withPropertyText.add(key);
   if (result.full)
     result.issue.attachments = uploadedAttachments(key, result.full, issue.attachments);
   const local = localFields.get(key) ?? new Set<IssueField>(),
@@ -459,7 +478,7 @@ export function adoptJira(
     local.delete(field);
   }
   localFields.set(key, local);
-  const next: Issue = { ...issue, ...fields };
+  const next: Issue = { ...issue, ...fields, commentText: result.issue.commentText };
   // A rejected write's Activity entries go with it.
   if (result.error && issue.activity) {
     const activity = rollbackActivity(issue.activity, issue, fields, ME.id);
@@ -553,7 +572,7 @@ export function renameIssue(from: string, to: string) {
   }
   if (changedKeys.delete(from)) changedKeys.add(to);
   createdKeys.delete(from);
-  lastProperties.delete(from);
+  withPropertyText.delete(from);
   return { issues, full };
 }
 /** Keeps local field ownership for ops still queued on `key` after a split create rekey, so polls, opens, and reloads
@@ -600,7 +619,7 @@ export function resetLocalEdits() {
   fullFields.clear();
   needsFullRefresh.clear();
   refusals.clear();
-  lastProperties.clear();
+  withPropertyText.clear();
   heldEntries.clear();
   heldRemovals.clear();
   heldFullRefreshes.clear();
@@ -613,7 +632,7 @@ export function installChanges(
   changes: LocalChange[],
   issues: Map<string, Issue>,
   full: Map<string, Full>,
-  inJira: Map<string, Issue>,
+  inJira: ReadonlyMap<string, Issue>,
   writable: boolean,
 ) {
   return changes.filter((change) => {

@@ -480,18 +480,34 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     void run();
   }
 
-  async function claimClosed(fn: (claimed: Set<string>, changes: LocalChange[]) => Promise<void>): Promise<void> {
+  let retryClaim: unknown;
+  async function claimClosed<T>(
+    prepare: (live: Set<string>) => Promise<T>,
+    adopt: (claimed: Set<string>, changes: LocalChange[], baseline: T) => Promise<void>,
+  ): Promise<void> {
+    clock.clearTimeout(retryClaim);
+    let retry = false;
     await tabs.exclusive!(async (live) => {
+      // Read before transferring durable ownership. A failed read leaves the edits available to any open tab.
+      const prepared = await prepare(live).then((value) => ({ value }), () => undefined);
+      if (!prepared) {
+        retry = true;
+        return;
+      }
       const { claimed, changes } = await tabs.claim(live);
-      await fn(claimed, changes);
+      await adopt(claimed, changes, prepared.value);
     });
+    if (retry) {
+      retryClaim = clock.setTimeout(() => void claimClosed(prepare, adopt), UNREACHABLE_WAIT);
+      return;
+    }
     // A tab that still looks open may be the page a reload replaced, letting go of its lock a moment after this page
     // claimed: once it closes, what it saved is this tab's to send, not left until the next load (R3-relations-D2).
     if (tabs.closed)
       for (const tab of new Set(owners.values()))
         if (tab !== tabs.id && !watched.has(tab)) {
           watched.add(tab);
-          void tabs.closed(tab).then(() => claimClosed(fn));
+          void tabs.closed(tab).then(() => claimClosed(prepare, adopt));
         }
   }
 
@@ -637,9 +653,12 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     /** Forgets every tab's claim; `othersOnly` keeps which tab sends what. */
     reset(othersOnly = false) {
       othersCreating.clear();
-      if (!othersOnly) owners.clear();
+      if (!othersOnly) {
+        owners.clear();
+        clock.clearTimeout(retryClaim);
+      }
     },
-    /** Under the outbox lock, takes the saved changes of tabs that have closed and hands them to `fn`. */
+    /** Under the outbox lock, reads a baseline, then adopts the saved changes of tabs that have closed. */
     claimClosed,
   };
 }

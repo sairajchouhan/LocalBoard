@@ -27,8 +27,9 @@ import { rewriteHistory } from "./undo-history";
 import { jiraAnswered, rekeyNotification, showNotification } from "./app-notifications";
 import { returnRejectedComment } from "@/client/features/comments/rejected-comment";
 import { navigate } from "@/client/features/navigation/app-navigation";
-import { localDataOpen, queueSave, withOwnChanges } from "./local-database";
+import { localDataOpen, queueSave, storedChanges, withOwnChanges } from "./local-database";
 import { get, set } from "./store";
+import { fetchIssueList } from "./server-data";
 import { forgetSelectionCreate } from "./selection-create";
 
 /** The URLs of an issue's Jira remote links, or undefined if they can't be read. */
@@ -84,7 +85,7 @@ export function send(changes: [string, Side, Side][]) {
 }
 function applyJiraResult(...args: Parameters<typeof adoptJira>) {
   const deleted = adoptJira(...args);
-  if (deleted !== undefined) loaded.effects?.issuesDeleted([deleted]);
+  if (deleted !== undefined) syncEffects?.issuesDeleted([deleted]);
 }
 /** Applies Jira's answer to a write: new keys and comment ids, Jira's copy (or a rollback), and what to tell the user. */
 function answered({ key: sent, ops, result, created, refused, describes }: Answer) {
@@ -135,7 +136,7 @@ function answered({ key: sent, ops, result, created, refused, describes }: Answe
     applyJiraResult(other.key, { issue: other, error: result.error }, false, created);
   for (const gone of result.gone ?? []) applyJiraResult(gone, { issue: null }, false, created);
   if (refused) {
-    loaded.effects?.restoreSelection(sent);
+    syncEffects?.restoreSelection(sent);
     discard(sent);
   }
   const key = result.key ?? sent;
@@ -166,7 +167,7 @@ function discard(key: string, reopen = true) {
   // The composer comes back with what was typed, so a create Jira refuses loses nothing (R2-comments-D3), as Linear's
   // opens again on a failed submit (`restoreFailedSubmission`). Over another dialog, it comes back once that one closes.
   if (reopen && issue)
-    loaded.effects?.reopenComposer({
+    syncEffects?.reopenComposer({
       title: issue.summary,
       descriptionDoc: description ? normalizeDocument(description) : undefined,
       attachments: issue.attachments,
@@ -218,17 +219,11 @@ type SyncEffects = {
   restoreSelection: (key: string) => void;
   reopenComposer: (draft: IssueDraft) => void;
 };
-let loaded: {
-  inJira: Map<string, Issue>;
-  writable: boolean;
-  effects?: SyncEffects;
-} = {
-  inJira: new Map(),
-  writable: false,
-};
-/** Puts saved changes over Jira's copies, into `issues` and `full`; each stays with the tab that saved it. */
-function install(changes: LocalChange[], issues: Map<string, Issue>, full: Map<string, Full>) {
-  for (const change of installChanges(changes, issues, full, loaded.inJira, loaded.writable))
+let syncEffects: SyncEffects | undefined;
+
+/** Puts saved changes over Jira's copies. Each stays with the tab that saved it. */
+function install(changes: LocalChange[], issues: Map<string, Issue>, full: Map<string, Full>, inJira: ReadonlyMap<string, Issue>, writable: boolean) {
+  for (const change of installChanges(changes, issues, full, inJira, writable))
     writes.own(change.key, change.tab ?? "", change.created);
 }
 /** Starts a load over: forgets queued writes, then puts the saved changes into `issues` and `full` (Jira's copies, from
@@ -242,16 +237,16 @@ export function restartSync(
   effects: SyncEffects,
 ) {
   writes.reset();
-  loaded = { inJira, writable, effects };
-  install(local.changes, issues, full);
+  syncEffects = effects;
+  install(local.changes, issues, full, inJira, writable);
   writes.restoreKeys(local.keys);
 }
 /** Once the loaded issues are set and saving has started: sends again what Jira hasn't taken of `saved`. */
-export function resumeSync(saved: LocalChange[]) {
+export function resumeSync(saved: LocalChange[], boot: ReadonlyMap<string, Issue>) {
   // Saved local overrides are the durable outbox: whatever Jira hasn't taken yet is sent again.
   // An override for an issue Jira no longer has is not re-created; only issues made here are. Deletes are never replayed.
   // Only changes of tabs that have closed are replayed, by one tab: an open tab is still sending its own (R1-D6, R1-D7).
-  const replay = async (keys?: Set<string>, changes = saved) =>
+  const replay = async (inJira: ReadonlyMap<string, Issue>, keys?: Set<string>, changes = saved) =>
     send(
       await Promise.all(
         changes
@@ -259,11 +254,11 @@ export function resumeSync(saved: LocalChange[]) {
             (change) =>
               (!keys || keys.has(change.key)) &&
               change.issue &&
-              (change.created || loaded.inJira.has(change.key)),
+              (change.created || inJira.has(change.key)),
           )
           .map(async (change): Promise<[string, Side, Side]> => {
             const after = snapshot(change.key),
-              known = loaded.inJira.get(change.key),
+              known = inJira.get(change.key),
               f = after.full;
             const full = f && {
               ...f,
@@ -318,29 +313,27 @@ export function resumeSync(saved: LocalChange[]) {
     get().writable && navigator.locks && localDataOpen()
       ? () =>
           holdTabLock().then(() =>
-            writes.claimClosed(async (claimed, changes) => {
-              // A closed tab may have saved edits after this tab read the saved data: send and show the merged copy saved
-              // now, as a takeover later on does (sync review 3-5).
-              const saved = changes.filter((c) => claimed.has(c.key));
-              // The mirror may now hold issues created since this tab loaded. Read their Jira baseline before
-              // installing and replaying pending edits; an issue actually deleted in Jira must still stay gone.
-              if (saved.some(c => !c.created && !loaded.inJira.has(c.key))) {
-                const response = await fetch("/api/issues");
-                if (!response.ok) throw new Error("Could not read issues for pending Jira writes");
-                const remote: Issue[] = await response.json();
-                loaded = { ...loaded, inJira: new Map(remote.map(i => [i.key, i])) };
-              }
-              // The copy read back may lack what this tab changed since (a document draft put back): that stays.
-              const merged = withOwnChanges(changes).filter((c) => claimed.has(c.key));
-              const issues = new Map(get().issues),
-                full = new Map(get().full);
-              install(merged, issues, full);
-              set({ issues, full });
-              for (const key of claimed) writes.release(key);
-              await replay(claimed, merged);
-            }),
+            writes.claimClosed(
+              async (live) => {
+                const stored = await storedChanges();
+                const needsBaseline = stored?.changes.some((c) => !c.created && (!c.tab || !live.has(c.tab)));
+                const rows = needsBaseline ? (await fetchIssueList()).issues : [];
+                return new Map(rows.map((issue) => [issue.key, issue]));
+              },
+              async (claimed, changes, inJira) => {
+                if (!claimed.size) return;
+                // A local edit made while storage or Jira was being read stays on top of the claimed changes.
+                const merged = withOwnChanges(changes).filter((c) => claimed.has(c.key));
+                const { issues, full } = get();
+                const next = new Map(issues), details = new Map(full);
+                install(merged, next, details, inJira, get().writable);
+                set({ issues: next, full: details });
+                for (const key of claimed) writes.release(key);
+                await replay(inJira, claimed, merged);
+              },
+            ),
           )
       : undefined;
   setTabTakeover(takeOverClosed);
-  if (get().writable) void (takeOverClosed ? takeOverClosed() : (writes.reset(true), replay()));
+  if (get().writable) void (takeOverClosed ? takeOverClosed() : (writes.reset(true), replay(boot)));
 }

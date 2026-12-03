@@ -94,7 +94,10 @@ const writes = createOutbox(
 );
 
 // A queued write waiting on an unreachable server goes as soon as the browser is back online, not at its next 5 s try (R3-chrome-D2).
-if (typeof addEventListener === "function") addEventListener("online", () => writes.retryNow());
+if (typeof addEventListener === "function") addEventListener("online", () => {
+  writes.retryNow();
+  void takeOverClosed?.();
+});
 
 export function connectBrowserOutbox(effects: IssueWriteEffects) {
   issueEffects = effects;

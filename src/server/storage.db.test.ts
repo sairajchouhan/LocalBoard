@@ -12,7 +12,7 @@ import { createMediaCaches } from "./media-caches";
 import { createClientProfile } from "./client-profile";
 import { defaultPreferences } from "@/shared/view-model";
 import type { SavedView } from "@/shared/saved-view-model";
-import { savedViewClient } from "@/client/features/views/saved-view-client";
+import { savedViewClient } from "@/client/features/views/saved-views";
 
 const tempDirs: string[] = [];
 function tempDbPath(name: string): string {

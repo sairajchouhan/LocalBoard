@@ -2,7 +2,7 @@ import { type Issue, type Status } from "@/shared/issue-model";
 import { showNotification, INBOX_NOTIFICATION_ID } from "./app-notifications";
 import { toasts } from "@/client/components/toast-queue";
 import { NoAnswer, Unreachable } from "./jira-media";
-/** Inbox state, ordered writes and undo. Each instance owns its caches and queues; IO enters through ports. */
+/** Inbox actions, pagination, and write sequencing over the application store. */
 import {
   InfiniteQueryObserver,
   type InfiniteData,
@@ -40,6 +40,7 @@ export type InboxRow = Pick<InboxItem, "id" | "head">;
 export type DeleteConfirmation = { title: string; description: string };
 export type InboxPorts = {
   queryClient: QueryClient;
+  scope?: () => string;
   get: () => { issues: Map<string, Issue>; clock: number };
   set: (patch: { perf: string }) => void;
   ui: {
@@ -48,7 +49,7 @@ export type InboxPorts = {
   statusOf: (key: string) => Status | undefined;
   read: <T>(name: string, fallback: T) => T;
   save: (name: string, value: object) => void;
-  fetchPage: (query: URLSearchParams) => Promise<Feed>;
+  fetchPage: (query: URLSearchParams, signal: AbortSignal) => Promise<Feed>;
   /** The server's last first page (`?kept`), shown while Jira's is read when this browser stored none; none yet: undefined. */
   fetchKept?: (query: URLSearchParams) => Promise<Feed | undefined>;
   send: (body: object) => Promise<{ groups?: string[] } | null>;
@@ -107,35 +108,48 @@ export function deleteQuestion(
 export function createInboxStore(ports: InboxPorts) {
   const { queryClient, get, set, ui, statusOf, read, save, send } = ports;
 
-  // --- local state: per head notification, plus the view's display options ---
-
-  let local: Record<string, Local> | undefined,
-    view: InboxView | undefined,
-    push: PushSettings | undefined;
-  let selectedId: string | null = null;
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((l) => l());
-  const subscribe = (l: () => void) => (
-    listeners.add(l),
-    () => void listeners.delete(l)
-  );
-  const localState = () => (local ??= read<Record<string, Local>>("local", {}));
-  const viewState = () => (view ??= read("view", DEFAULT_VIEW));
-  /** Desktop notifications' settings (Linear's Push notifications › Desktop), kept per account in this browser. */
-  const pushState = () => (push ??= read("push", DEFAULT_PUSH));
+  /** Read writes not yet confirmed, kept by head so a reload mid-write sends them again. */
+  type Pending = Record<string, { group: string; read: boolean }>;
+  const stored = () => ({
+    local: read<Record<string, Local>>("local", {}),
+    view: read("view", DEFAULT_VIEW),
+    push: read("push", DEFAULT_PUSH),
+    reminders: read<Record<string, InboxItem>>("reminders", {}),
+    pending: read<Pending>("pending", {}),
+  });
+  const initial = () => ({ ...stored(), selected: null as string | null, find: { open: false, term: "" } });
+  const localKey = () => ["inbox-local", ports.scope?.() ?? ""] as const;
+  const queryOptions = () => ({
+    queryKey: localKey(),
+    initialData: initial,
+    gcTime: Infinity,
+    staleTime: "static" as const,
+    structuralSharing: false,
+  });
+  const snapshot = () => queryClient.getQueryCache()
+    .build(queryClient, queryClient.defaultQueryOptions(queryOptions())).state.data ?? initial();
+  const update = (patch: Partial<ReturnType<typeof initial>>) =>
+    queryClient.setQueryData(localKey(), { ...snapshot(), ...patch });
+  const subscribe = (l: () => void) => queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.query.queryKey[0] === "inbox-local") l();
+  });
+  const localState = () => snapshot().local;
+  const viewState = () => snapshot().view;
+  const pushState = () => snapshot().push;
+  const selected = () => snapshot().selected;
   function changePush(patch: Partial<PushSettings>) {
-    push = { ...pushState(), ...patch };
+    const push = { ...pushState(), ...patch };
     save("push", push);
-    emit();
+    update({ push });
   }
   function storageChanged(name: string) {
-    if (name === "local") local = undefined;
-    else if (name === "view") view = undefined;
-    else if (name === "push") push = undefined;
-    else if (name === "pending") storedPending = undefined;
-    else if (name === "reminders") reminders = undefined;
-    else return;
-    emit();
+    switch (name) {
+      case "local": update({ local: read("local", {}) }); break;
+      case "view": update({ view: read("view", DEFAULT_VIEW) }); break;
+      case "push": update({ push: read("push", DEFAULT_PUSH) }); break;
+      case "reminders": update({ reminders: read("reminders", {}) }); break;
+      case "pending": update({ pending: read("pending", {}) }); break;
+    }
   }
   /** Changes each head's local state (`undefined` drops it), on top of what is stored now, so another tab's changes to other heads survive. */
   function putLocal(
@@ -150,9 +164,8 @@ export function createInboxStore(ports: InboxPorts) {
       if (value && Object.keys(value).length) next[head] = value;
       else delete next[head];
     }
-    local = next;
     save("local", next);
-    emit();
+    update({ local: next });
   }
   const setLocal = (heads: string[], patch: Local) =>
     putLocal(heads, (old) => ({ ...old, ...patch }));
@@ -179,15 +192,13 @@ export function createInboxStore(ports: InboxPorts) {
 
   /** How many reminder rows are kept. ponytail: the oldest go first; raise it if anyone keeps more than this unread. */
   const REMINDERS_KEPT = 200;
-  let reminders: Record<string, InboxItem> | undefined;
   /** Delivered reminders by row id. Each holds its own read state: Jira never hears of it, so it needs no pending write. */
-  const reminderState = () => (reminders ??= read<Record<string, InboxItem>>("reminders", {}));
+  const reminderState = () => snapshot().reminders;
   function putReminders(change: (rows: Record<string, InboxItem>) => void) {
     const next = { ...(read<Record<string, InboxItem> | null>("reminders", null) ?? reminderState()) };
     change(next);
-    reminders = next;
     save("reminders", next);
-    emit();
+    update({ reminders: next });
   }
   /** Files a delivered reminder as an unread row; false when it is here already (another tab, or a reload, delivered it) or a
    *  later reminder on the same issue or document is. A later one takes the row's place, with none of the old one's state. */
@@ -209,9 +220,9 @@ export function createInboxStore(ports: InboxPorts) {
       for (const { id } of rows) if (stored[id]) stored[id] = { ...stored[id], unread: !value };
     });
   function changeView(patch: Partial<InboxView>) {
-    view = { ...viewState(), ...patch };
+    const view = { ...viewState(), ...patch };
     save("view", view);
-    emit();
+    update({ view });
   }
   const toggleFilter = (field: FilterField, value: string) => {
     const values = viewState().filters[field] ?? [];
@@ -224,21 +235,19 @@ export function createInboxStore(ports: InboxPorts) {
   // Not stored: the field opens empty each time the inbox does, as Linear's resets on a fresh visit. ---
 
   /** `open`: the field shows; it also shows while it holds a term. */
-  let find = { open: false, term: "" };
-  const findState = () => find;
-  function putFind(next: typeof find) {
-    if (next.open === find.open && next.term === find.term) return;
-    find = next;
-    emit();
+  const findState = () => snapshot().find;
+  function putFind(find: ReturnType<typeof findState>) {
+    const before = findState();
+    if (find.open !== before.open || find.term !== before.term) update({ find });
   }
-  const openFind = () => putFind({ ...find, open: true });
+  const openFind = () => putFind({ ...findState(), open: true });
   const setFind = (term: string) => putFind({ open: true, term });
   /** Escape, the close button, or leaving the field empty: the term goes and the field hides. */
   const closeFind = () => putFind({ open: false, term: "" });
   let shown: { view: InboxView; term: string; value: ShownView } | undefined;
   /** The view the list applies: the stored one plus the find term; the same object while neither changes. */
   function shownView() {
-    const v = viewState();
+    const v = viewState(), find = findState();
     if (shown?.view !== v || shown.term !== find.term)
       shown = { view: v, term: find.term, value: find.term ? { ...v, find: find.term } : v };
     return shown.value;
@@ -247,12 +256,10 @@ export function createInboxStore(ports: InboxPorts) {
 
   const options = (category: Category) => ({
     queryKey: ["inbox", category],
-    queryFn: async ({ pageParam }: { pageParam: string }): Promise<Feed> => {
+    queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }): Promise<Feed> => {
       const query = new URLSearchParams(category === "all" ? {} : { category });
       if (pageParam) query.set("after", pageParam);
-      const page = await ports.fetchPage(query);
-      if (!pageParam) save(`feed-${category}`, page);
-      return page;
+      return ports.fetchPage(query, signal);
     },
     // The last first page shows at once on reload, and is refetched straight away (Jira's feed takes about a second).
     initialData: () => {
@@ -268,6 +275,13 @@ export function createInboxStore(ports: InboxPorts) {
     refetchOnWindowFocus: true,
     refetchInterval: 5 * 60_000, // backstop; the server's unseen-count poll pushes changes sooner
     refetchIntervalInBackground: true,
+  });
+  // Persist only pages accepted by the cache. A cancelled, pre-mark read cannot overwrite the reload seed.
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "inbox") return;
+    const [_, category] = event.query.queryKey;
+    const page = queryClient.getQueryData<InfiniteData<Feed, string>>(event.query.queryKey)?.pages[0];
+    if (page) save(`feed-${category}`, page);
   });
   // One subscription lifecycle (and polling timer) per category, shared by every view.
   const feeds = new Map<Category, InfiniteQueryObserver<Feed, Error, InfiniteData<Feed, string>, string[], string>>();
@@ -402,10 +416,10 @@ export function createInboxStore(ports: InboxPorts) {
       localState(),
       v,
       get().clock,
-      selectedId,
+      selected(),
     ).rows;
   }
-  const selectedRow = () => shownRows().find((r) => r.id === selectedId);
+  const selectedRow = () => shownRows().find((r) => r.id === selected());
 
   /** Resolves when the browser is back online, `retryNow()` is called, or after `UNREACHABLE_WAIT`, whichever comes first. */
   const reconnectors = new Set<() => void>();
@@ -448,15 +462,11 @@ export function createInboxStore(ports: InboxPorts) {
    *  so rapid U presses end where the last one did, here and in Jira; sent together they could land out of order (R2-inbox-D1). */
   const wanted = new Map<string, boolean>(),
     queues = new Map<string, Promise<unknown>>();
-  /** Read writes not yet confirmed, by head, kept in storage: a reload mid-write sends them again (R3-inbox-D2). */
-  type Pending = Record<string, { group: string; read: boolean }>;
-  let storedPending: Pending | undefined;
-  const pendingState = () => (storedPending ??= read<Pending>("pending", {}));
   function editPending(change: (pending: Pending) => void) {
     const pending = read<Pending>("pending", {});
     change(pending);
-    storedPending = pending;
     save("pending", pending);
+    update({ pending });
   }
   /** Per head: the newest markRead call, the only one that drops the local override. */
   const marking = new Map<string, number>();
@@ -464,7 +474,7 @@ export function createInboxStore(ports: InboxPorts) {
   /** Unconfirmed read/unread marks in flight or persisted across reload. */
   function pendingCount() {
     const heads = new Set(marking.keys());
-    for (const head of Object.keys(pendingState())) heads.add(head);
+    for (const head of Object.keys(snapshot().pending)) heads.add(head);
     return heads.size;
   }
   /** Applies Jira's confirmed read state to cached feed pages so a failed refetch right after a successful write never snaps
@@ -512,7 +522,6 @@ export function createInboxStore(ports: InboxPorts) {
       });
       if (!changed) continue;
       queryClient.setQueryData<InfiniteData<Feed, string>>(key, { ...current, pages });
-      if (pages[0]) save(`feed-${category}`, pages[0]);
     }
   }
   /** A mark that names reminder rows: theirs is kept on the row here, and the rest goes to Jira with no reminder among its
@@ -576,12 +585,14 @@ export function createInboxStore(ports: InboxPorts) {
           )?.groups ?? [];
         groups.push(...changed.filter((g) => !groups.includes(g)));
       } else await sendGroups(value, mine);
+      // Join cancellation and the confirmed patch to the ordered write. A read started before Jira's answer cannot land after it.
+      await queryClient.cancelQueries({ queryKey: ["inbox"] });
+      applyConfirmedRead(items, groups, value);
     });
     const queued = job.catch(() => {});
     for (const group of mine) queues.set(group, queued);
     try {
       await job;
-      applyConfirmedRead(items, groups, value);
       await queryClient.invalidateQueries({ queryKey: ["inbox"] });
     } catch (error) {
       // Linear's failed mutation (`handleTransactionError`): an "Update failed" toast with the error, the change rolled back
@@ -599,7 +610,6 @@ export function createInboxStore(ports: InboxPorts) {
         for (const head of latest) delete pending[head];
       });
       dropLocal(latest, "read");
-      if (!latest.length) emit();
     }
   }
   /** Ends read marks that outlived their notification (QA round 4, D3): Linear's count is Jira's, so a mark counts only while
@@ -650,8 +660,7 @@ export function createInboxStore(ports: InboxPorts) {
     pendingRead = undefined;
   }
   function reveal(item: InboxItem, open: "side" | "page") {
-    selectedId = item.id;
-    emit();
+    update({ selected: item.id });
     ports.openRow(item, open);
   }
   /** Selects and opens a row without marking it read: undo and bulk deletes put the selection back or move it on, which is
@@ -671,7 +680,7 @@ export function createInboxStore(ports: InboxPorts) {
       const cancel = (ports.later ?? timeout)(() => {
         pendingRead = undefined;
         // Linear's timer goes with the notification view: only the row still showing in the inbox is read.
-        if (selectedId !== item.id || !ports.shown()) return;
+        if (selected() !== item.id || !ports.shown()) return;
         const row = selectedRow() ?? item;
         if (row.unread) void markRead([row], true);
       }, READ_DELAY);
@@ -681,7 +690,7 @@ export function createInboxStore(ports: InboxPorts) {
   }
   function moveRow(direction: number) {
     const rows = shownRows(),
-      at = rows.findIndex((r) => r.id === selectedId);
+      at = rows.findIndex((r) => r.id === selected());
     selectRow(rows[at < 0 ? 0 : at + direction]);
   }
   /** Enter: the focused row opens in the pane, never the page; Linear's list gets no opener in split view (`ListCell` `Gt`) and goes
@@ -738,7 +747,7 @@ export function createInboxStore(ports: InboxPorts) {
       was = selectedRow(),
       rows = shownRows();
     const gone = new Set(items.map((i) => i.id)),
-      at = rows.findIndex((r) => r.id === selectedId),
+      at = rows.findIndex((r) => r.id === selected()),
       next =
         rows.slice(at + 1).find((r) => !gone.has(r.id)) ??
         rows.slice(0, at).findLast((r) => !gone.has(r.id));
@@ -746,13 +755,14 @@ export function createInboxStore(ports: InboxPorts) {
       items.map((i) => i.head),
       patch,
     );
-    if (advance && selectedId && gone.has(selectedId)) {
+    const selection = selected();
+    if (advance && selection && gone.has(selection)) {
       if (next) activate(next);
       else leaveRow();
     }
     const entry = remember(label, () => {
       restoreLocal(before);
-      if (was && gone.has(was.id) && selectedId !== was.id) showRow(was);
+      if (was && gone.has(was.id) && selected() !== was.id) showRow(was);
     });
     if (toast) {
       toastUndo = entry;
@@ -763,9 +773,7 @@ export function createInboxStore(ports: InboxPorts) {
   /** Nothing selected, here only: the open issue already closed (Back to the inbox's root). */
   function forgetSelection() {
     cancelRead();
-    if (selectedId === null) return;
-    selectedId = null;
-    emit();
+    if (selected() !== null) update({ selected: null });
   }
   /** Nothing selected: the inbox's root, with no notification open. */
   function leaveRow() {
@@ -937,12 +945,9 @@ export function createInboxStore(ports: InboxPorts) {
     openFind,
     setFind,
     closeFind,
-    selected: () => selectedId,
+    selected,
     resumeWrites,
-    restoreSelection: (id: string) => {
-      selectedId = id;
-      emit();
-    },
+    restoreSelection: (id: string) => update({ selected: id }),
     storageChanged,
     feed,
     itemsOf,

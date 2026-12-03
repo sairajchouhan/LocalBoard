@@ -32,7 +32,7 @@ import { activityEvents, type ActivityEvent, type Relation } from "@/client/feat
 import { ActivityRun, type ActivityItem } from "@/client/features/issue/activity-entry";
 import { summaryItems } from "@/client/features/issue/activity-collapse";
 import { mergeHistory } from "@/client/features/issue/jira-history";
-import { useIssueHistoryState } from "@/client/features/issue/use-issue-history";
+import { useIssueHistoryState } from "@/client/state/issue-history-query";
 import { ActivityGate, useActivityReveal } from "@/client/features/issue/activity-loading";
 import { normalizeDocument } from "@/shared/document";
 import { imageCommentIds } from "@/client/features/media/media-edits";

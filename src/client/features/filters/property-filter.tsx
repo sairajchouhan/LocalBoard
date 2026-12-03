@@ -18,8 +18,7 @@ import { Select } from "@/client/components/select";
 import { Button } from "@/client/components/button";
 import { TextInput } from "@/client/components/field";
 import { Text } from "@/client/components/text";
-import { setRule, updateRule } from "@/client/features/views/view-settings";
-import { useViewSettings } from "@/client/features/views/view-preferences";
+import { setRule, updateRule, useViewSettings } from "@/client/features/views/view-settings";
 import { ME, timed, useStore } from "@/client/state/store";
 import { ui } from "@/client/features/navigation/app-navigation";
 import {

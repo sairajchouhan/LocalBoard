@@ -12,8 +12,7 @@ import { StatusIcon } from "@/client/components/icons";
 import { CaretPeek, groupStep } from "./caret-peek";
 import { IssuePeek } from "@/client/features/issue/issue-peek";
 import type { Keys } from "@/client/components/keycap";
-import { get, statusOf } from "@/client/state/store";
-import { queryClient } from "@/client/state/query-client";
+import { queryClient, get, statusOf } from "@/client/state/store";
 import { recentIssues } from "@/client/features/navigation/recents";
 
 const peopleKey = (query: string, issue?: string) => [

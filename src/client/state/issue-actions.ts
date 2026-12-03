@@ -6,8 +6,7 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  */
 import { cancelWrites, send } from "./jira-sync";
 import { touch } from "./browser-outbox";
-import { fetchJson, loadFull } from "./server-data";
-import { loadSearchText } from "./search-text";
+import { fetchJson, loadFull, loadSearchText } from "./server-data";
 import { issueDescription } from "@/shared/issue-search-text";
 import type { Snapshot } from "./local-data";
 import {
@@ -35,7 +34,7 @@ import { duplicateStatus } from "@/shared/duplicate-status";
 import { createDefaults } from "@/shared/create-defaults";
 import { branchCopyStartStatus, createAssignee, startAssignee } from "@/shared/auto-assign";
 import { savedAutomations } from "./browser-preferences";
-import { viewSettings } from "@/client/features/views/view-preferences";
+import { viewSettings } from "@/client/features/views/view-settings";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
 import { adfToText } from "./document-text";
 import { type Grouping } from "@/shared/view-model";

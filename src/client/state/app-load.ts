@@ -20,12 +20,11 @@ import {
   fetchJson,
   holdIssueBoot,
   loadFull,
-  onServerEvent,
   preloadFound,
   preloadFull,
+  scheduleSearchText,
   startPoll,
 } from "./server-data";
-import { queryClient } from "./query-client";
 import {
   flushLocalChanges,
   localDataBlocked,
@@ -37,10 +36,9 @@ import {
 import { loadHistory, savedHistory } from "./undo-history";
 import { localDataName } from "./local-data";
 import { mergeBootRemainder, resetLocalEdits, savedChanges } from "./local-edits";
-import { navigate, startNavigation, ui } from "@/client/features/navigation/app-navigation";
+import { navigate, startNavigation, ui, refreshSavedViews } from "@/client/features/navigation/app-navigation";
 import { liveFavorites } from "@/client/features/navigation/favorites";
-import { savedViewData, viewError } from "@/client/features/views/saved-view-data";
-import { refreshSavedViews } from "@/client/features/views/saved-views";
+import { savedViewData, viewError } from "@/client/features/views/saved-views";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
 import { createActor, fromPromise, waitFor } from "xstate";
 import { appMachine, inspector, StillSyncing } from "./machines";
@@ -57,10 +55,9 @@ import {
   scopePreferences,
 } from "./browser-preferences";
 import { resolveHomePlace } from "@/shared/home-view";
-import { commit, get, set, ME } from "./store";
+import { queryClient, commit, get, set, ME } from "./store";
 import { reopenComposer, restoreSelection } from "@/client/features/issue/refused-create";
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
-import { scheduleSearchText } from "./search-text";
 import { issueBootPath } from "./issue-boot";
 import { afterBootPaint } from "@/client/boot-shell";
 
@@ -179,7 +176,6 @@ async function loadApplication() {
   });
   // Undo covers this tab's own edits only, as Linear's per-client history does; a reload keeps them (R2-inbox-D3).
   const history = loadHistory(local);
-  scheduleSearchText();
   set({
     boards,
     site: client.site,
@@ -202,19 +198,17 @@ async function loadApplication() {
     // An incomplete stream leaves the cursor unset, so the first property poll asks for a full snapshot.
     const remaining = await boot.remaining().catch(() => undefined);
     if (!remaining) return;
-    for (const issue of remaining) inJira.set(issue.key, issue);
     set({ issues: mergeBootRemainder(remaining), mirrorRevision: boot.revision });
     if (client.writable === true) pruneSubIssueDrafts(namespace, get().issues);
   })() : undefined;
   if (hydration) holdIssueBoot(hydration);
   else if (client.writable === true) pruneSubIssueDrafts(namespace, issues);
-  resumeSync(local.changes);
+  scheduleSearchText();
+  resumeSync(local.changes, inJira);
+  const reloadViews = () => void refreshSavedViews().catch(viewError);
   if (!listening) {
     listening = true;
-    const reloadViews = () => void refreshSavedViews().catch(viewError);
     window.addEventListener("focus", reloadViews);
-    // Another tab saved, renamed or deleted a view: re-read them now, not on the next focus (R3-views-filters-D-5).
-    onServerEvent("views", reloadViews);
     startNavigation();
     window.addEventListener("beforeunload", (event) => {
       // Jobs waiting on another tab's create are saved, and replayed by whichever tab sends that create.
@@ -229,6 +223,7 @@ async function loadApplication() {
   startPoll({
     issuesDeleted: issuesDeletedInJira,
     selectFallbackBoard: (board) => navigate({ board, selected: null, panel: false }),
+    viewsChanged: reloadViews,
   });
   if (hydration) await hydration;
   if (get().writable)
@@ -275,7 +270,7 @@ async function loadApplication() {
       }),
     );
   if (get().writable)
-    fetchJson<JiraOptions>("/api/options", 5 * 60_000).then(
+    fetchJson<JiraOptions>("/api/options").then(
       (options) => set({ options }),
       () => {},
     );

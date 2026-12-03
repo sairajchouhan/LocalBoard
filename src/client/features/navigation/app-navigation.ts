@@ -1,26 +1,22 @@
 /**
- * Navigation glue: the router (it owns the address bar, history and Back/Forward), the running screen machine, and
- * the steps that move between screens. navigation.ts decides what each step does (pure); this module applies it to the
- * store and the ui machine, then shows its place in the address. An address the router opens (a link, Back, Forward,
+ * The router owns the address and history. navigation.ts decides where to go, and this module applies that step to
+ * the store and the address. An address the router opens (a link, Back, Forward,
  * a reload) comes back through `show`, which restores the screen it names.
  */
-import { createActor } from "xstate";
 import { createBrowserHistory, createMemoryHistory, redirect, type ParsedLocation } from "@tanstack/react-router";
-import { uiMachine, inspector, type UiContext } from "@/client/state/machines";
+import { transitionUi, type UiContext, type UiEvent } from "@/client/state/machines";
 import { MACHINE_FIELDS, placeOf, restoredTrail, transition, type Destination, type NavigationEvent, type Place, type Screen } from "./navigation";
 import { commit, get, set, subscribe, type State, type View, issueBoardId, ME } from "@/client/state/store";
 import { currentKey } from "@/client/state/browser-outbox";
-import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/client/features/views/saved-view-data";
-import { emptyOverlay, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
+import { createViewDraft, editViewDraft, savedViewData, viewError } from "@/client/features/views/saved-views";
+import { canMergeOverlay, emptyOverlay, mergeFilters, MERGE_CONFLICT, viewForRoute, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@/shared/view-model";
 import {
   onSidebarHiddenChange,
+  rememberViewDetails,
   rememberLastVisited,
-  savedBoard,
   savedHomeView,
   savedLastVisited,
-  savedOpenIn,
-  savedSidebarHidden,
 } from "@/client/state/browser-preferences";
 import { resolveHomePlace, type LastVisitedPlace } from "@/shared/home-view";
 import { historyWarmer, keptIssue, loadFull } from "@/client/state/server-data";
@@ -28,31 +24,29 @@ import { smartLink } from "@/shared/smart-link";
 import { createAppRouter, locationOf, preloadIssueScreens, routeURL } from "@/client/routes/tree";
 import { readSessionStored } from "@/client/lib/browser-storage";
 import { createHoverIntent, type Point } from "./hover-intent";
+import { favoritesWithout, liveFavorites } from "./favorites";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 
 type UiKey = keyof UiContext;
 
-/** The screen machine (machines.ts). It mirrors its context onto the store, so components read it with useStore. It
- *  starts from the same saved preferences as the store's state. */
-export const ui = createActor(uiMachine, {
-  input: { board: savedBoard() || 0, view: savedOpenIn(), sidebarHidden: savedSidebarHidden() },
-  inspect: inspector("ui"),
-}).start();
-ui.subscribe(({ context }) => {
-  const patch: Partial<State> = {};
-  for (const key of Object.keys(context) as UiKey[])
-    if (context[key] !== get()[key]) Object.assign(patch, { [key]: context[key] });
+export const ui = { send: sendUi };
+function sendUi(event: UiEvent) {
+  const before = get();
+  const patch = { ...transitionUi(before, event) };
+  for (const key of Object.keys(patch) as UiKey[])
+    if (patch[key] === before[key]) delete patch[key];
   if (!Object.keys(patch).length) return;
-  // Escape, My issues or editing a description moved the screen; navigation settles it and shows the address.
   const moved = MACHINE_FIELDS.filter((key) => key in patch);
-  if (moved.length) go({ type: "moved", screen: Object.fromEntries(moved.map((key) => [key, patch[key]])) });
-  for (const key of moved) delete patch[key];
-  commit(patch);
-});
+  if (moved.length) {
+    const screen = Object.fromEntries(moved.map((key) => [key, patch[key]]));
+    for (const key of moved) delete patch[key];
+    go({ type: "moved", screen }, patch);
+  } else commit(patch);
+}
 
 // Hiding or showing the sidebar in one tab does the same in the others (R3-chrome-D6).
 onSidebarHiddenChange((hidden) => {
-  if (hidden !== ui.getSnapshot().context.sidebarHidden) ui.send({ type: "sidebar.toggle" });
+  if (hidden !== get().sidebarHidden) ui.send({ type: "sidebar.toggle" });
 });
 
 const scopeOf = (board: number) => (get().preferences[board] ?? defaultPreferences()).scope;
@@ -188,21 +182,21 @@ function lastVisitedOf(place: Place): LastVisitedPlace | null {
       return null;
   }
 }
-/** Applies one navigation step: the screen (state, then the ui machine), the preference it changed, then the address. */
-function go(event: NavigationEvent) {
+/** Applies a navigation step and its screen changes before updating the address. */
+function go(event: NavigationEvent, uiPatch: Partial<State> = {}) {
   const t = transition(screen(), event, data());
   if (t.forgetDraft) drafts.forget(router.latestLocation.pathname);
+  const before = get();
+  const moved = MACHINE_FIELDS.filter((key) => before[key] !== t.screen[key]);
   const patch: Partial<State> = {
+    ...uiPatch,
+    ...(moved.length ? transitionUi(before, { type: "navigate", ...Object.fromEntries(moved.map((key) => [key, t.screen[key]])) }) : {}),
     ...(t.preferences ? { preferences: t.preferences } : {}),
     ...(t.pageFilters ? { pageFilters: t.pageFilters } : {}),
   };
   for (const key of Object.keys(t.screen) as (keyof Screen)[])
-    if (t.screen[key] !== get()[key]) Object.assign(patch, { [key]: t.screen[key] });
-  commit(patch);
-  const machine = ui.getSnapshot().context,
-    moved = MACHINE_FIELDS.filter((key) => machine[key] !== t.screen[key]);
-  if (moved.length)
-    ui.send({ type: "navigate", ...Object.fromEntries(moved.map((key) => [key, t.screen[key]])) });
+    if (t.screen[key] !== before[key]) Object.assign(patch, { [key]: t.screen[key] });
+  if (Object.keys(patch).length) commit(patch);
   if (navigationReady) {
     const visited = lastVisitedOf(placeOf(t.screen, scopeOf));
     if (visited) rememberLastVisited(visited);
@@ -400,4 +394,33 @@ export function placeURL(place: Place) {
 /** The screen's address, optionally pointing to one activity entry. */
 export function pageURL(hash = router.latestLocation.hash) {
   return routeURL(router, current().target, location.origin, hash);
+}
+
+export async function refreshSavedViews() {
+  const apply = (savedViews: SavedView[]) => {
+    set({ savedViews, favorites: liveFavorites(savedViews) });
+    if (get().activeViewId && !savedViews.some((v) => v.id === get().activeViewId))
+      navigate({ board: get().board });
+  };
+  // An event can arrive during a write. If the read raced the write, read again once it settles.
+  while (!(await savedViewData.refresh(apply))) { /* the next read waits for writes */ }
+}
+export async function deleteSavedView(id: string) {
+  await savedViewData.remove(id, () => {
+    rememberViewDetails(id, false);
+    if (get().activeViewId === id) openAllIssues(get().board);
+    set({
+      savedViews: get().savedViews.filter((v) => v.id !== id),
+      favorites: favoritesWithout(`view:${id}`),
+    });
+  });
+}
+export async function saveOverlayToView() {
+  const v = get().savedViews.find((v) => v.id === get().activeViewId);
+  if (!v) return;
+  if (!canMergeOverlay(v.filters, get().overlayFilters)) throw new Error(MERGE_CONFLICT);
+  await savedViewData.update(v.id, {
+    filters: mergeFilters(v.filters, get().overlayFilters),
+  });
+  clearOverlay();
 }

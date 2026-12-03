@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { QueryObserver } from "@tanstack/query-core";
-import { queryClient } from "./query-client";
+import { queryClient } from "./store";
 import type { SmartLinkDetails } from "@/shared/smart-link";
 
 const detailsKey = (url: string) => ["smart-link", url] as const;

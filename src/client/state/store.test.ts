@@ -1230,7 +1230,7 @@ test("opening saved views and changing their overlay never writes board preferen
   const { get, set } = await import("./store");
   const { openSavedView, navigate } = await import("@/client/features/navigation/app-navigation");
   const { setRule } = await import("@/client/features/views/view-settings");
-  const { viewSettings, effectiveSettings } = await import("@/client/features/views/view-preferences");
+  const { viewSettings, effectiveSettings } = await import("@/client/features/views/view-settings");
   const { defaultPreferences } = await import("@/shared/view-model");
   const p = defaultPreferences();
   const view = {id:"identity-test",board:1,kind:"custom" as const,name:"Identity",description:"",icon:"filter",color:"gray",filters:{...p.filters,children:[{id:"saved",field:"status" as const,op:"is" as const,values:["todo"]}]},display:{...p.display,openIn:"page" as const},scope:p.scope,hidden:{},collapsed:{},order:{},mine:false,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
@@ -1269,7 +1269,7 @@ const withFetch = async (respond: (url: string, init?: RequestInit) => unknown, 
 test("BJ-128: Save to this view refuses an overlay the saved base excludes", async () => {
   const { get, set } = await import("./store");
   const { openSavedView, setOverlay } = await import("@/client/features/navigation/app-navigation");
-  const { saveOverlayToView } = await import("@/client/features/views/saved-views");
+  const { saveOverlayToView } = await import("@/client/features/navigation/app-navigation");
   const view = await viewFixture();
   set({ savedViews: [view] });
   openSavedView(view);
@@ -1286,7 +1286,7 @@ test("BJ-128: Save to this view refuses an overlay the saved base excludes", asy
 test("BJ-132: a new custom view starts as a list with details open; a tab keeps the board layout", async () => {
   const { get, set } = await import("./store");
   const { navigate, openSavedView } = await import("@/client/features/navigation/app-navigation");
-  const { createViewDraft } = await import("@/client/features/views/saved-view-data");
+  const { createViewDraft } = await import("@/client/features/views/saved-views");
   const { createSavedView } = await import("@/client/features/views/saved-views");
   const { setDisplay } = await import("@/client/features/views/view-settings");
   navigate({ board: 1 });
@@ -1330,8 +1330,8 @@ test("BJ-142: a custom view remembers its details panel; boards keep their own",
 test("BJ-142: deleting the active view lands on the board's All issues", async () => {
   const { get, set } = await import("./store");
   const { navigate, openSavedView } = await import("@/client/features/navigation/app-navigation");
-  const { deleteSavedView } = await import("@/client/features/views/saved-views");
-  const { viewSettings } = await import("@/client/features/views/view-preferences");
+  const { deleteSavedView } = await import("@/client/features/navigation/app-navigation");
+  const { viewSettings } = await import("@/client/features/views/view-settings");
   const view = await viewFixture({ id: "doomed", scope: "active" as const });
   set({ savedViews: [view] });
   navigate({ board: 1, scope: "backlog" });
@@ -1346,7 +1346,7 @@ test("BJ-142: deleting the active view lands on the board's All issues", async (
 test("BJ-133: Cancel on a duplicate draft returns to the source view", async () => {
   const { get, set } = await import("./store");
   const { openSavedView, beginViewEditor, discardViewEditor } = await import("@/client/features/navigation/app-navigation");
-  const { duplicateViewDraft } = await import("@/client/features/views/saved-view-data");
+  const { duplicateViewDraft } = await import("@/client/features/views/saved-views");
   const view = await viewFixture();
   set({ savedViews: [view] });
   openSavedView(view);
@@ -1360,7 +1360,7 @@ test("BJ-133: Cancel on a duplicate draft returns to the source view", async () 
 test("BJ-137: the view address is /view/<slug>-<id> and follows a rename", async () => {
   const { set } = await import("./store");
   const { openSavedView } = await import("@/client/features/navigation/app-navigation");
-  const { savedViewData } = await import("@/client/features/views/saved-view-data");
+  const { savedViewData } = await import("@/client/features/views/saved-views");
   const view = await viewFixture({ id: "8f1c", name: "My Triage!" });
   set({ savedViews: [view] });
   openSavedView(view);
@@ -1375,7 +1375,7 @@ test("view settings: removing a rule on a saved view edits only its overlay", as
   const { get, set } = await import("./store");
   const { navigate, openSavedView } = await import("@/client/features/navigation/app-navigation");
   const { setRule, updateRule } = await import("@/client/features/views/view-settings");
-  const { viewSettings, effectiveSettings } = await import("@/client/features/views/view-preferences");
+  const { viewSettings, effectiveSettings } = await import("@/client/features/views/view-settings");
   const view = await viewFixture({ id: "overlay-remove" });
   set({ savedViews: [view] });
   navigate({ board: 1 });
@@ -1395,7 +1395,7 @@ test("view settings: clear on a saved view keeps its base filter", async () => {
   const { get, set } = await import("./store");
   const { navigate, openSavedView } = await import("@/client/features/navigation/app-navigation");
   const { clearFilters, setRule } = await import("@/client/features/views/view-settings");
-  const { effectiveSettings } = await import("@/client/features/views/view-preferences");
+  const { effectiveSettings } = await import("@/client/features/views/view-settings");
   const view = await viewFixture({ id: "overlay-clear" });
   set({ savedViews: [view] });
   navigate({ board: 1 });
@@ -1410,9 +1410,9 @@ test("view settings: clear on a saved view keeps its base filter", async () => {
 test("view settings: an edit in the view editor goes to the draft", async () => {
   const { get, set } = await import("./store");
   const { navigate, beginViewEditor, discardViewEditor } = await import("@/client/features/navigation/app-navigation");
-  const { createViewDraft } = await import("@/client/features/views/saved-view-data");
+  const { createViewDraft } = await import("@/client/features/views/saved-views");
   const { setRule, setDisplay, clearFilters } = await import("@/client/features/views/view-settings");
-  const { viewSettings } = await import("@/client/features/views/view-preferences");
+  const { viewSettings } = await import("@/client/features/views/view-settings");
   navigate({ board: 1 });
   set({ savedViews: [] });
   const before = JSON.stringify(get().preferences);
@@ -1466,7 +1466,7 @@ const navigationFixture = async () => {
   return {
     ...store,
     ...(await import("@/client/features/views/saved-views")),
-    ...(await import("@/client/features/views/saved-view-data")),
+    ...(await import("@/client/features/views/saved-views")),
     ...(await import("@/client/features/navigation/app-navigation")),
     trace,
   };
@@ -2530,7 +2530,7 @@ test("hiding, collapsing or ordering groups inside a saved view saves it to that
   const { get, set } = await import("./store");
   const { openSavedView, navigate } = await import("@/client/features/navigation/app-navigation");
   const { hideGroup, setGroupOrder, showGroup, toggleCollapsed } = await import("@/client/features/views/view-settings");
-  const { effectiveSettings } = await import("@/client/features/views/view-preferences");
+  const { effectiveSettings } = await import("@/client/features/views/view-settings");
   const { defaultPreferences } = await import("@/shared/view-model");
   const p = defaultPreferences();
   const at = new Date().toISOString();
@@ -3069,6 +3069,74 @@ test("a property delta preserves local edits and untouched issues and rejects a 
     forgetIssue(held.key);
     const { issues, writable, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards } = before;
     set({ issues, writable, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards });
+  }
+});
+
+test("a full issue read overtaken by an SSE update cannot restore the old description", async () => {
+  const { applySseDelta, loadFull } = await import("./server-data");
+  const { forgetIssue, resetLocalEdits } = await import("./local-edits");
+  const { get, set } = await import("./store");
+  const { issues, full, mirrorRevision, propertySync, fullErrors } = get();
+  const issue = { ...writableIssue("SSE-FULL-1"), updated: "2026-01-01T00:00:00.000Z" };
+  const updated = "2026-01-02T00:00:00.000Z";
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const originalFetch = globalThis.fetch;
+  let reads = 0;
+  try {
+    resetLocalEdits();
+    set({ issues: new Map([[issue.key, issue]]), mirrorRevision: 1 });
+    globalThis.fetch = Object.assign(async () => {
+      if (++reads === 1) {
+        started.resolve();
+        await release.promise;
+        return Response.json({ key: issue.key, fields: { updated: issue.updated, description: "Old description" } });
+      }
+      return Response.json({ key: issue.key, fields: { updated, description: "Live description" } });
+    }, originalFetch);
+    const pending = loadFull(issue.key);
+    await started.promise;
+    const applied = applySseDelta({
+      kind: "delta", prevRevision: 1, revision: 2, progress: propertySync,
+      sync: { errors: [], syncing: [] }, removed: [],
+      entries: { [issue.key]: { ...issue, updated, description: "Live description" } },
+    });
+    release.resolve();
+    await pending;
+    expect(applied).toBe("applied");
+    expect(reads).toBe(2);
+    expect(get().issues.get(issue.key)?.description).toBe("Live description");
+    expect(get().full.get(issue.key)?.fields.description).toBe("Live description");
+  } finally {
+    globalThis.fetch = originalFetch;
+    forgetIssue(issue.key);
+    set({ issues, full, mirrorRevision, propertySync, fullErrors });
+  }
+});
+
+test("late boot search text hydrates only issues whose live properties have not arrived", async () => {
+  const { applyPropertyPoll } = await import("./server-data");
+  const { forgetIssue, mergeBootSearchText } = await import("./local-edits");
+  const { get, set } = await import("./store");
+  const { issues, mirrorRevision, propertySync, searchTextStatus } = get();
+  const current = writableIssue("SEARCH-1");
+  const bootOnly = writableIssue("SEARCH-2");
+  try {
+    set({ issues: new Map([[current.key, current], [bootOnly.key, bootOnly]]), mirrorRevision: 1 });
+    applyPropertyPoll({
+      kind: "delta", revision: 2, progress: propertySync, sync: { errors: [], syncing: [] }, removed: [],
+      entries: { [current.key]: { ...current, description: undefined, commentText: "Current Jira comment" } },
+    });
+    mergeBootSearchText(new Map([
+      [current.key, ["Cleared description", "Outdated comment"]],
+      [bootOnly.key, ["Boot description", "Boot comment"]],
+    ]));
+    expect(get().issues.get(current.key)).toMatchObject({ description: undefined, commentText: "Current Jira comment" });
+    expect(get().issues.get(bootOnly.key)).toMatchObject({ description: "Boot description", commentText: "Boot comment" });
+    expect(get().searchTextStatus).toBe("ready");
+  } finally {
+    forgetIssue(current.key);
+    set({ issues, mirrorRevision, propertySync, searchTextStatus });
   }
 });
 

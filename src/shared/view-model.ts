@@ -6,7 +6,7 @@ import { statusById } from "./board-catalog";
 import { priorityRank } from "./priority";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
-import { issueCommentText, issueDescription, searchTextSnapshot } from "./issue-search-text";
+import { issueCommentText, issueDescription } from "./issue-search-text";
 
 export type Grouping =
   | "none"
@@ -1102,8 +1102,7 @@ export function boardView(state: OrderState, me: string): BoardView | undefined 
   const prefs = state.effectiveViewPreferences ?? state.preferences[personal ? 0 : board.id] ?? noPreferences,
     mine = state.mine || !!state.savedViews.find((v) => v.id === state.activeViewId)?.mine,
     who = personal ? personIssues(state.person ?? me, state.personTab ?? "assigned", me) : mine,
-    inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab,
-      state.query || hasContentFilter(prefs.filters) ? searchTextSnapshot() : undefined];
+    inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab];
   if (lastView?.inputs.every((x, i) => x === inputs[i])) return lastView.view;
   const all = [...state.issues.values()],
     visible = selectIssues(all, board, prefs, who, state.query, me, Date.now(), personal),

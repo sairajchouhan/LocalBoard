@@ -2,7 +2,7 @@ import { Fragment, useLayoutEffect, useRef } from "react";
 import { describeActivity, wordedWithControl } from "@/client/features/issue/activity-entry";
 import { historyEvents } from "@/client/features/issue/issue-activity";
 import { notifiedChanges } from "@/client/features/issue/jira-history";
-import { useIssueHistory } from "@/client/features/issue/use-issue-history";
+import { useIssueHistory } from "@/client/state/issue-history-query";
 import { useStore } from "@/client/state/store";
 import { bareUpdate, type InboxNote } from "@/shared/inbox-model";
 import type { Issue } from "@/shared/issue-model";

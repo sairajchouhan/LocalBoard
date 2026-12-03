@@ -14,7 +14,7 @@ import { useSortableDragging } from "@/client/components/sortable";
 import { useAnyDrag } from "@/client/components/drag-state";
 import { ordinalDate, shortDate } from "@/client/lib/due-date";
 import { statusOf, useStore } from "@/client/state/store";
-import { useSearchText } from "@/client/state/search-text";
+import { useSearchText } from "@/client/state/server-data";
 import { issueDescription } from "@/shared/issue-search-text";
 import { subIssueCount } from "@/client/features/issue/sub-issue-model";
 import { IssueCard } from "@/client/features/issue/issue-hover-card";
@@ -118,9 +118,10 @@ export function FavoriteCard({ kind, thing }: { kind: FavoriteCardKind; thing: F
  * the epic is done, `sA` with `dueDate: completedAt ? undefined : targetDate`) and progress. Jira holds no milestones inside an epic
  * (`activeMilestone`), feature flags or estimates, so those don't show.
  */
-function ProjectCard({ epic }: { epic: Issue }) {
-  const { entries } = useSearchText(epic.description === undefined);
-  const description = issueDescription(epic, entries).trim();
+function ProjectCard({ epic: candidate }: { epic: Issue }) {
+  const epic = useStore((s) => s.issues.get(candidate.key) ?? candidate);
+  useSearchText(epic.description === undefined);
+  const description = issueDescription(epic).trim();
   const status = statusOf(epic),
     space = useStore((s) => s.boards.find((b) => b.id === boardFor(epic, s.board))),
     count = useStore((s) => subIssueCount(s.issues, s.boards, epic.key, "descendants")),

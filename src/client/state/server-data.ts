@@ -7,31 +7,37 @@ import type { KeptOutcome } from "@/shared/inbox-model";
  * merges Jira's changes into the issues (keeping local edits on top, see local-edits.ts) and runs at once when the
  * server's event stream says Jira changed. Boards are added and removed here too, for every tab.
  */
-import { QueryObserver } from "@tanstack/query-core";
-import { queryClient } from "./query-client";
+import { QueryObserver, replaceEqualDeep, type QueryObserverOptions } from "@tanstack/query-core";
 import { createHistoryWarmer } from "./issue-history-query";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
-import { mergeFull, mergeProperties, mergePropertiesDelta, needsFull, needsPropertySnapshot, writesAnswered } from "./local-edits";
-import { get, set, subscribe, type State } from "./store";
+import { mergeBootSearchText, mergeFull, mergeProperties, mergePropertiesDelta, needsFull, needsPropertySnapshot, writeAnswerRevision, writesAnswered } from "./local-edits";
+import { queryClient, get, set, subscribe, useStore, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
-import { forgetBootSearchText } from "./search-text";
+import { useEffect } from "react";
+import type { SearchText } from "@/shared/issue-search-text";
 import { readIssueBoot } from "./issue-boot";
 
 /** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
 export const pollDelay = (failed: boolean, pending = 0, connected = false): number | false =>
   failed ? 10000 : pending ? 3000 : connected ? false : 30000;
 let sseConnected = false;
-const poll = new QueryObserver(queryClient, {
+const propertyOptions: QueryObserverOptions<true> = {
   queryKey: ["properties"],
   queryFn: fetchProperties,
-  refetchInterval: (q) => pollDelay(q.state.status === "error", q.state.data?.pending, sseConnected),
+  refetchInterval: (q) => pollDelay(q.state.status === "error", get().propertySync.pending, sseConnected),
   refetchIntervalInBackground: false,
   refetchOnWindowFocus: true,
-});
+};
+const poll = new QueryObserver(queryClient, propertyOptions);
+function setConnected(connected: boolean) {
+  sseConnected = connected;
+  poll.setOptions(propertyOptions);
+}
 type MirrorEffects = {
   issuesDeleted: (keys: string[]) => void;
   selectFallbackBoard: (id: number) => void;
+  viewsChanged: () => void;
 };
 let mirrorEffects: MirrorEffects | undefined;
 let issueBoot: Promise<void> | undefined;
@@ -42,9 +48,10 @@ export function holdIssueBoot(pending: Promise<void>) {
   void pending.then(clear, clear);
 }
 export function startPoll(effects: MirrorEffects) {
-  if (mirrorEffects) void refetchProperties();
+  const started = !!mirrorEffects;
+  mirrorEffects = effects;
+  if (started) void refetchProperties();
   else {
-    mirrorEffects = effects;
     queryClient.mount();
     // A failed poll means the server itself is gone; the next good one clears the warning.
     poll.subscribe((result) => {
@@ -69,16 +76,14 @@ export function refetchProperties() {
   });
   return queuedPoll;
 }
-const eventHandlers = new Map<"views", () => void>();
-/** Runs `handler` when the server's event stream sends `kind`: "views" when any tab saved, renamed or deleted a view. */
-export const onServerEvent = (kind: "views", handler: () => void) => void eventHandlers.set(kind, handler);
 /** The server pushes small deltas directly over SSE (and "changed" for bulk updates), so the poll timer is only a disconnected
  *  backstop. A visible tab names its open issue so the server checks it; a hidden tab stays connected with `hidden=1` so live
  *  "inbox" events still arrive for background desktop notifications without keeping fast board polling active. */
 let events: EventSource | undefined,
   eventsFor: string | undefined,
   seenInboxVersion: number | undefined,
-  needsCatchupOnHello = false;
+  needsCatchupOnHello = false,
+  missedEvents = true;
 function listen() {
   const hidden = document.visibilityState !== "visible";
   const { panel, selected } = get();
@@ -86,17 +91,21 @@ function listen() {
   if (wanted === eventsFor) return;
   if (eventsFor === "?hidden=1" && !hidden) needsCatchupOnHello = true;
   events?.close();
-  events = undefined;
-  sseConnected = false;
+  setConnected(false);
   eventsFor = wanted;
   events = new EventSource(`/api/events${wanted}`);
   events.addEventListener("hello", (e) => {
-    sseConnected = true;
+    setConnected(true);
     const version = Number((e as MessageEvent).data);
     if (Number.isFinite(version)) {
       if (seenInboxVersion !== undefined && version !== seenInboxVersion)
         void queryClient.invalidateQueries({ queryKey: ["inbox"] });
       seenInboxVersion = version;
+    }
+    if (missedEvents) {
+      missedEvents = false;
+      mirrorEffects?.viewsChanged();
+      void refreshBoards().catch(() => {});
     }
     if (needsCatchupOnHello && document.visibilityState === "visible") {
       needsCatchupOnHello = false;
@@ -104,8 +113,9 @@ function listen() {
     }
   });
   events.onerror = () => {
-    sseConnected = false;
+    setConnected(false);
     needsCatchupOnHello = true;
+    missedEvents = true;
   };
   events.addEventListener("delta", (e) => {
     if (document.visibilityState !== "visible") return;
@@ -116,26 +126,47 @@ function listen() {
       void refetchProperties();
     }
   });
-  // "inbox": Jira's bell count moved; anything else is a mirror change.
-  events.onmessage = (e) =>
-    void (e.data === "inbox"
-      ? queryClient.invalidateQueries({ queryKey: ["inbox"] })
-      : e.data === "boards"
-        ? refreshBoards().catch(() => {})
-        : e.data === "views"
-          ? eventHandlers.get("views")?.()
-          : document.visibilityState === "visible"
-            ? refetchProperties()
-            : undefined);
+  events.onmessage = ({ data }) => {
+    switch (data) {
+      case "inbox":
+        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+        break;
+      case "boards":
+        void refreshBoards().catch(() => {});
+        break;
+      case "views":
+        mirrorEffects?.viewsChanged();
+        break;
+      case "changed":
+        if (document.visibilityState === "visible") void refetchProperties();
+        break;
+    }
+  };
 }
+
+let readingBoards: Promise<void> | undefined;
+let nextBoards: Promise<void> | undefined;
+function refreshBoards(): Promise<void> {
+  if (nextBoards) return nextBoards;
+  if (readingBoards) {
+    nextBoards = readingBoards.catch(() => {}).then(() => {
+      nextBoards = undefined;
+      return refreshBoards();
+    });
+    return nextBoards;
+  }
+  readingBoards = readBoards().finally(() => { readingBoards = undefined; });
+  return readingBoards;
+}
+
 /** Boards added or removed on the server since load, by this tab or another: the list, the new boards' issues (a removed
  *  board's leave), and their default view. */
-async function refreshBoards() {
+async function readBoards() {
   if (issueBoot) await issueBoot;
-  const [boards, remote] = await Promise.all([
-    json<Board[]>("/api/boards"),
-    fetchIssueList(),
-  ]);
+  const current = get().boards;
+  const boards = replaceEqualDeep(current, await json<Board[]>("/api/boards"));
+  if (boards === current) return;
+  const remote = await fetchIssueList();
   const state = get();
   const known = new Set(state.boards.map((b) => b.id)),
     removed = new Set([...known].filter((id) => !boards.some((b) => b.id === id))),
@@ -189,18 +220,14 @@ export async function addBoard(input: string): Promise<{ id: number; message: st
   await refreshBoards();
   return body;
 }
-/** A JSON endpoint as a query; `staleTime` lets a recent answer stand in for a new request. */
-export const fetchJson = <T>(path: string, staleTime = 0) =>
-  queryClient.fetchQuery<T>({ queryKey: [path], queryFn: () => json<T>(path), staleTime });
-export const fetchIssueList = () => queryClient.fetchQuery({
-  queryKey: ["/api/issues", "revision"],
-  queryFn: async () => {
-    const response = await read("/api/issues");
-    const revision = Number(response.headers.get("X-Mirror-Revision"));
-    const issues: Issue[] = await response.json();
-    return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
-  },
-});
+/** These reads land in the application snapshot or are consumed by one action. */
+export const fetchJson = <T>(path: string) => json<T>(path);
+export async function fetchIssueList() {
+  const response = await read("/api/issues");
+  const revision = Number(response.headers.get("X-Mirror-Revision"));
+  const issues: Issue[] = await response.json();
+  return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
+}
 export const fetchBoardIssueBoot = async (path: string) =>
   readIssueBoot(await read(path, AbortSignal.timeout(15_000)));
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
@@ -214,13 +241,17 @@ async function read(path: string, signal?: AbortSignal): Promise<Response> {
   return response;
 }
 /** One property poll; the poll query schedules the next. */
-async function fetchProperties(): Promise<PropertyProgress> {
+async function fetchProperties(): Promise<true> {
   if (issueBoot) await issueBoot;
+  const before = writeAnswerRevision();
   const { mirrorRevision } = get();
   const after = mirrorRevision > 0 && !needsPropertySnapshot() ? `?after=${mirrorRevision}` : "";
   const res = await fetch(`/api/properties${after}`);
   if (!res.ok) throw new Error("Properties unavailable");
-  return applyPropertyPoll(await res.json());
+  const data: PropertyPoll = await res.json();
+  if (writeAnswerRevision() !== before) return fetchProperties();
+  applyPropertyPoll(data);
+  return true;
 }
 
 type LegacyPropertyPoll = { kind?: undefined; entries: PropertyEntries; progress: PropertyProgress; sync?: SyncHealth };
@@ -233,8 +264,8 @@ export function applySseDelta(delta: SseDeltaPayload): "applied" | "stale" | "ga
     !needsPropertySnapshot() &&
     (current === delta.prevRevision || (current === delta.revision && delta.kind === "unchanged"))
   ) {
-    const progress = applyPropertyPoll(delta);
-    queryClient.setQueryData(["properties"], progress);
+    applyPropertyPoll(delta);
+    poll.setOptions(propertyOptions);
     return "applied";
   }
   return "gap";
@@ -244,8 +275,6 @@ export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): Prop
   const state = get();
   const revision = data.kind ? data.revision : 0;
   if (revision < state.mirrorRevision) return state.propertySync;
-  if (data.kind === "delta" || data.kind === "snapshot") forgetBootSearchText(Object.keys(data.entries));
-  if (data.kind === "delta") forgetBootSearchText(data.removed);
   const patch: Partial<Pick<State, "mirrorRevision" | "syncProblem" | "firstSync" | "syncingBoards" | "propertySync" | "issues">> = {};
   if (revision !== state.mirrorRevision) patch.mirrorRevision = revision;
   const problem = syncProblem(data.sync, false),
@@ -337,10 +366,13 @@ export const subscribeKept = (listener: () => void) => queryClient.getQueryCache
 async function fetchFull(key: string): Promise<void> {
   const early = preloaded?.key === key ? preloaded : undefined;
   preloaded = undefined;
-  const since = early?.since ?? writesAnswered(key),
-    record = await (early?.record ?? json<Full>(fullPath(key)));
-  // Jira answered a write while this read was out, so the read may predate it: read again rather than undo the write here.
-  if (writesAnswered(key) !== since) return fetchFull(key);
+  const since = early?.since ?? writesAnswered(key);
+  const stamp = get().issues.get(key)?.updated;
+  const record = await (early?.record ?? json<Full>(fullPath(key)));
+  const current = get().issues.get(key)?.updated;
+  // A write answer or newer mirror row may have reached the store while this read was out.
+  if (writesAnswered(key) !== since || (current !== stamp && record.fields.updated !== current))
+    return fetchFull(key);
   mergeFull(key, record);
 }
 /** Linear's PageDataPreloader (`preloadTargetForPath`, `registerPreload`): an issue page opened cold starts that issue's
@@ -364,3 +396,56 @@ export const historyWarmer = createHistoryWarmer({
   loadDetails: async (key) => (get().fullErrors.get(key) ? undefined : loadFull(key)),
   stampOf: (key) => get().full.get(key)?.fields?.updated,
 });
+
+let searchTextRequest: Promise<void> | undefined;
+let searchBoot = 0;
+
+export function scheduleSearchText() {
+  const boot = ++searchBoot;
+  searchTextRequest = undefined;
+  set({ searchTextStatus: "idle" });
+  setTimeout(() => {
+    if (searchBoot === boot) void loadSearchText().catch(() => {});
+  }, 1500);
+}
+
+function isSearchText(value: unknown): value is SearchText {
+  return Array.isArray(value) && value.length === 2 && value.every((part) => typeof part === "string");
+}
+
+export function loadSearchText(): Promise<void> {
+  if (get().searchTextStatus === "ready") return Promise.resolve();
+  if (searchTextRequest) return searchTextRequest;
+  const boot = searchBoot;
+  const request = (async () => {
+    const data = await json<unknown>("/api/search-text");
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid local search text");
+    const entries = new Map<string, SearchText>();
+    for (const [key, value] of Object.entries(data)) {
+      if (!isSearchText(value)) throw new Error("Invalid local search text");
+      entries.set(key, value);
+    }
+    if (issueBoot) await issueBoot;
+    if (searchBoot === boot) mergeBootSearchText(entries);
+  })().catch((error: unknown) => {
+    if (searchTextRequest === request) set({ searchTextStatus: "unavailable" });
+    throw error;
+  }).finally(() => {
+    if (searchTextRequest === request) searchTextRequest = undefined;
+  });
+  searchTextRequest = request;
+  set({ searchTextStatus: "loading" });
+  return request;
+}
+
+export function useSearchText(enabled = true) {
+  const status = useStore((s) => enabled ? s.searchTextStatus : "idle");
+  useEffect(() => {
+    if (!enabled) return;
+    const load = () => void loadSearchText().catch(() => {});
+    load();
+    window.addEventListener("online", load);
+    return () => window.removeEventListener("online", load);
+  }, [enabled]);
+  return status;
+}

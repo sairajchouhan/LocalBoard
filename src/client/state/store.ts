@@ -1,14 +1,16 @@
+import { QueryClient } from "@tanstack/query-core";
 import type { PropertyProgress } from "@/shared/property-poll";
 import type { User, Issue, Board, Full, IssueDraft, JiraOptions } from "@/shared/issue-model";
 import { issueStatus, knownPeople } from "@/shared/board-catalog";
 import { boardFor } from "@/shared/board-membership";
 import { useMemo, useSyncExternalStore } from "react";
 import { defaultPreferences, type Display, type FilterGroup, type Preferences } from "@/shared/view-model";
-import { type UiContext } from "./machines";
-import type { Screen } from "@/client/features/navigation/navigation";
+import type { UiContext } from "./machines";
+import type { Peek } from "@/client/features/views/view-peek-state";
+import type { DeleteConfirmation } from "./inbox-store";
+import type { ViewGroups } from "@/client/features/views/view-groups";
+import { isMyIssues, type Screen } from "@/client/features/navigation/navigation";
 import type { Trail } from "@/client/features/navigation/issue-trail";
-
-
 import type { PersonTab } from "@/shared/people";
 import {
   persistPreferences,
@@ -93,6 +95,7 @@ export type State = {
   person: string | null;
   personTab: PersonTab;
   inbox: boolean;
+  inboxConfirmation: (DeleteConfirmation & { answer: (ok: boolean) => void }) | null;
   /** The Epics page is the main view instead of the board; see navigation.ts. */
   epics: boolean;
   query: string;
@@ -102,6 +105,9 @@ export type State = {
   defaults: Record<number, Display>;
   toolbar: "display" | "filter" | "add-filter" | "advanced" | null;
   propertySync: PropertyProgress;
+  searchTextStatus: "idle" | "loading" | "ready" | "unavailable";
+  viewGroups: ReadonlyMap<number, ViewGroups>;
+  peek: Peek;
   mirrorRevision: number;
   clock: number;
   details: boolean;
@@ -172,7 +178,13 @@ export type State = {
   };
 };
 
-let state: State = {
+/** One cache for the screen snapshot and keyed resources (inbox pages, changelogs, and links). */
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false, staleTime: 0, networkMode: "always" } },
+});
+const application = ["application"] as const;
+queryClient.setQueryDefaults(application, { gcTime: Infinity, staleTime: "static", structuralSharing: false });
+queryClient.setQueryData<State>(application, {
   boards: [],
   issues: new Map(),
   full: new Map(),
@@ -186,6 +198,7 @@ let state: State = {
   person: null,
   personTab: "assigned",
   inbox: false,
+  inboxConfirmation: null,
   epics: false,
   query: "",
   overlay: null,
@@ -195,6 +208,9 @@ let state: State = {
   toolbar: null,
   propertySync: { total: 0, pending: 0, completed: 0, errors: 0 },
   mirrorRevision: 0,
+  searchTextStatus: "idle",
+  viewGroups: new Map(),
+  peek: null,
   clock: Date.now(),
   details: false,
   issuePropertiesHidden: false,
@@ -236,13 +252,15 @@ let state: State = {
   syncingBoards: {},
   canEdit: true,
   storage: { status: "loading" },
-};
+});
 
-const listeners = new Set<() => void>();
-export const subscribe = (l: () => void) => (listeners.add(l), () => void listeners.delete(l));
-export const get = () => state;
+export const get = () => queryClient.getQueryData<State>(application)!;
+export const subscribe = (listener: () => void) =>
+  queryClient.getQueryCache().subscribe((event) => {
+    if (event.type === "updated" && event.query.queryKey === application) listener();
+  });
 type UiKey = keyof UiContext;
-/** Data changes. Screen state changes only through `navigate` and the view functions (navigation.ts), or `ui.send` (machines.ts). */
+/** Data changes. Screen state changes only through `navigate` and the view functions (navigation.ts), or `ui.send` (app-navigation.ts). */
 export function set(
   patch: Partial<Omit<State, UiKey | keyof Screen | "loadError" | "loadWaiting" | "storage" | "canEdit">>,
 ) {
@@ -252,7 +270,7 @@ export function set(
 let perfPosts = 0;
 /** Details open on boards and tab views; a custom view keeps its own, as Linear does. */
 let boardDetails = false;
-const customViewId = () =>
+const customViewId = (state: State) =>
   state.savedViews.find((v) => v.id === (state.editorDraft?.id ?? state.activeViewId) && v.kind === "custom")?.id;
 const overlaid = new WeakMap<Preferences, WeakMap<FilterGroup, Preferences>>();
 /** A plain board's settings with the page's temporary filter, the same object while neither changes: a board shown again
@@ -264,13 +282,14 @@ function withOverlay(prefs: Preferences, filters: FilterGroup): Preferences {
   if (!result) byFilters.set(filters, (result = { ...prefs, filters }));
   return result;
 }
-/** Any change, screen state included: for the machines' mirrors and navigation (app-navigation.ts) only. */
+/** Any change, screen state included: for app lifecycle, storage, and navigation. */
 export function commit(patch: Partial<State>) {
   if (patch.perf !== undefined) perfPosts++;
-  const was = customViewId(),
-    wasDetails = state.details;
-  state = { ...state, ...patch };
-  const now = customViewId();
+  const previous = get();
+  const was = customViewId(previous),
+    wasDetails = previous.details;
+  const state = { ...previous, ...patch };
+  const now = customViewId(state);
   if (was !== now) {
     if (!was) boardDetails = wasDetails;
     state.details = now ? viewDetailsOpen(now) : boardDetails;
@@ -288,7 +307,7 @@ export function commit(patch: Partial<State>) {
   ) {
     const v = state.savedViews.find((v) => v.id === state.activeViewId);
     // A plain board's or My issues' settings are its preferences with the page's temporary filter.
-    const board = state.preferences[state.mine && !state.inbox && !state.activeViewId && !state.editorDraft ? 0 : state.board];
+    const board = state.preferences[boardPreferenceKey(state, state.board)];
     state.viewPreferences = state.editorDraft
       ? { ...defaultPreferences(), ...state.editorDraft, scope: "all" }
       : v
@@ -314,13 +333,23 @@ export function commit(patch: Partial<State>) {
   const refused = persistPreferences(state.linkView && patch.view ? { ...patch, view: undefined } : patch);
   if (refused) {
     perfPosts++;
-    state = { ...state, perf: refused };
+    state.perf = refused;
   }
-  listeners.forEach((l) => l());
+  queryClient.setQueryData(application, state);
 }
+const fallback = defaultPreferences();
+/** My issues uses its own preference key when it is the current view. */
+export const boardPreferenceKey = (s: State, board: number) =>
+  board === s.board && isMyIssues(s) ? 0 : board;
+export const storedViewPreferences = (s: State, board: number) =>
+  s.preferences[boardPreferenceKey(s, board)] ?? fallback;
+export const effectiveViewSettings = (s: State, board: number) =>
+  (board === s.board ? s.effectiveViewPreferences : null) ?? storedViewPreferences(s, board);
+export const effectiveSettings = (board: number) => effectiveViewSettings(get(), board);
+
 /** Selector must return a stable reference (a state field or a Map entry), never a fresh object. */
 export const useStore = <T>(sel: (s: State) => T) => {
-  const read = () => sel(state);
+  const read = () => sel(get());
   // The same snapshot for a static render, so a component reading the store renders in a unit test too.
   return useSyncExternalStore(subscribe, read, read);
 };
@@ -347,15 +376,15 @@ export const isWatching = (issue: Issue) =>
   issue.watchers ? issue.watchers.some((u) => u.id === ME.id) : !!issue.watching;
 /** The board an issue opens on and reads its statuses from: the one on screen when it holds the issue, else its first
  *  (board-membership.ts `boardFor`). Pass the selected state inside a `useStore` selector. */
-export const issueBoardId = (issue: Pick<Issue, "boards"> | undefined, s: Pick<State, "board"> = state) =>
+export const issueBoardId = (issue: Pick<Issue, "boards"> | undefined, s: Pick<State, "board"> = get()) =>
   boardFor(issue, s.board);
 /** That board's configuration. */
-export const issueBoard = (issue: Pick<Issue, "boards"> | undefined, s: Pick<State, "board" | "boards"> = state) =>
+export const issueBoard = (issue: Pick<Issue, "boards"> | undefined, s: Pick<State, "board" | "boards"> = get()) =>
   s.boards.find((b) => b.id === issueBoardId(issue, s));
 /** `issueBoard` for a mirrored issue. */
 export const boardOf = (key: string) => {
-  const issue = state.issues.get(key);
+  const issue = get().issues.get(key);
   return issue && issueBoard(issue);
 };
 /** The issue's status on its own board; one no configured board holds reads it from a board that knows it (`statusBoard`). */
-export const statusOf = (i: Issue) => issueStatus(state.boards, i, boardOf(i.key));
+export const statusOf = (i: Issue) => issueStatus(get().boards, i, boardOf(i.key));

@@ -1,28 +1,31 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import type { Issue } from "@/shared/issue-model";
 import type { IssueSearchQuery } from "@/shared/issue-search-query";
+import { queryClient } from "@/client/state/store";
 
 type JiraSearch = { status: "loading" | "unavailable" } | { status: "ready"; hits: Issue[] };
+const searchKey = (request: string) => ["jira-search", request] as const;
+const subscribe = (changed: () => void) => queryClient.getQueryCache().subscribe(changed);
 
 export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraSearch | undefined {
   const request = q.trim() || filters.length
     ? String(new URLSearchParams({ q: q.trim(), filters: JSON.stringify(filters), ordering }))
     : "";
-  const [answer, setAnswer] = useState<{ request: string; result: JiraSearch }>();
+  const read = () => queryClient.getQueryState<Issue[]>(searchKey(request));
+  const result = useSyncExternalStore(subscribe, read, read);
   useEffect(() => {
     if (!request) return;
-    const abort = new AbortController();
+    const queryKey = searchKey(request);
     let timer: ReturnType<typeof setTimeout>;
-    const search = async () => {
-      try {
-        const response = await fetch(`/api/search?${request}`, { signal: abort.signal, cache: "no-store" });
+    const search = () => void queryClient.prefetchQuery({
+      queryKey,
+      gcTime: Infinity,
+      queryFn: async ({ signal }): Promise<Issue[]> => {
+        const response = await fetch(`/api/search?${request}`, { signal, cache: "no-store" });
         if (!response.ok) throw new Error("Jira search failed");
-        const hits: Issue[] = await response.json();
-        if (!abort.signal.aborted) setAnswer({ request, result: { status: "ready", hits } });
-      } catch {
-        if (!abort.signal.aborted) setAnswer({ request, result: { status: "unavailable" } });
-      }
-    };
+        return response.json();
+      },
+    });
     const schedule = () => {
       clearTimeout(timer);
       timer = setTimeout(search, 250);
@@ -31,10 +34,11 @@ export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraS
     window.addEventListener("online", schedule);
     return () => {
       clearTimeout(timer);
-      abort.abort();
+      queryClient.removeQueries({ queryKey, exact: true });
       window.removeEventListener("online", schedule);
     };
   }, [request]);
   if (!request) return undefined;
-  return answer?.request === request ? answer.result : { status: "loading" };
+  if (result?.fetchStatus === "fetching" || !result || result.status === "pending") return { status: "loading" };
+  return result.status === "error" ? { status: "unavailable" } : { status: "ready", hits: result.data ?? [] };
 }

@@ -1,12 +1,10 @@
 import { type IssueDraft } from "@/shared/issue-model";
 /**
- * Every state machine in localboard lives in this file, so you can read which event leads where.
- * Each one can be pasted into https://stately.ai/viz to see it as a diagram.
+ * The screen reducer and localboard state machines. The XState machines can be pasted into https://stately.ai/viz.
  * Debug: run `localStorage.setItem("localboard:debug","machines")` and reload. The console then logs
  * every event and the state it leads to, and `window.machines` holds the running actors.
  *
- *   ui       what is on screen: location (board, issue, view), overlay, toolbar. Where you go is decided in
- *            navigation.ts; this machine holds the result for Escape and the toolbar, and owns overlay and toolbar.
+ *   ui       transitions for the screen snapshot stored in store.ts (navigation, Escape, overlays, and toolbar).
  *   app      loading the mirror: idle → loading → ready | failed, retry with load
  *   storage  saving local edits: loading → saved ⇄ saving → failed; blocked while read-only
  *   sync     polling Jira properties: fetching → waiting (3s warming, 30s idle, 10s after an error) → fetching
@@ -16,12 +14,12 @@ import { type IssueDraft } from "@/shared/issue-model";
  * Machines only decide what happens next. The work they trigger (fetching, saving) is passed in by store.ts with
  * `machine.provide(...)`, so these definitions stay free of I/O and can be tested on their own.
  */
-import { assign, enqueueActions, fromPromise, setup, type InspectionEvent } from "xstate";
+import { assign, fromPromise, setup, type InspectionEvent } from "xstate";
 import type { AdfDocument } from "@/shared/document";
 import type { Overlay, View } from "./store";
 
 export type Toolbar = "display" | "filter" | "add-filter" | "advanced";
-/** The screen state; store.ts copies it onto `get()` so components keep reading it with `useStore`. */
+/** The fields controlled by screen events. */
 export type UiContext = {
   board: number;
   view: View;
@@ -70,134 +68,52 @@ export type UiEvent =
   | { type: "toolbar.close" };
 
 const closed = { overlay: null, target: null, issueOptionsPoint: null } as const;
-export const uiMachine = setup({
-  types: {} as {
-    context: UiContext;
-    events: UiEvent;
-    input: { board: number; view: View; sidebarHidden?: boolean };
-  },
-  guards: {
-    documentOpen: ({ context }) => !!context.document,
-    panelOpen: ({ context }) => context.panel,
-    hasQuery: ({ context }) => !!context.query,
-    paletteOpen: ({ context }) => context.overlay === "palette",
-    sameToolbar: ({ context, event }) =>
-      event.type === "toolbar.toggle" && context.toolbar === event.toolbar,
-    /** The toolbar never stays open behind an overlay, over an issue page or over a document. */
-    toolbarCovered: ({ context }) =>
-      !!context.overlay || !!context.document || (context.panel && context.view === "page"),
-  },
-}).createMachine({
-  id: "ui",
-  type: "parallel",
-  context: ({ input }) => ({
-    board: input.board,
-    view: input.view,
-    selected: null,
-    panel: false,
-    document: null,
-    mine: false,
-    inbox: false,
-    sidebarHidden: input.sidebarHidden ?? false,
-    query: "",
-    overlay: null,
-    toolbar: null,
-    target: null,
-    issueOptionsPoint: null,
-    draft: {},
-    relation: "related",
-  }),
-  on: {
-    navigate: {
-      actions: enqueueActions(({ context, event, enqueue }) => {
-        const { type: _, ...screen } = event;
-        const changed = (screen.board !== undefined && screen.board !== context.board) ||
-          (screen.mine !== undefined && screen.mine !== context.mine);
-        enqueue.assign({ ...screen, ...(changed ? { query: "", draft: {} } : {}) });
-        if (changed) enqueue.raise({ type: "toolbar.close" });
-      }),
-    },
-    escape: [
-      { guard: "documentOpen", actions: assign({ document: null }) },
-      { guard: "panelOpen", actions: assign({ panel: false }) },
-      { guard: "hasQuery", actions: assign({ query: "" }) },
-      { actions: assign({ selected: null }) },
-    ],
-    "sidebar.toggle": {
-      actions: assign({ sidebarHidden: ({ context }) => !context.sidebarHidden }),
-    },
-    "mine.set": { actions: assign({ mine: ({ event }) => event.mine, inbox: false }) },
-    "query.set": { actions: assign({ query: ({ event }) => event.query }) },
-  },
-  states: {
-    overlay: {
-      initial: "closed",
-      states: {
-        closed: {
-          on: {
-            "overlay.open": {
-              target: "open",
-              actions: assign(({ event }) => ({
-                overlay: event.overlay,
-                relation: event.kind ?? "related",
-                ...(event.draft ? { draft: event.draft } : {}),
-                ...(event.target !== undefined ? { target: event.target } : {}),
-                ...(event.point ? { issueOptionsPoint: event.point } : {}),
-              })),
-            },
-            "palette.toggle": { target: "open", actions: assign({ overlay: "palette" }) },
-          },
-        },
-        open: {
-          on: {
-            "overlay.open": {
-              actions: assign(({ event }) => ({
-                overlay: event.overlay,
-                relation: event.kind ?? "related",
-                ...(event.draft ? { draft: event.draft } : {}),
-                ...(event.target !== undefined ? { target: event.target } : {}),
-                ...(event.point ? { issueOptionsPoint: event.point } : {}),
-              })),
-            },
-            "overlay.close": { target: "closed", actions: assign(closed) },
-            "palette.toggle": [
-              { guard: "paletteOpen", target: "closed", actions: assign(closed) },
-              { actions: assign({ overlay: "palette" }) },
-            ],
-          },
-        },
-      },
-    },
-    toolbar: {
-      initial: "closed",
-      states: {
-        closed: {
-          on: {
-            "toolbar.open": {
-              target: "open",
-              actions: assign({ toolbar: ({ event }) => event.toolbar }),
-            },
-            "toolbar.toggle": {
-              target: "open",
-              actions: assign({ toolbar: ({ event }) => event.toolbar }),
-            },
-          },
-        },
-        open: {
-          always: { guard: "toolbarCovered", target: "closed", actions: assign({ toolbar: null }) },
-          on: {
-            "toolbar.open": { actions: assign({ toolbar: ({ event }) => event.toolbar }) },
-            "toolbar.toggle": [
-              { guard: "sameToolbar", target: "closed", actions: assign({ toolbar: null }) },
-              { actions: assign({ toolbar: ({ event }) => event.toolbar }) },
-            ],
-            "toolbar.close": { target: "closed", actions: assign({ toolbar: null }) },
-          },
-        },
-      },
-    },
-  },
-});
+
+export function transitionUi(context: UiContext, event: UiEvent): Partial<UiContext> {
+  const next = uiPatch(context, event);
+  const { overlay, document, panel, view, toolbar } = { ...context, ...next };
+  return toolbar && (overlay || document || (panel && view === "page")) ? { ...next, toolbar: null } : next;
+}
+
+function uiPatch(context: UiContext, event: UiEvent): Partial<UiContext> {
+  switch (event.type) {
+    case "navigate": {
+      const { type: _, ...screen } = event;
+      const changed = (screen.board !== undefined && screen.board !== context.board) ||
+        (screen.mine !== undefined && screen.mine !== context.mine);
+      return changed ? { ...screen, query: "", draft: {}, toolbar: null } : screen;
+    }
+    case "escape":
+      if (context.document) return { document: null };
+      if (context.panel) return { panel: false };
+      if (context.query) return { query: "" };
+      return { selected: null };
+    case "sidebar.toggle":
+      return { sidebarHidden: !context.sidebarHidden };
+    case "mine.set":
+      return { mine: event.mine, inbox: false };
+    case "query.set":
+      return { query: event.query };
+    case "overlay.open":
+      return {
+        overlay: event.overlay,
+        relation: event.kind ?? "related",
+        ...(event.draft && { draft: event.draft }),
+        ...(event.target !== undefined && { target: event.target }),
+        ...(event.point && { issueOptionsPoint: event.point }),
+      };
+    case "overlay.close":
+      return closed;
+    case "palette.toggle":
+      return context.overlay === "palette" ? closed : { overlay: "palette" };
+    case "toolbar.open":
+      return { toolbar: event.toolbar };
+    case "toolbar.toggle":
+      return { toolbar: context.toolbar === event.toolbar ? null : event.toolbar };
+    case "toolbar.close":
+      return { toolbar: null };
+  }
+}
 
 /** `load` runs the whole mirror load; store.ts provides it. */
 /** Loading retries on its own with backoff (1 s, 2 s, 4 s … up to 30 s), so a server that comes back is picked up without a click (sync D4). */

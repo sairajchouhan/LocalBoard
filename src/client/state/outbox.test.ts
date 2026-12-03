@@ -705,7 +705,7 @@ test("R3-relations-D2: the page a reload replaced still holds its lock at the cl
     },
   });
   h.outbox.own("RP-1", "replaced-page", false);
-  await h.outbox.claimClosed(async (claimed) => {
+  await h.outbox.claimClosed(async () => undefined, async (claimed) => {
     handed.push(claimed);
     for (const key of claimed) h.outbox.release(key);
   });
@@ -714,6 +714,31 @@ test("R3-relations-D2: the page a reload replaced still holds its lock at the cl
   replaced.open();
   await h.advance(0);
   expect(handed).toEqual([new Set(), new Set(["RP-1"])]);
+});
+
+test("takeover keeps durable ownership with the closed tab until Jira's baseline can be read", async () => {
+  let attempts = 0, claims = 0;
+  const adopted: string[] = [];
+  const h = harness({
+    tabs: {
+      exclusive: async (fn) => fn(new Set(["this-tab"])),
+      claim: async () => {
+        claims++;
+        return { claimed: new Set(["RP-1"]), changes: [] };
+      },
+    },
+  });
+  await h.outbox.claimClosed(
+    async () => {
+      if (++attempts === 1) throw new Error("Mirror unavailable");
+      return "Current Jira state";
+    },
+    async (_, __, baseline) => { adopted.push(baseline); },
+  );
+  expect(claims).toBe(0);
+  await h.advance(5000);
+  expect(claims).toBe(1);
+  expect(adopted).toEqual(["Current Jira state"]);
 });
 
 test("R3-palette-shortcuts-D7: a write Jira has but whose copy was slow to read counts as saved, and the copy is read again apart from the queue", async () => {

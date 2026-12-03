@@ -18,9 +18,8 @@ import { Toast } from "@/client/components/toast";
 import { toasts } from "@/client/components/toast-queue";
 import { ViewIconPicker } from "@/client/features/views/view-icon-picker";
 import { get, useStore, ME } from "@/client/state/store";
-import { beginViewEditor, discardViewEditor, openSavedView, setViewDraft, placeURL } from "@/client/features/navigation/app-navigation";
-import { editViewDraft, duplicateViewDraft } from "./saved-view-data";
-import { saveViewDraft, deleteSavedView } from "./saved-views";
+import { beginViewEditor, discardViewEditor, openSavedView, setViewDraft, placeURL, deleteSavedView } from "@/client/features/navigation/app-navigation";
+import { editViewDraft, duplicateViewDraft, saveViewDraft } from "./saved-views";
 import { toggleFavorite } from "@/client/features/navigation/favorites";
 import type { SavedView, ViewDraft } from "@/shared/saved-view-model";
 import { defaultPreferences, selectIssues } from "@/shared/view-model";
@@ -29,7 +28,7 @@ import "./view-editor.css";
 import { NO_AUTOFILL } from "@/client/components/field";
 import { useFilterCatalog } from "@/client/features/filters/property-filter";
 import { copyText } from "@/client/lib/clipboard";
-import { loadSearchText } from "@/client/state/search-text";
+import { loadSearchText } from "@/client/state/server-data";
 
 export function openViewEditor(draft: ViewDraft): void {
   beginViewEditor(draft);

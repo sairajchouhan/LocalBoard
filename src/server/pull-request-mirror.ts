@@ -71,7 +71,7 @@ export function createPullRequestMirror({
    *  request links are read per board). */
   const slimOf = (raw: unknown, boards: number[]) => {
     const slim = jiraSlimOf(raw, boards),
-      fromGitHub = mergePullRequests(github.forKey(slim.key), manualPullRequestsFor(slim.key));
+      fromGitHub = mergePullRequests(manualPullRequestsFor(slim.key), github.forKey(slim.key));
     return withPullRequestNumber(
       withGitHubPullRequests(slim, fromGitHub, jiraPrUrls.get(slim.key)),
       fromGitHub,
@@ -267,7 +267,7 @@ export function createPullRequestMirror({
         manualHydrated.push(fallback);
       }
     }
-    const extra = mergePullRequests(fromGitHub, manualHydrated);
+    const extra = mergePullRequests(manualHydrated, fromGitHub);
     if (fromJira || manualChanged) {
       if (fromJira && extra.length) jiraPrUrls.set(key, fromJira.map((pr) => pr.url));
       if (fromJira && at) prNumbers.set(key, at, singlePullRequestNumber(fromJira));

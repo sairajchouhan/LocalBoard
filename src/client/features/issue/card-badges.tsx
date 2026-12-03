@@ -196,7 +196,7 @@ export function PullRequestsCardContent({ prs }: { prs: PullRequest[] }) {
 function PullRequestsCard({ issue }: { issue: Issue }) {
   const { data, isError } = usePullRequests(issue);
   const linked = linkedPullRequestEntries(issue);
-  const merged = mergePullRequests(data ?? [], linked);
+  const merged = mergePullRequests(linked, data ?? []);
   if (isError && !merged.length) return <span className="text-fg-3">Could not read the pull requests.</span>;
   if (!data && !merged.length)
     return (
@@ -279,10 +279,10 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const linked = linkedPullRequestEntries(issue);
   const { data, isError } = usePullRequests(issue, pullRequestBadgeReads(issue) || linked.length > 0);
-  const merged = mergePullRequests(data ?? [], linked);
+  const merged = mergePullRequests(linked, data ?? []);
   const go = async (target: HTMLElement) => {
     const fetched = await fetchPullRequests(issue).catch(() => []);
-    const prs = mergePullRequests(fetched, linked);
+    const prs = mergePullRequests(linked, fetched);
     if (prs.length === 1) openExternal(prs[0]!.url);
     else setAnchor(target);
   };
@@ -308,7 +308,9 @@ export function PullRequestBadge({ issue, layout }: { issue: Issue; layout: "boa
         onClick={(e) => (anchor ? setAnchor(null) : void go(e.currentTarget))}
       >
         <Badge.Icon>
-          <PullRequestStatusIcon status={(merged.length ? leadingStatus(merged) : undefined) ?? issue.prStatus} />
+          <PullRequestStatusIcon
+            status={data?.length ? leadingStatus(merged) : (issue.prStatus ?? (merged.length ? leadingStatus(merged) : undefined))}
+          />
         </Badge.Icon>
         {text ? <Badge.Text>{text}</Badge.Text> : room ? <PullRequestNumberRoom /> : null}
       </Badge.Button>

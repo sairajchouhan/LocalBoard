@@ -26,7 +26,7 @@ import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
 export function IssueDiffs({ issue }: { issue: Issue }) {
   const linked = linkedPullRequestEntries(issue);
   const { data } = usePullRequests(issue, !!issue.prCount || linked.length > 0);
-  const prs = mergePullRequests(data ?? [], linked);
+  const prs = mergePullRequests(linked, data ?? []);
   if (!prs.length) return null;
   return (
     <IssueDetailsSection name="Diffs">

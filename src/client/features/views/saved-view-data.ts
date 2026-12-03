@@ -31,7 +31,8 @@ export function createViewDraft(
     filters: p.filters,
     // Linear: a new custom view starts as a list with its details open; a tab keeps the board's layout.
     display: kind === "custom" ? { ...p.display, layout: "list" } : p.display,
-    scope: p.scope,
+    // Saved views have no Active/Backlog scope tab, so they always include all statuses (controlled via filters & Display).
+    scope: "all",
     hidden: p.hidden,
     collapsed: p.collapsed,
     order: p.order,

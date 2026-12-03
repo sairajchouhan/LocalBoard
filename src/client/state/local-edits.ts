@@ -22,7 +22,7 @@ import {
  * under them, moves them when Jira assigns a created issue its key, and hands what must survive a reload to the saved
  * data. Callers never see the ledger: they ask questions (`isLocalIssue`, `hasLocalJiraChanges`) or say what happened.
  */
-import type { PropertyPoll } from "@/shared/property-poll";
+import type { PropertyEntries } from "@/shared/property-poll";
 import { adfToText } from "./document-text";
 import { visibleCommentTotal } from "@/shared/comment-thread";
 import { normalizeDocument } from "@/shared/document";
@@ -48,6 +48,21 @@ const needsFullRefresh = new Set<string>();
 const editCounts = new Map<string, number>();
 /** The last property-poll entry per issue, so an unchanged one costs nothing. */
 const lastProperties = new Map<string, string>();
+const heldEntries = new Set<string>(),
+  heldRemovals = new Set<string>(),
+  heldFullRefreshes = new Set<string>();
+
+/** Once a local hold clears, re-read the mirror even if the revision has stayed the same. */
+export function needsPropertySnapshot() {
+  if (!creatingIssue())
+    for (const key of heldEntries)
+      if (get().issues.has(key) || !changedKeys.has(key)) return true;
+  for (const key of heldRemovals)
+    if (!createdKeys.has(key) && !hasPendingWrite(key)) return true;
+  for (const key of heldFullRefreshes)
+    if (!fullFields.get(key)?.size) return true;
+  return false;
+}
 
 export function patchIssue(key: string, patch: Partial<Issue>) {
   refusals.delete(key);
@@ -168,16 +183,27 @@ export function withJiraLinks(
  * Lays one property poll under the local edits. Returns the issues to show (undefined: nothing changed), issues Jira
  * deleted, and issues whose cached full record went stale (marked for a reload).
  */
-export function mergeProperties(entries: PropertyPoll["entries"]) {
+export function mergeProperties(entries: PropertyEntries, authoritative = false) {
+  heldEntries.clear();
+  heldRemovals.clear();
+  for (const key of heldFullRefreshes)
+    if (!Object.hasOwn(entries, key)) heldFullRefreshes.delete(key);
+  const removed = authoritative || Object.keys(entries).length
+    ? [...get().issues.keys()].filter((key) => !Object.hasOwn(entries, key))
+    : [];
+  return mergePropertiesDelta(entries, removed);
+}
+
+export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]) {
   const state = get();
-  const issues = new Map(state.issues);
-  let changed = false;
+  let issues: Map<string, Issue> | undefined;
   const stale: string[] = [],
     deleted: string[] = [];
   for (const [key, entry] of Object.entries(entries)) {
-    const issue = issues.get(key);
+    const issue = state.issues.get(key);
+    heldRemovals.delete(key);
     const signature = JSON.stringify(entry);
-    if (lastProperties.get(key) === signature) continue;
+    if (issue && lastProperties.get(key) === signature) continue;
     const { errors: _errors, ...extra } = entry;
     const patch: Partial<Issue> = extra;
     // The row is the mirror's whole projection: a mirrored field it no longer sends (a parent, priority or estimate cleared in
@@ -193,18 +219,26 @@ export function mergeProperties(entries: PropertyPoll["entries"]) {
       // local-only editing too. A missing key with a local change is a local delete (issue-actions `record` marks it), and
       // stays deleted. While a create is in flight its new key may arrive here first; the write's answer adds it with the
       // local fields intact.
-      if (!changedKeys.has(key) && extra.key === key && !creatingIssue()) {
-        issues.set(key, extra);
-        changed = true;
-        lastProperties.set(key, signature);
+      if (extra.key === key) {
+        if (changedKeys.has(key) || creatingIssue()) heldEntries.add(key);
+        else {
+          heldEntries.delete(key);
+          (issues ??= new Map(state.issues)).set(key, extra);
+          lastProperties.set(key, signature);
+        }
       }
       continue;
     }
+    heldEntries.delete(key);
+    const refreshWasHeld = heldFullRefreshes.delete(key);
     lastProperties.set(key, signature);
     // Edited in Jira: the cached description and comments are stale, so a later edit would overwrite Jira's newer text.
-    if (state.writable && state.full.has(key) && extra.updated && extra.updated !== issue.updated) {
+    if (state.writable && state.full.has(key) && extra.updated && (refreshWasHeld || extra.updated !== issue.updated)) {
       // With a local edit still unsent, look again once its write lands (the write's refresh notifies), or the change is never read (R2-D1).
-      if (fullFields.get(key)?.size) lastProperties.delete(key);
+      if (fullFields.get(key)?.size) {
+        lastProperties.delete(key);
+        heldFullRefreshes.add(key);
+      }
       else stale.push(key);
     }
     const local = localFields.get(key) ?? new Set();
@@ -213,25 +247,30 @@ export function mergeProperties(entries: PropertyPoll["entries"]) {
       delete extra.statusSince;
       delete extra.started;
     }
-    issues.set(key, { ...issue, ...extra });
-    changed = true;
+    (issues ??= new Map(state.issues)).set(key, { ...issue, ...extra });
   }
   // Issues deleted in Jira, or moved off every board. Writes still in flight keep theirs.
-  if (state.writable && Object.keys(entries).length)
-    for (const key of issues.keys())
-      if (!(key in entries) && !createdKeys.has(key) && !hasPendingWrite(key)) {
+  for (const key of removed) {
+    heldEntries.delete(key);
+    heldFullRefreshes.delete(key);
+    if (state.writable) {
+      lastProperties.delete(key);
+      if (createdKeys.has(key) || hasPendingWrite(key)) heldRemovals.add(key);
+      else {
+        heldRemovals.delete(key);
+        if (!state.issues.has(key)) continue;
         // Gone from Jira, so its local overrides go too; a saved tombstone would otherwise send a delete after reload.
-        issues.delete(key);
-        lastProperties.delete(key);
+        (issues ??= new Map(state.issues)).delete(key);
         changedKeys.delete(key);
         touch(key);
         localFields.delete(key);
         fullFields.delete(key);
-        changed = true;
         deleted.push(key);
       }
+    }
+  }
   for (const key of stale) needsFullRefresh.add(key);
-  return { issues: changed ? issues : undefined, deleted, stale };
+  return { issues, deleted, stale };
 }
 
 /** Whether the issue's full record must be read: never for an issue made here, else when missing, stale or `force`d. */
@@ -552,6 +591,10 @@ export function resetLocalEdits() {
   fullFields.clear();
   needsFullRefresh.clear();
   refusals.clear();
+  lastProperties.clear();
+  heldEntries.clear();
+  heldRemovals.clear();
+  heldFullRefreshes.clear();
 }
 /**
  * Puts saved changes over Jira's copies (`inJira`) into `issues` and `full`. Returns the changes it took. With Jira writes,

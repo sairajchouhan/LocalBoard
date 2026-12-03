@@ -1,5 +1,5 @@
 import { chunkReload, retryImport } from "@/client/lib/chunk-reload";
-import { type User, type Issue, type Full, type Board, type JiraOptions } from "@/shared/issue-model";
+import { type User, type Full, type Board, type JiraOptions } from "@/shared/issue-model";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
 /**
  * Loading the app: the account, boards, issues and saved views from the server, this account's saved local data over
@@ -14,7 +14,7 @@ import {
   unsentWrites,
 } from "./jira-sync";
 import { issuesDeletedInJira } from "./deleted-issues";
-import { fetchJson, loadFull, onServerEvent, preloadFound, preloadFull, startPoll } from "./server-data";
+import { fetchIssueList, fetchJson, loadFull, onServerEvent, preloadFound, preloadFull, startPoll } from "./server-data";
 import { queryClient } from "./query-client";
 import {
   flushLocalChanges,
@@ -116,13 +116,13 @@ async function loadApplication() {
   // Views load with the issues, so a view route paints as the view, never the plain board first.
   const [boards, listed, savedViews] = await Promise.all([
     fetchJson<Board[]>("/api/boards"),
-    fetchJson<Issue[]>("/api/issues"),
+    fetchIssueList(),
     savedViewData.load(true),
   ]);
   // The address names an issue no board holds: its preloaded read had the mirror keep it, so it is in the list read after.
-  const remote =
-    opened && !listed.some((i) => i.key === opened) && (await preloadFound(opened))
-      ? await fetchJson<Issue[]>("/api/issues")
+  const { issues: remote, revision } =
+    opened && !listed.issues.some((i) => i.key === opened) && (await preloadFound(opened))
+      ? await fetchIssueList()
       : listed;
   // A board shows once its first sync has read its first page (BJ-338); until then say how far it has got, or why it can't.
   if (!boards.length) {
@@ -170,6 +170,7 @@ async function loadApplication() {
     namespace,
     writable: client.writable === true,
     issues,
+    mirrorRevision: revision,
     full,
     defaults,
     preferences,

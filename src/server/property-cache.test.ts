@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { issueStore } from "./issue-store";
 import { createPropertyCache } from "./property-cache";
-import { propertyEntries } from "./issue-projection";
+import { propertyFeed } from "./property-feed";
 
 test("enrichment runs once and watcher and link refreshes preserve the cached revision", async () => {
   using db = new Database(":memory:");
@@ -35,15 +35,22 @@ test("enrichment runs once and watcher and link refreshes preserve the cached re
   expect(cache.pending).toBe(0);
   expect(paths).toEqual(["/rest/api/3/changelog/bulkfetch", "/rest/api/3/issue/TEST-1/remotelink"]);
 
-  const read = () => propertyEntries(issues.propertyRows([1]), cache.pending);
-  expect(read().entries[key]).toMatchObject({ links: ["https://example.com/one"], watchers: [], watchersComplete: true });
+  const { poll } = propertyFeed({ store: issues, read: (run) => db.transaction(run)(), boards: () => [1],
+    pending: () => cache.pending, sync: () => ({ errors: [], syncing: [] }) });
+  const first = poll();
+  expect(first).toMatchObject({ entries: {
+    [key]: { links: ["https://example.com/one"], watchers: [], watchersComplete: true },
+  } });
   const remote = { remoteLinks: ["https://example.com/two"], linkTitles: { "https://example.com/two": "Second link" } };
   expect(cache.storeRemoteLinks(key, remote)).toBe(true);
   expect(cache.storeRemoteLinks(key, remote)).toBe(false);
-  expect(read().entries[key]?.links).toEqual(remote.remoteLinks);
+  const second = poll(first.revision);
+  expect(second).toMatchObject({ kind: "delta", entries: { [key]: { links: remote.remoteLinks } } });
+  cache.storeWatchers(key, { watchers: [], watchersComplete: true });
+  expect(poll(second.revision).kind).toBe("unchanged");
 
   issues.put({ key, slim: { ...issue, updated: "9999-01-01" }, full });
   cache.storeWatchers(key, { watchers: [{ id: "one", name: "Watcher" }], watchersComplete: true });
   expect(issues.propertyRows([1])[0]?.source_updated).toBe(updated);
-  expect(read()).toMatchObject({ entries: { [key]: { links: [] } }, progress: { pending: 1, completed: 0 } });
+  expect(poll(second.revision)).toMatchObject({ entries: { [key]: { links: [] } }, progress: { pending: 1, completed: 0 } });
 });

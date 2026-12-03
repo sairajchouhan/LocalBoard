@@ -8,6 +8,8 @@ export type PropertyRow = {
   source_updated: string | null;
 };
 
+type Held<Row> = Row & { held: string | null };
+
 /**
  * The mirror's issues and which boards hold them. In Jira an issue sits on every board whose filter holds it (a team board and a
  * squad board over one project share issues), so membership is many-to-many: one row per issue and board, written only when that
@@ -22,6 +24,7 @@ export type PropertyRow = {
  */
 export function issueStore(db: Database) {
   migrateIssueStore(db);
+  migrateIssueRevisions(db);
   const upsert = db.query(
     // A poll page fetched before a write must not replace the newer row the write's refresh saved.
     `INSERT INTO issues (key, slim, full) VALUES ($key, $slim, $full)
@@ -37,27 +40,47 @@ export function issueStore(db: Database) {
   const updatedOf = db.query<{ updated: string | null }, [string]>(
     "SELECT json_extract(slim,'$.updated') AS updated FROM issues WHERE key = ?",
   );
+  const updateSlim = db.query("UPDATE issues SET slim = ? WHERE key = ?");
   const boardsOf = (key: string) => boardsOfKey.all(key).map((r) => r.board);
   const inList = (boards: readonly number[]) => boards.map((b) => Number(b)).filter(Number.isFinite).join(",") || "NULL";
+  const heldBy = (boards: string) =>
+    `(SELECT group_concat(m.board) FROM issue_boards m WHERE m.key = i.key AND m.board IN (${boards})) AS held`;
+  const visible = (boards: string) =>
+    `EXISTS (SELECT 1 FROM issue_boards m WHERE m.key = i.key AND m.board IN (${boards}))
+     OR NOT EXISTS (SELECT 1 FROM issue_boards m WHERE m.key = i.key)`;
+  const boardOrder = (boards: readonly number[]) => new Map(boards.map((b, i) => [b, i]));
+  const orderedBoards = (held: string | null, order: ReadonlyMap<number, number>) =>
+    held ? held.split(",").map(Number).sort((a, b) => order.get(a)! - order.get(b)!) : [];
   /** Each issue on one of `boards`, and each kept on no board, with the boards that hold it in `boards`' order. */
   const listed = <Row extends { key: string; slim: string }>(boards: readonly number[], columns: string, join = "") => {
-    const order = new Map(boards.map((b, i) => [b, i]));
+    const order = boardOrder(boards);
+    const ids = inList(boards);
     return db
-      .query<Row & { held: string | null }, []>(
-        `SELECT ${columns}, (SELECT group_concat(m.board) FROM issue_boards m WHERE m.key = i.key AND m.board IN (${inList(boards)})) AS held
+      .query<Held<Row>, []>(
+        `SELECT ${columns}, ${heldBy(ids)}
          FROM issues i ${join}
-         WHERE i.key IN (SELECT key FROM issue_boards WHERE board IN (${inList(boards)}))
-            OR NOT EXISTS (SELECT 1 FROM issue_boards m WHERE m.key = i.key)`,
+         WHERE ${visible(ids)}`,
       )
       .all()
-      .map(({ held, ...row }) => {
-        const on = (held ? held.split(",") : [])
-          .map(Number)
-          .sort((a, b) => order.get(a)! - order.get(b)!);
-        return { ...(row as unknown as Row), slim: withBoards(row.slim, on) };
-      });
+      .map(({ held, ...row }) => ({ ...(row as unknown as Row), slim: withBoards(row.slim, orderedBoards(held, order)) }));
   };
+  const revision = db.query<{ revision: number; minRevision: number }, []>(
+    "SELECT revision, min_revision AS minRevision FROM mirror_revision WHERE id = 1",
+  );
   return {
+    revision: () => revision.get()!,
+    /** Changing the configured boards changes the projection even for issues no Jira sync has touched. */
+    setRevisionBoards(boards: readonly number[]) {
+      db.transaction(() => {
+        const params = { boards: JSON.stringify(boards) };
+        db.query("UPDATE mirror_revision SET boards = $boards WHERE id = 1 AND boards IS NULL").run(params);
+        const changed = db.query(`
+          UPDATE mirror_revision SET boards = $boards, revision = revision + 1, min_revision = revision + 1
+          WHERE id = 1 AND boards IS NOT $boards
+        `).run(params).changes;
+        if (changed) db.run("DELETE FROM issue_revisions");
+      })();
+    },
     /** A board's sync read the issue: it is on that board as of `seen`. Returns whether that is new. */
     see(key: string, board: number, seen: number) {
       const known = member.get(key, board) !== null;
@@ -74,6 +97,9 @@ export function issueStore(db: Database) {
      *  it (`see`); saved alone, an issue no board holds is kept on none. */
     put(row: { key: string; slim: unknown; full: unknown }) {
       upsert.run({ key: row.key, slim: JSON.stringify(row.slim), full: JSON.stringify(row.full) });
+    },
+    replaceSlim(key: string, slim: unknown) {
+      updateSlim.run(JSON.stringify(slim), key);
     },
     updated: (key: string) => updatedOf.get(key)?.updated ?? "",
     boardsOf,
@@ -146,6 +172,23 @@ export function issueStore(db: Database) {
         "i.key, i.slim, p.data, p.source_updated",
         "LEFT JOIN issue_properties p ON p.key = i.key",
       ),
+    propertyChanges(boards: readonly number[], after: number) {
+      const ids = inList(boards);
+      const order = boardOrder(boards);
+      return db
+        .query<Held<Omit<PropertyRow, "slim"> & { slim: string | null; rev: number }>, [number]>(
+          `SELECT r.key, r.rev, i.slim, p.data, p.source_updated, ${heldBy(ids)}
+           FROM issue_revisions r
+           LEFT JOIN issues i ON i.key = r.key AND r.deleted = 0 AND (${visible(ids)})
+           LEFT JOIN issue_properties p ON p.key = i.key
+           WHERE r.rev > ?`,
+        )
+        .all(after)
+        .map(({ key, rev, slim, data, source_updated, held }) => ({
+          key, rev,
+          row: slim === null ? undefined : { key, slim: withBoards(slim, orderedBoards(held, order)), data, source_updated },
+        }));
+    },
   };
 }
 export type IssueStore = ReturnType<typeof issueStore>;
@@ -185,4 +228,41 @@ export function migrateIssueStore(db: Database) {
     db.run("ALTER TABLE issues DROP COLUMN seen");
   })();
   return true;
+}
+
+/** Track changes at the write boundary, including PR reprojections and writes from a hot-reloaded mirror. */
+function migrateIssueRevisions(db: Database) {
+  db.transaction(() => {
+    db.run(`
+      CREATE TABLE IF NOT EXISTS issue_properties (
+        key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, synced INTEGER NOT NULL, data TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS mirror_revision (
+        id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, min_revision INTEGER NOT NULL, boards TEXT
+      );
+      INSERT OR IGNORE INTO mirror_revision (id, revision, min_revision) VALUES (1, 1, 1);
+      CREATE TABLE IF NOT EXISTS issue_revisions (
+        key TEXT PRIMARY KEY, rev INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS issue_revisions_rev ON issue_revisions (rev);
+    `);
+    const track = (name: string, event: string, key: string, when = "", deleted = 0) =>
+      db.run(`
+        CREATE TRIGGER IF NOT EXISTS track_${name} AFTER ${event} ${when ? `WHEN ${when}` : ""} BEGIN
+          UPDATE mirror_revision SET revision = revision + 1 WHERE id = 1;
+          INSERT INTO issue_revisions (key, rev, deleted)
+            VALUES (${key}, (SELECT revision FROM mirror_revision WHERE id = 1), ${deleted})
+            ON CONFLICT(key) DO UPDATE SET rev = excluded.rev, deleted = excluded.deleted;
+        END
+      `);
+    track("issue_insert", "INSERT ON issues", "NEW.key");
+    track("issue_update", "UPDATE OF slim ON issues", "NEW.key", "OLD.slim IS NOT NEW.slim");
+    track("issue_delete", "DELETE ON issues", "OLD.key", "", 1);
+    track("board_insert", "INSERT ON issue_boards", "NEW.key", "EXISTS (SELECT 1 FROM issues WHERE key = NEW.key)");
+    track("board_delete", "DELETE ON issue_boards", "OLD.key", "EXISTS (SELECT 1 FROM issues WHERE key = OLD.key)");
+    track("property_insert", "INSERT ON issue_properties", "NEW.key", "EXISTS (SELECT 1 FROM issues WHERE key = NEW.key)");
+    track("property_update", "UPDATE OF data, source_updated ON issue_properties", "NEW.key",
+      "(OLD.data IS NOT NEW.data OR OLD.source_updated IS NOT NEW.source_updated) AND EXISTS (SELECT 1 FROM issues WHERE key = NEW.key)");
+    track("property_delete", "DELETE ON issue_properties", "OLD.key", "EXISTS (SELECT 1 FROM issues WHERE key = OLD.key)");
+  })();
 }

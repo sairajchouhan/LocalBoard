@@ -102,6 +102,7 @@ export type State = {
   defaults: Record<number, Display>;
   toolbar: "display" | "filter" | "add-filter" | "advanced" | null;
   propertySync: PropertyProgress;
+  mirrorRevision: number;
   clock: number;
   details: boolean;
   issuePropertiesHidden: boolean;
@@ -193,6 +194,7 @@ let state: State = {
   defaults: {},
   toolbar: null,
   propertySync: { total: 0, pending: 0, completed: 0, errors: 0 },
+  mirrorRevision: 0,
   clock: Date.now(),
   details: false,
   issuePropertiesHidden: false,

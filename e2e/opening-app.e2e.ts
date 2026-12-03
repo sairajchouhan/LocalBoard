@@ -1,7 +1,53 @@
 import { expect, test } from "./app";
+import type { PropertyPoll } from "@/shared/property-poll";
 
 const todoCard = (page: import("@playwright/test").Page) =>
   page.getByRole("grid", { name: "Todo" }).getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });
+
+test("the first poll uses the boot revision and moving the board cursor keeps the same event stream", async ({ page, app }) => {
+  const eventStreams: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/events") eventStreams.push(url.search);
+  });
+  await page.route("**/api/issues", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, headers: { ...response.headers(), "X-Mirror-Revision": "7" } });
+  });
+  const cursors: (string | null)[] = [];
+  const meta = { progress: { total: 6, pending: 0, completed: 6, errors: 0 }, sync: { errors: [], syncing: [] } };
+  let edited = false;
+  await page.route("**/api/properties*", async (route) => {
+    const cursor = new URL(route.request().url()).searchParams.get("after");
+    cursors.push(cursor);
+    if (edited && cursor === "7") {
+      const snapshot = await route.fetch();
+      const { entries } = await snapshot.json();
+      await route.fulfill({ json: {
+        kind: "delta", revision: 8, ...meta, entries: { "TEST-2": entries["TEST-2"] }, removed: [],
+      } satisfies PropertyPoll });
+    } else {
+      await route.fulfill({ json: { kind: "unchanged", revision: edited ? 8 : 7, ...meta } satisfies PropertyPoll });
+    }
+  });
+  await app.seed({ writable: true });
+  await expect(todoCard(page)).toBeVisible();
+  await expect.poll(() => cursors[0]).toBe("7");
+  await expect.poll(() => eventStreams).toEqual([""]);
+
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await expect(todoCard(page)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("k");
+  await expect(todoCard(page)).not.toHaveAttribute("aria-selected", "true");
+
+  edited = true;
+  await app.changeInJira({ key: "TEST-2", summary: "Updated by delta" });
+  const changed = page.getByRole("row", { name: "TEST-2 Updated by delta", exact: true });
+  await expect(changed).toBeVisible();
+  await changed.getByText("Updated by delta", { exact: true }).click();
+  await expect.poll(() => eventStreams).toEqual(["", "?issue=TEST-2"]);
+});
 
 test("2. when Jira data fails to load, an error screen explains it and Try again opens the app", async ({ page, app }) => {
   // Four failed loads: the first and the automatic retries 1, 2 and 4 s later. The next automatic retry is 8 s away, so a

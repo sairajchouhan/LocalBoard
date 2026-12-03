@@ -3032,6 +3032,46 @@ test("BJ-354: an issue opened by key that no board holds opens here once the mir
   }
 });
 
+test("a property delta preserves local edits and untouched issues and rejects a late response", async () => {
+  const { applyPropertyPoll } = await import("./server-data");
+  const { get, set } = await import("./store");
+  const { forgetIssue, markCreated, patchIssue } = await import("./local-edits");
+  const before = get();
+  const edited = writableIssue("DELTA-1");
+  const untouched = writableIssue("DELTA-2");
+  const deleted = writableIssue("DELTA-3");
+  const held = writableIssue("DELTA-4");
+  const sync = { errors: [], syncing: [] };
+  const progress = { total: 2, pending: 0, completed: 2, errors: 0 };
+  try {
+    set({ issues: new Map([edited, untouched, deleted, held].map((issue) => [issue.key, issue])), writable: true, mirrorRevision: 10, propertySync: progress });
+    patchIssue(edited.key, { priority: "High" });
+    markCreated(held.key);
+    applyPropertyPoll({
+      kind: "delta", revision: 12, progress, sync, removed: [deleted.key, held.key],
+      entries: { [edited.key]: { ...edited, summary: "From Jira", priority: "Low" } },
+    });
+    expect(get().mirrorRevision).toBe(12);
+    expect(get().issues.get(edited.key)).toMatchObject({ summary: "From Jira", priority: "High" });
+    expect(get().issues.get(untouched.key)).toBe(untouched);
+    expect(get().issues.get(held.key)).toBe(held);
+    expect(get().issues.has(deleted.key)).toBe(false);
+
+    const accepted = get();
+    applyPropertyPoll({ kind: "unchanged", revision: 12, progress, sync });
+    applyPropertyPoll({
+      kind: "snapshot", revision: 11, progress, sync: { errors: ["Outdated"], syncing: [] },
+      entries: { [deleted.key]: deleted },
+    });
+    expect(get()).toBe(accepted);
+  } finally {
+    forgetIssue(edited.key);
+    forgetIssue(held.key);
+    const { issues, writable, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards } = before;
+    set({ issues, writable, mirrorRevision, propertySync, syncProblem, firstSync, syncingBoards });
+  }
+});
+
 test("every issue is an issue: a drop into a Parent group follows Jira's hierarchy, not the parent's type name", async () => {
   const { get, set } = await import("./store");
   const { actions } = await import("./issue-actions");

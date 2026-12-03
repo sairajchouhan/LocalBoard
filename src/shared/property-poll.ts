@@ -12,8 +12,14 @@ export type PropertyProgress = {
   errors: number;
 };
 
+export type PropertyEntries = Record<string, Issue & { errors?: string[] }>;
+
 export type PropertyPoll = {
-  entries: Record<string, Issue & { errors?: string[] }>;
+  revision: number;
   progress: PropertyProgress;
   sync: SyncHealth;
-};
+} & (
+  | { kind: "snapshot"; entries: PropertyEntries }
+  | { kind: "delta"; entries: PropertyEntries; removed: string[] }
+  | { kind: "unchanged" }
+);

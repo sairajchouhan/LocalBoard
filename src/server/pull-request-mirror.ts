@@ -18,7 +18,7 @@ const GITHUB_POLL_MS = 30_000;
 
 type PullRequestMirrorOptions = {
   db: Database;
-  store: Pick<IssueStore, "boardsOf" | "rowsOn" | "rowsByKeys">;
+  store: Pick<IssueStore, "boardsOf" | "replaceSlim" | "rowsOn" | "rowsByKeys">;
   jira: typeof jiraRequest;
   projectIssue: IssueProjection["slim"];
   meta: Parameters<typeof linkedPullRequests>[0];
@@ -79,7 +79,6 @@ export function createPullRequestMirror({
   };
 
   function reprojectPullRequests(rows: { key: string; slim: string; full: string }[]) {
-    const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
     let changed = false;
     db.transaction(() => {
       for (const row of rows) {
@@ -87,10 +86,7 @@ export function createPullRequestMirror({
         const slim = JSON.parse(row.slim),
           next = slimOf(JSON.parse(row.full), store.boardsOf(row.key));
         if (next.prCount === slim.prCount && next.prStatus === slim.prStatus && next.prNumber === slim.prNumber) continue;
-        update.run(
-          JSON.stringify({ ...slim, prCount: next.prCount, prStatus: next.prStatus, prNumber: next.prNumber }),
-          row.key,
-        );
+        store.replaceSlim(row.key, { ...slim, prCount: next.prCount, prStatus: next.prStatus, prNumber: next.prNumber });
         changed = true;
       }
     })();

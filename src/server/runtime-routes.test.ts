@@ -1,5 +1,8 @@
 import type { BunRequest } from "bun";
 import { describe, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { issueStore } from "./issue-store";
+import { propertyFeed } from "./property-feed";
 import { completeUploadedAttachment, createRuntimeRoutes, type RuntimeRoutesDeps } from "./runtime-routes";
 
 class FakeNoAnswer extends Error {}
@@ -67,12 +70,14 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
       isNoAnswer: (e) => e instanceof FakeNoAnswer,
     },
     issues: {
-      list: () => "[]",
+      list: () => ({ body: "[]", revision: 1 }),
       search: async () => [],
       detail: async () => '{"key":"TEST-1","fields":{}}',
       pullRequests: async () => [],
       history: async () => "[]",
       properties: () => ({
+        kind: "snapshot",
+        revision: 1,
         entries: {},
         progress: { total: 0, pending: 0, completed: 0, errors: 0 },
         sync: { errors: [], syncing: [] },
@@ -102,6 +107,27 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
 }
 
 describe("createRuntimeRoutes", () => {
+  test("the issues array carries the revision of its enriched rows for the first incremental poll", async () => {
+    using db = new Database(":memory:");
+    const store = issueStore(db);
+    store.put({ key: "TEST-1", slim: { key: "TEST-1", updated: "1" }, full: {} });
+    db.run("INSERT INTO issue_properties VALUES ('TEST-1', '1', 1, '{\"watchers\":[]}')");
+    const feed = propertyFeed({
+      store, read: (run) => db.transaction(run)(), boards: () => [1], pending: () => 0,
+      sync: () => ({ errors: [], syncing: [] }),
+    });
+    const deps = makeDeps();
+    const routes = createRuntimeRoutes({ ...deps, issues: { ...deps.issues, list: feed.issues, properties: feed.poll } });
+    const list = await routes["/api/issues"](localRequest("/api/issues"));
+    const revision = list.headers.get("X-Mirror-Revision");
+    expect(revision).toBe(String(store.revision().revision));
+    expect(await list.json()).toEqual([{ key: "TEST-1", updated: "1", boards: [], watchers: [], links: [] }]);
+    const poll = await routes["/api/properties"](localRequest(`/api/properties?after=${revision}`));
+    expect(await poll.json()).toMatchObject({ kind: "unchanged", revision: Number(revision) });
+    const snapshot = await routes["/api/properties"](localRequest("/api/properties"));
+    expect(await snapshot.json()).toMatchObject({ kind: "snapshot", entries: { "TEST-1": { watchers: [] } } });
+  });
+
   test("every /api/* runtime route enforces local-only access", async () => {
     const routes = createRuntimeRoutes(makeDeps());
     const checks: [string, Promise<Response>][] = [

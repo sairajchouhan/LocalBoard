@@ -4,7 +4,6 @@ import { linkRelation } from "@/shared/relations";
 import { smartLink } from "@/shared/smart-link";
 import { jiraUser } from "@/shared/person-name";
 import type { Issue, SlimField } from "@/shared/issue-model";
-import type { PropertyPoll } from "@/shared/property-poll";
 import type { PropertyRow } from "./issue-store";
 
 /** Pure: raw Jira records in, the app's issue and property shapes out. No I/O. */
@@ -129,38 +128,14 @@ export type PropertyEnrichment = Partial<
 > & { errors?: string[] };
 
 /**
- * Each issue's properties for `/api/properties`: the whole slim row (so edits made directly in Jira reach open clients),
+ * An issue's properties for the mirror feed: the whole slim row (so edits made directly in Jira reach open clients),
  * and what enrichment stored, when that was stored for the issue's current revision.
- * `pending` is how many issues the enrichment still has queued.
  */
-export function propertyEntries(rows: PropertyRow[], pending: number): Pick<PropertyPoll, "entries" | "progress"> {
-  let missing = 0,
-    errors = 0;
-  const entries = Object.fromEntries(
-    rows.map((r) => {
-      const slim: Issue = JSON.parse(r.slim);
-      const fresh = r.source_updated === slim.updated;
-      if (!fresh) missing++;
-      const data: PropertyEnrichment = fresh && r.data ? JSON.parse(r.data) : {};
-      if (data.errors?.length) errors++;
-      const { remoteLinks = [], ...extra } = data;
-      return [
-        r.key,
-        {
-          ...slim,
-          ...extra,
-          links: [...new Set([...(slim.links ?? []), ...remoteLinks])],
-        },
-      ];
-    }),
-  );
-  return {
-    progress: {
-      total: rows.length,
-      pending: Math.max(pending, missing),
-      completed: rows.length - missing,
-      errors,
-    },
-    entries,
-  };
+export function projectProperty(row: PropertyRow) {
+  const slim: Issue = JSON.parse(row.slim);
+  const fresh = row.source_updated === slim.updated;
+  const data: PropertyEnrichment = fresh && row.data ? JSON.parse(row.data) : {};
+  const { remoteLinks = [], ...extra } = data;
+  const entry = { ...slim, ...extra, links: [...new Set([...(slim.links ?? []), ...remoteLinks])] };
+  return { entry, status: !fresh ? "pending" : data.errors?.length ? "error" : "complete" } as const;
 }

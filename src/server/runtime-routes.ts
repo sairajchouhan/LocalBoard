@@ -109,12 +109,12 @@ export type RuntimeRoutesDeps<Index> = {
     isNoAnswer: (error: unknown) => boolean;
   };
   issues: {
-    list: () => string;
+    list: () => { body: string; revision: number };
     search: ReturnType<typeof createJiraIssueSearch>;
     detail: (key: string) => Promise<string | undefined>;
     pullRequests: (key: string) => Promise<unknown>;
     history: (key: string) => Promise<string | undefined>;
-    properties: () => PropertyPoll;
+    properties: (after: number) => PropertyPoll;
     options: () => Promise<JiraOptions>;
     applyOps: (
       key: string,
@@ -296,7 +296,9 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         return Response.json({ error: "Could not read Jira notifications." }, { status: 503 });
       }
     }),
-    "/api/properties": localOnly(() => Response.json(deps.issues.properties())),
+    "/api/properties": localOnly((req: Request) =>
+      Response.json(deps.issues.properties(Number(new URL(req.url).searchParams.get("after")))),
+    ),
     "/api/options": localOnly(async () => {
       try {
         return Response.json(await deps.issues.options());
@@ -332,7 +334,12 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     "/api/remote-image": localOnly((req: Request) =>
       deps.remoteImage(new URL(req.url).searchParams.get("url") ?? ""),
     ),
-    "/api/issues": localOnly(() => json(deps.issues.list())),
+    "/api/issues": localOnly(() => {
+      const { body, revision } = deps.issues.list();
+      const response = json(body);
+      response.headers.set("X-Mirror-Revision", String(revision));
+      return response;
+    }),
     "/api/search": { GET: localOnly(jiraIssueSearchResponse(deps.issues.search)) },
     "/api/avatar": { GET: localOnly(deps.avatar) },
     "/api/favicon": { GET: localOnly(deps.favicon) },

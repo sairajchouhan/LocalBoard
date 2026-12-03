@@ -1,6 +1,6 @@
 import { type Board, type Full, type Issue } from "@/shared/issue-model";
 import { type AvailableBoardsResult } from "@/shared/available-board";
-import type { PropertyPoll, PropertyProgress } from "@/shared/property-poll";
+import type { PropertyEntries, PropertyPoll, PropertyProgress, SyncHealth } from "@/shared/property-poll";
 import type { KeptOutcome } from "@/shared/inbox-model";
 /**
  * Reading the server's mirror of Jira. Reads go through TanStack Query, which dedupes loads in flight; the property poll
@@ -11,8 +11,8 @@ import { QueryObserver } from "@tanstack/query-core";
 import { queryClient } from "./query-client";
 import { createHistoryWarmer } from "./issue-history-query";
 import { defaultPreferences, parsePreferences } from "@/shared/view-model";
-import { mergeFull, mergeProperties, needsFull, writesAnswered } from "./local-edits";
-import { get, set, subscribe } from "./store";
+import { mergeFull, mergeProperties, mergePropertiesDelta, needsFull, needsPropertySnapshot, writesAnswered } from "./local-edits";
+import { get, set, subscribe, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@/shared/board-membership";
 
@@ -32,7 +32,7 @@ type MirrorEffects = {
 };
 let mirrorEffects: MirrorEffects | undefined;
 export function startPoll(effects: MirrorEffects) {
-  if (mirrorEffects) void poll.refetch();
+  if (mirrorEffects) void refetchProperties();
   else {
     mirrorEffects = effects;
     queryClient.mount();
@@ -46,7 +46,19 @@ export function startPoll(effects: MirrorEffects) {
     document.addEventListener("visibilitychange", listen);
   }
 }
-export const refetchProperties = () => void poll.refetch();
+/** Share the current read. If a change arrived while it was in flight, check its successor once. */
+let queuedPoll: ReturnType<typeof poll.refetch> | undefined;
+export function refetchProperties() {
+  if (queuedPoll) return queuedPoll;
+  const shared = queryClient.getQueryState(["properties"])?.fetchStatus === "fetching";
+  const current = poll.refetch({ cancelRefetch: false });
+  if (!shared) return current;
+  queuedPoll = current.then(() => {
+    queuedPoll = undefined;
+    return poll.refetch({ cancelRefetch: false });
+  });
+  return queuedPoll;
+}
 const eventHandlers = new Map<"views", () => void>();
 /** Runs `handler` when the server's event stream sends `kind`: "views" when any tab saved, renamed or deleted a view. */
 export const onServerEvent = (kind: "views", handler: () => void) => void eventHandlers.set(kind, handler);
@@ -58,7 +70,8 @@ let events: EventSource | undefined,
   seenInboxVersion: number | undefined;
 function listen() {
   const hidden = document.visibilityState !== "visible";
-  const wanted = hidden ? "?hidden=1" : get().selected ? `?issue=${encodeURIComponent(get().selected!)}` : "";
+  const { panel, selected } = get();
+  const wanted = hidden ? "?hidden=1" : panel && selected ? `?issue=${encodeURIComponent(selected)}` : "";
   if (wanted === eventsFor) return;
   events?.close();
   events = undefined;
@@ -80,7 +93,7 @@ function listen() {
         : e.data === "views"
           ? eventHandlers.get("views")?.()
           : document.visibilityState === "visible"
-            ? poll.refetch()
+            ? refetchProperties()
             : undefined);
 }
 /** Boards added or removed on the server since load, by this tab or another: the list, the new boards' issues (a removed
@@ -88,12 +101,14 @@ function listen() {
 async function refreshBoards() {
   const [boards, remote] = await Promise.all([
     json<Board[]>("/api/boards"),
-    json<Issue[]>("/api/issues"),
+    fetchIssueList(),
   ]);
-  const known = new Set(get().boards.map((b) => b.id)),
+  const state = get();
+  const known = new Set(state.boards.map((b) => b.id)),
     removed = new Set([...known].filter((id) => !boards.some((b) => b.id === id))),
-    issues = rejoinBoards(get().issues, remote, known, removed),
-    preferences = { ...get().preferences };
+    latest = remote.revision < state.mirrorRevision ? [...state.issues.values()] : remote.issues,
+    issues = rejoinBoards(state.issues, latest, known, removed),
+    preferences = { ...state.preferences };
   for (const b of boards)
     preferences[b.id] ??= {
       ...defaultPreferences(),
@@ -102,6 +117,7 @@ async function refreshBoards() {
   set({ boards, issues, preferences });
   if (removed.has(get().board) && boards[0])
     mirrorEffects?.selectFallbackBoard(boards[0].id);
+  void refetchProperties();
 }
 /** Removes a board added in the app from the sidebar, in every tab (BJ-24). */
 export async function removeBoard(id: number) {
@@ -138,53 +154,82 @@ export async function addBoard(input: string): Promise<{ id: number; message: st
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error ?? "Could not add the board. Retry in a moment.");
   await refreshBoards();
-  refetchProperties();
   return body;
 }
 /** A JSON endpoint as a query; `staleTime` lets a recent answer stand in for a new request. */
 export const fetchJson = <T>(path: string, staleTime = 0) =>
   queryClient.fetchQuery<T>({ queryKey: [path], queryFn: () => json<T>(path), staleTime });
+export const fetchIssueList = () => queryClient.fetchQuery({
+  queryKey: ["/api/issues", "revision"],
+  queryFn: async () => {
+    const response = await read("/api/issues");
+    const revision = Number(response.headers.get("X-Mirror-Revision"));
+    const issues: Issue[] = await response.json();
+    return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
+  },
+});
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
-async function json<T>(path: string): Promise<T> {
+const json = async <T>(path: string): Promise<T> => (await read(path)).json();
+async function read(path: string): Promise<Response> {
   const response = await fetch(path);
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.error === "string" ? body.error : `Could not load ${path}`);
   }
-  return response.json();
+  return response;
 }
 /** One property poll; the poll query schedules the next. */
 async function fetchProperties(): Promise<PropertyProgress> {
-  const res = await fetch("/api/properties");
+  const { mirrorRevision } = get();
+  const after = mirrorRevision > 0 && !needsPropertySnapshot() ? `?after=${mirrorRevision}` : "";
+  const res = await fetch(`/api/properties${after}`);
   if (!res.ok) throw new Error("Properties unavailable");
-  const data: PropertyPoll = await res.json();
+  return applyPropertyPoll(await res.json());
+}
+
+type LegacyPropertyPoll = { kind?: undefined; entries: PropertyEntries; progress: PropertyProgress; sync?: SyncHealth };
+
+export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): PropertyProgress {
+  const state = get();
+  const revision = data.kind ? data.revision : 0;
+  if (revision < state.mirrorRevision) return state.propertySync;
+  const patch: Partial<Pick<State, "mirrorRevision" | "syncProblem" | "firstSync" | "syncingBoards" | "propertySync" | "issues">> = {};
+  if (revision !== state.mirrorRevision) patch.mirrorRevision = revision;
   const problem = syncProblem(data.sync, false),
     firstSync = firstSyncNote(data.sync);
   const nextSyncing: Record<number, { loaded: number; total: number }> = {};
   for (const item of data.sync?.syncing ?? []) {
     nextSyncing[item.board] = { loaded: item.loaded, total: item.total };
   }
-  const prevSyncing = get().syncingBoards;
+  const prevSyncing = state.syncingBoards;
   const syncingChanged =
     Object.keys(prevSyncing).length !== Object.keys(nextSyncing).length ||
     Object.entries(nextSyncing).some(
       ([id, p]) => prevSyncing[Number(id)]?.loaded !== p.loaded || prevSyncing[Number(id)]?.total !== p.total,
     );
-  if (problem !== get().syncProblem) set({ syncProblem: problem });
-  if (firstSync !== get().firstSync) set({ firstSync });
-  if (syncingChanged) set({ syncingBoards: nextSyncing });
-  const { issues, deleted, stale } = mergeProperties(data.entries);
-  mirrorEffects?.issuesDeleted(deleted);
-  set({ propertySync: data.progress, ...(issues ? { issues } : {}) });
-  for (const key of stale)
+  if (problem !== state.syncProblem) patch.syncProblem = problem;
+  if (firstSync !== state.firstSync) patch.firstSync = firstSync;
+  if (syncingChanged) patch.syncingBoards = nextSyncing;
+  const { progress } = data;
+  const prior = state.propertySync;
+  if (progress.total !== prior.total || progress.pending !== prior.pending ||
+      progress.completed !== prior.completed || progress.errors !== prior.errors)
+    patch.propertySync = progress;
+  const merged = data.kind === "unchanged" ? undefined
+    : data.kind === "delta" ? mergePropertiesDelta(data.entries, data.removed)
+    : mergeProperties(data.entries, data.kind === "snapshot");
+  if (merged?.issues) patch.issues = merged.issues;
+  if (Object.keys(patch).length) set(patch);
+  if (merged?.deleted.length) mirrorEffects?.issuesDeleted(merged.deleted);
+  for (const key of merged?.stale ?? [])
     // The focused description takes Jira's newer text too: it asks before replacing what is being typed.
     if (
-      key === get().selected &&
+      get().panel && key === get().selected &&
       (!document.activeElement?.closest?.(".rich-editor") ||
         document.activeElement.id === "description")
     )
       void loadFull(key);
-  return data.progress;
+  return progress;
 }
 
 export async function loadFull(key: string, force = false) {
@@ -221,7 +266,7 @@ async function readKept(key: string) {
   const response = await fetch(fullPath(key));
   if (response.status === 404) return false;
   if (!response.ok) throw new Error(`Could not read ${key} from Jira. Try again in a moment.`);
-  await poll.refetch();
+  await refetchProperties();
   return true;
 }
 /** `keptIssue`, with a failed read as undefined too, for a caller with its own fallback (⌘K opens Jira's page). */

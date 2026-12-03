@@ -1,5 +1,4 @@
 import { createJiraOptions } from "./jira-options";
-import type { PropertyPoll } from "@/shared/property-poll";
 import { viewRepository } from "./view-repository";
 import { Database } from "bun:sqlite";
 import { jira, JiraError } from "./jira";
@@ -11,6 +10,7 @@ import { historyCache, readHistory } from "./issue-history";
 import { gitHubClient, gitHubConfiguration, gitHubToken } from "./github-pull-requests";
 import { createPullRequestMirror } from "./pull-request-mirror";
 import { createPropertyCache } from "./property-cache";
+import { propertyFeed } from "./property-feed";
 import { createClientProfile } from "./client-profile";
 import { createMediaCaches } from "./media-caches";
 import { cachePath, saveAddedBoard, serverAuth } from "./server-config";
@@ -19,7 +19,6 @@ import {
   issueProjection,
   SLIM_VERSION,
   type IssueProjection,
-  propertyEntries,
   remoteLinkData,
   watcherList,
 } from "./issue-projection";
@@ -244,6 +243,15 @@ export const syncHealth = () =>
     (board) => !!getMeta(`full:${board}`),
   );
 
+const feed = propertyFeed({
+  store,
+  read: (run) => db.transaction(run)(),
+  boards: () => BOARDS,
+  pending: () => propertyCache.pending,
+  sync: syncHealth,
+});
+export const { issues, poll: properties } = feed;
+
 type Client = { issue?: string; active?: boolean; send: (kind?: "changed" | "inbox" | "boards" | "views") => void };
 const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {} });
 const hasActiveClients = () => {
@@ -351,13 +359,13 @@ export async function start() {
       const rows = db
         .query<{ key: string; full: string }, []>("SELECT key, full FROM issues")
         .all();
-      const update = db.query("UPDATE issues SET slim = ? WHERE key = ?");
       for (const row of rows)
-        update.run(JSON.stringify(pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key))), row.key);
+        store.replaceSlim(row.key, pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key)));
       setMeta("slim-version", SLIM_VERSION);
     })();
   }
   forgetDroppedBoards();
+  feed.configure();
   if (!g.syncing) {
     g.syncing = true;
     loop();
@@ -418,6 +426,7 @@ export async function addBoard(input: string) {
   }
   await saveAddedBoard(id);
   if (!BOARDS.includes(id)) BOARDS.push(id);
+  feed.configure();
   notify("boards");
   return { id, message: `Added ${boards().find((b) => b.id === id)?.name ?? `board ${id}`}.` };
 }
@@ -429,13 +438,10 @@ export async function removeBoard(id: number) {
   if (BOARDS.length <= 1) throw new Error("Keep at least one space in your sidebar.");
   await saveAddedBoard(id, withoutAddedBoard);
   BOARDS.splice(BOARDS.indexOf(id), 1);
+  feed.configure();
   boardSync.delete(id);
   notify("boards");
 }
-
-/** Every issue on a configured board, slim, with the boards that hold it. ~3k rows, ~1MB: the UI keeps them all in memory for
- *  instant search, and every issue kept on no board. The app only knows configured boards. */
-export const issues = () => `[${store.slims(BOARDS).join(",")}]`;
 
 const details = detailCache(db, async (key) => {
   // The Agile endpoint returns legacy strings. API v3 preserves Jira's rich ADF tree.
@@ -594,11 +600,6 @@ export const viewDefaults = () =>
   );
 export const saveViewDefault = (id: number, display: object) =>
   setMeta(`view-default:${id}`, JSON.stringify(display));
-
-export const properties = (): PropertyPoll => ({
-  ...propertyEntries(store.propertyRows(BOARDS), propertyCache.pending),
-  sync: syncHealth(),
-});
 
 export const options = createJiraOptions({
   jira,

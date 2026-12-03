@@ -12,12 +12,9 @@ type PropertyCacheOptions = {
 };
 
 export function createPropertyCache({ db, jira, boards, maxAgeMs }: PropertyCacheOptions) {
-  db.run(
-    "CREATE TABLE IF NOT EXISTS issue_properties (key TEXT PRIMARY KEY, source_updated TEXT NOT NULL, synced INTEGER NOT NULL, data TEXT NOT NULL)",
-  );
-
   function save(key: string, sourceUpdated: string, data: PropertyEnrichment) {
-    db.query("INSERT OR REPLACE INTO issue_properties VALUES (?,?,?,?)").run(
+    db.query(`INSERT INTO issue_properties (key, source_updated, synced, data) VALUES (?,?,?,?)
+      ON CONFLICT(key) DO UPDATE SET source_updated = excluded.source_updated, synced = excluded.synced, data = excluded.data`).run(
       key, sourceUpdated, Date.now(), JSON.stringify(data),
     );
   }

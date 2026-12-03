@@ -18,7 +18,7 @@ const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
 
 /** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications. */
-const NOTIFICATION_SW = `self.addEventListener("install", () => { self.skipWaiting(); });
+export const NOTIFICATION_SW = `self.addEventListener("install", () => { self.skipWaiting(); });
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();

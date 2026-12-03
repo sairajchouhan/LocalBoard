@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { tripLog } from "../src/server/trip-log";
 import { createJiraIssueSearch, jiraIssueSearchResponse } from "../src/server/jira-issue-search";
+import { NOTIFICATION_SW } from "../src/server/runtime-routes";
 import { epicOf, hierarchyLevel } from "../src/shared/epics";
 
 /** The fixture's own instance folder, for the trips to Jira the app records (the server keeps them in instances/<name>). */
@@ -1507,6 +1508,7 @@ async function handle(req: Request) {
     viewDb.run("DELETE FROM saved_views");
     viewDb.run("DELETE FROM view_imports");
     writeFileSync(tripsFile, "");
+    inboxVersion = 0;
     const settings: FixtureSettings = await req.json();
     clientFailures = settings.clientFailures ?? 0;
     syncErrors = settings.syncErrors ?? [];
@@ -1649,6 +1651,7 @@ async function handle(req: Request) {
     if (n.actor) node.headNotification.content.actor.displayName = n.actor;
     inbox.nodes = [node, ...inbox.nodes.filter((g) => g.groupId !== node.groupId)];
     if (!n.read) inbox.unseen += 1;
+    inboxVersion += 1;
     push("inbox");
     return Response.json({ ok: true });
   }
@@ -1956,10 +1959,18 @@ async function splitFixture(req: Request) {
 }
 /** Open event streams, told what changed (`push`). */
 const eventListeners = new Set<ReadableStreamDefaultController>();
+let inboxVersion = 0;
 const server = Bun.serve({
   hostname: "127.0.0.1",
   port: Number(process.env.FIXTURE_PORT ?? 3001),
   routes: {
+    "/sw.js": () =>
+      new Response(NOTIFICATION_SW, {
+        headers: {
+          "Content-Type": "application/javascript; charset=utf-8",
+          "Cache-Control": "no-cache",
+        },
+      }),
     "/*": index,
     "/api/views": (req) => views.handle(req, "fixture"),
     "/api/views/:id": (req) => views.handle(req, "fixture", req.params.id),
@@ -1972,13 +1983,13 @@ const server = Bun.serve({
           start(c) {
             listener = c;
             eventListeners.add(c);
-            c.enqueue(new TextEncoder().encode(": open\n\n"));
+            c.enqueue(new TextEncoder().encode(`: open\n\nevent: hello\ndata: ${inboxVersion}\n\n`));
           },
           cancel() {
             eventListeners.delete(listener);
           },
         }),
-        { headers: { "Content-Type": "text/event-stream" } },
+        { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" } },
       );
     },
     "/__editor-media-fixture": editorMediaFixture,

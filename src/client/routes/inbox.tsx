@@ -16,7 +16,7 @@ import { FindField } from "@/client/components/find-field";
 import { Tabs } from "@/client/components/tabs";
 import { Text } from "@/client/components/text";
 import { Icon, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
-import { FILTER_FIELDS, filterOperator, withOperator, withoutFilter, describe, emptyInbox, groupSummary, rowLabel, feedCategory, hasFilters, missingIssueNote, needsWholeFeed, notificationSource, shortAgo, type FilterField, type InboxItem, type InboxView, snoozeMarks, type SnoozeMarks } from "@/shared/inbox-model";
+import { FILTER_FIELDS, filterOperator, withOperator, withoutFilter, describe, emptyInbox, groupSummary, rowLabel, feedCategory, hasFilters, missingIssueNote, needsWholeFeed, notificationSource, shortAgo, statusChange, type FilterField, type InboxItem, type InboxView, snoozeMarks, type SnoozeMarks } from "@/shared/inbox-model";
 import { CommentCard, InboxGroupUpdates } from "@/client/features/inbox/inbox-group";
 import { NoteSentence } from "@/client/features/inbox/note-sentence";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "@/client/features/time-options/time-option-rows";
@@ -44,7 +44,12 @@ import { firstKey } from "@/client/state/browser-outbox";
 import { Unreachable } from "@/client/state/jira-media";
 import { SelectRow, Toggle, ViewOptions } from "@/client/components/display-options";
 import { PUSH_CATEGORIES, pushCategoryOn } from "@/shared/inbox-push";
-import { disableDesktopNotifications, enableDesktopNotifications, pushPermission } from "@/client/features/inbox/desktop-notifications";
+import {
+  disableDesktopNotifications,
+  enableDesktopNotifications,
+  pushPermission,
+  sendTestDesktopNotification,
+} from "@/client/features/inbox/desktop-notifications";
 
 /** The shared copy path, with the mirrored issue when there is one; a row outside the mirror has its key and title. */
 const copyRow = (item: InboxItem, kind: CopyKind) =>
@@ -113,6 +118,7 @@ export function Row({
   const status = issue && statusOf(issue.key);
   const ink = item.unread ? "title" : "muted";
   const summary = groupSummary(item);
+  const transition = item.kind === "status" ? statusChange(item) : null;
   const [named, setNamed] = useState<string>();
   return (
     <a
@@ -186,7 +192,7 @@ export function Row({
           </span>
         </span>
         <span className="flex min-w-0 gap-1.5">
-          <Text variant="mini" color="muted" wrap="truncate">
+          <Text variant="mini" color="muted" wrap="truncate" title={transition ? `${transition.from} → ${transition.to}` : undefined}>
             {/* Only a mirrored issue's history is read for its row; one outside the mirror names its change in the pane. */}
             <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />
           </Text>
@@ -524,6 +530,18 @@ function DesktopNotificationOptions({ close }: { close: () => void }) {
           value={enabled}
           onChange={() => void (enabled ? disableDesktopNotifications() : enableDesktopNotifications())}
         />
+        {enabled && (
+          <div className="flex items-center justify-between py-1">
+            <span className="text-[12px] text-fg-3">Verify browser &amp; OS banners</span>
+            <Button
+              variant="secondary"
+              size="small"
+              onClick={() => void sendTestDesktopNotification()}
+            >
+              Send test
+            </Button>
+          </div>
+        )}
         {priority && (
           <Toggle
             label="Only deliver priority notifications"
@@ -602,7 +620,7 @@ function Menus({ base }: { base: InboxItem[] }) {
             name: "Desktop notifications",
             run: () => ui.send({ type: "overlay.open", overlay: "inbox-push" }),
           },
-          // Jira's own notification settings: better-jira has none of its own.
+          // Jira's own notification settings: localboard has none of its own.
           {
             name: "Go to settings",
             run: () => openTab(`${site}/jira/settings/personal/notifications`, "notification-settings"),

@@ -336,7 +336,7 @@ export const inboxVersion = () => g.inboxVersion ?? 0;
 /** Called from the mirror's inbox loop: a cheap read, at most every 10 s. True when the feed or any unread group moved,
  *  so the server refreshes its kept first page and tells open tabs to refetch. */
 export async function unseenChanged(): Promise<boolean> {
-  if (Date.now() - (g.inboxChecked ?? 0) < 10_000) return false;
+  if (Date.now() - (g.inboxChecked ?? 0) < 8_000) return false;
   g.inboxChecked = Date.now();
   const data = await gateway("InboxPulse", PULSE, {});
   const top = data.notificationFeed?.nodes?.[0];

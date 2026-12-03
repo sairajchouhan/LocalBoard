@@ -345,15 +345,9 @@ export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "p
     case "reaction":
       return `${who} reacted to${preview || " your comment"}`;
     case "status": {
-      const change = statusChange(note),
-        to = change?.to ?? note.status,
-        // Linear's WAn.getStatusChangeText; the change itself is Jira's, which Linear shows only as the new state's icon.
-        phrase = /cancel|won't|declined/i.test(to)
-          ? "Marked as canceled"
-          : /done|closed|resolved|complete/i.test(to)
-            ? "Marked as completed"
-            : "Status updated";
-      return `${phrase} by ${who}${change ? `: ${change.from} → ${change.to}` : ""}`;
+      const to = statusChange(note)?.to ?? note.status;
+      // Jira collapses custom statuses into three broad icon categories, so the row names the new status up front where it never truncates.
+      return to ? `Moved to ${to} by ${who}` : `Status updated by ${who}`;
     }
     case "created":
       return `${who} created a new ${type || "issue"}`;

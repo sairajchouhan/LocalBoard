@@ -18,7 +18,23 @@ export const pushPermission = (): PushPermission =>
 export async function enableDesktopNotifications() {
   let permission = pushPermission();
   if (permission === "default") permission = await Notification.requestPermission();
-  if (permission === "granted") return inbox.changePush({ enabled: true });
+  if (permission === "granted") {
+    inbox.changePush({ enabled: true });
+    try {
+      const note = new Notification("Localboard", {
+        body: "Desktop notifications are enabled.",
+        tag: "localboard-test",
+      });
+      note.onclick = (event) => {
+        event.preventDefault();
+        window.focus();
+        note.close();
+      };
+    } catch {
+      /* browser/OS blocked constructor */
+    }
+    return;
+  }
   showNotification({
     text: "Error subscribing",
     detail:
@@ -26,6 +42,39 @@ export async function enableDesktopNotifications() {
   });
 }
 export const disableDesktopNotifications = () => inbox.changePush({ enabled: false });
+
+/** Fires an immediate OS notification so the user can verify browser + macOS Notification Center delivery. */
+export async function sendTestDesktopNotification() {
+  let permission = pushPermission();
+  if (permission === "default") permission = await Notification.requestPermission();
+  if (permission !== "granted") {
+    showNotification({
+      text: "Notifications blocked",
+      detail: "Allow notifications for this site in your browser settings first.",
+    });
+    return;
+  }
+  try {
+    const note = new Notification("Localboard", {
+      body: "Desktop notifications are working.",
+      tag: "localboard-test",
+    });
+    note.onclick = (event) => {
+      event.preventDefault();
+      window.focus();
+      note.close();
+    };
+    showNotification({
+      text: "Test notification sent",
+      detail: "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
+    });
+  } catch {
+    showNotification({
+      text: "Could not send notification",
+      detail: "Check browser and OS notification settings for Google Chrome.",
+    });
+  }
+}
 
 /** Opens what a clicked notification is about: the issue, at its comment for a comment, as Jira's link does; a row whose
  *  issue isn't mirrored opens in the inbox. */
@@ -45,14 +94,18 @@ function openPush(item: InboxItem) {
 
 function show(push: Push) {
   const { title, body } = pushContent(push);
-  // One per row: a newer notification on the same issue replaces the last one, in every tab, instead of stacking.
-  const note = new Notification(title, { body, tag: push.item.id });
-  note.onclick = (event) => {
-    event.preventDefault();
-    window.focus();
-    note.close();
-    openPush(push.item);
-  };
+  try {
+    // One per row: a newer notification on the same issue replaces the last one, in every tab, instead of stacking.
+    const note = new Notification(title || "Localboard", { body, tag: push.item.id });
+    note.onclick = (event) => {
+      event.preventDefault();
+      window.focus();
+      note.close();
+      openPush(push.item);
+    };
+  } catch {
+    /* ignore OS/browser notification errors so remaining pushes still attempt */
+  }
 }
 
 const CLAIMS = () => `localboard:inbox-pushed:v1:${get().namespace}`;
@@ -92,8 +145,17 @@ export function pushReminder(item: InboxItem) {
 /** The notifications each account's feed held when this tab first fetched it, and every one fetched since. */
 const knownBy = new Map<string, Set<string>>();
 
+/** Suppress desktop banners only while this tab is focused on the Inbox itself; boards, issues, and background tabs still notify. */
+export function shouldDeliverDesktopPush(
+  visibility: DocumentVisibilityState = document.visibilityState,
+  focused = document.hasFocus(),
+  inInbox = get().inbox,
+) {
+  return !(visibility === "visible" && focused && inInbox);
+}
+
 /** Mounted once in the shell. The first fetched feed is the baseline (older rows never notify); each later fetch pushes what
- *  `newPushes` lets through, unless this tab is the one being looked at. */
+ *  `newPushes` lets through, unless this tab is actively focused on the Inbox itself. */
 export function InboxPushDelivery() {
   const { data, dataUpdatedAt } = useFeed("all");
   useEffect(() => {
@@ -111,8 +173,7 @@ export function InboxPushDelivery() {
         me: ME.name,
         now: Date.now(),
       });
-      const looking = document.visibilityState === "visible" && document.hasFocus();
-      if (pushes.length && !looking) void deliver(pushes);
+      if (pushes.length && shouldDeliverDesktopPush()) void deliver(pushes);
     }
     knownBy.set(namespace, new Set([...(known ?? []), ...noteIds(items)]));
   }, [data, dataUpdatedAt]);

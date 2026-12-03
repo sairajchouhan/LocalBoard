@@ -221,28 +221,26 @@ test("describe uses Linear's wording", () => {
   expect(describe(item({}))).toBe("Ana updated a task");
 });
 
-test("prod parity #5/#6: a status change keeps both statuses, even a name holding ' to '", () => {
+test("prod parity #5/#6: a status change leads with the new status, even a name holding ' to '", () => {
   const status = (message: string, to = "") => describe(item({ kind: "status", message, status: to }));
-  expect(status("Ana changed a task from Ready to deploy to Done", "Done")).toBe(
-    "Marked as completed by Ana: Ready to deploy → Done",
+  expect(status("Ana changed a task from Ready to deploy to Done", "Done")).toBe("Moved to Done by Ana");
+  expect(status("Ana changed a task from To Do to Cancelled", "Cancelled")).toBe("Moved to Cancelled by Ana");
+  expect(status("Ana changed a task from In Progress to Review", "Review")).toBe("Moved to Review by Ana");
+  expect(status("Ana changed a task from In Progress to Ready to Deploy", "Ready to Deploy")).toBe(
+    "Moved to Ready to Deploy by Ana",
   );
-  expect(status("Ana changed a task from To Do to Cancelled", "Cancelled")).toBe(
-    "Marked as canceled by Ana: To Do → Cancelled",
-  );
-  expect(status("Ana changed a task from In Progress to Review", "Review")).toBe(
-    "Status updated by Ana: In Progress → Review",
-  );
+  expect(status("Ana updated the status")).toBe("Status updated by Ana");
   // The new status may hold " to " too: the status Jira sent splits the sentence.
   expect(statusChange({ message: "Ana changed a bug from Doing to Ready to deploy", status: "Ready to deploy" })).toEqual({
     from: "Doing",
     to: "Ready to deploy",
-  });  // R3 G15: Jira's status field may differ from its sentence in case; the sentence's words stay.
+  }); // R3 G15: Jira's status field may differ from its sentence in case; the sentence's words stay.
   expect(statusChange({ message: "Ana changed a story from QA to Ready to deploy", status: "Ready to Deploy" })).toEqual({
     from: "QA",
     to: "Ready to deploy",
   });
   expect(status("Ana changed a story from QA to Ready to deploy", "READY TO DEPLOY")).toBe(
-    "Status updated by Ana: QA → Ready to deploy",
+    "Moved to Ready to deploy by Ana",
   );
 });
 

@@ -32,27 +32,57 @@ const profileOf = (url) => {
     return "default";
   }
 };
+// A clicked notification whose profile has no window yet: its item waits here for the window that opens to pull it,
+// so a cold open still lands on the exact issue/comment rather than the generic Inbox.
+const PENDING_PUSH_MS = 30000;
+const pendingPushes = new Map();
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (!data || data.type !== "request-push") return;
+  const profile = typeof data.profile === "string" ? data.profile : "default";
+  const pending = pendingPushes.get(profile);
+  if (pending) {
+    pendingPushes.delete(profile);
+    if (pending.release) pending.release();
+  }
+  const reply = pending ? { type: "open-push", item: pending.item, profile } : { type: "no-push" };
+  const port = event.ports && event.ports[0];
+  if (port) port.postMessage(reply);
+  else if (event.source && typeof event.source.postMessage === "function") event.source.postMessage(reply);
+});
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
   const { item, target } = data;
-  if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
-    event.waitUntil(self.clients.openWindow(target));
-    return;
-  }
   const profile = typeof data.profile === "string" ? data.profile : "default";
   const path = typeof data.path === "string" && /^(\\/p\\/[a-z0-9][a-z0-9-]{0,59})?$/.test(data.path) ? data.path : "";
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      const mine = list.filter((client) => profileOf(client.url) === profile);
-      const shown = mine.find((client) => client.focused) || mine[0];
-      if (shown) {
-        if (item) shown.postMessage({ type: "open-push", item, profile });
-        return shown.focus();
-      }
-      return self.clients.openWindow(path + "/inbox");
-    }),
-  );
+  const open = async () => {
+    if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
+      return self.clients.openWindow(target);
+    }
+    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const mine = list.filter((client) => profileOf(client.url) === profile);
+    const shown = mine.find((client) => client.focused) || mine[0];
+    if (shown) {
+      if (item) shown.postMessage({ type: "open-push", item, profile });
+      return shown.focus();
+    }
+    if (item) {
+      // No window shows this profile yet: open its Inbox and hand the item to it once it loads and pulls it.
+      const pending = { item };
+      const held = new Promise((release) => { pending.release = release; });
+      pendingPushes.set(profile, pending);
+      const opened = await self.clients.openWindow(path + "/inbox");
+      // Keep the worker alive until the fresh window pulls the item (or the pending push expires).
+      await Promise.race([
+        held,
+        new Promise((release) => setTimeout(() => { if (pendingPushes.get(profile) === pending) pendingPushes.delete(profile); release(); }, PENDING_PUSH_MS)),
+      ]);
+      return opened;
+    }
+    return self.clients.openWindow(path + "/inbox");
+  };
+  event.waitUntil(open());
 });
 `;
 

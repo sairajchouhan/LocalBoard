@@ -80,6 +80,27 @@ fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
     }
 }
 
+/// Whether a notification click's `target` may be opened in the user's browser: only absolute http(s) links. Anything
+/// else (an empty string, `javascript:`, a bare path) never leaves the app, matching the Service Worker's guard.
+fn is_external_http_url(raw: &str) -> bool {
+    match Url::parse(raw) {
+        Ok(url) => matches!(url.scheme(), "http" | "https"),
+        Err(_) => false,
+    }
+}
+
+/// A notification payload as a JSON string literal safe to embed in a `JSON.parse(...)` expression, so a Jira-supplied
+/// title or comment cannot break out of the JavaScript the native click handler evaluates.
+fn embed_js_json(value: &Value) -> String {
+    let json = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
+    json.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
 const DESKTOP_INIT_SCRIPT: &str = r#"
 (() => {
   window.__LOCALBOARD_DESKTOP__ = true;
@@ -145,22 +166,29 @@ pub fn run() {
                     .lock()
                     .ok()
                     .and_then(|mut payloads| payloads.remove(&notification.id()));
+                // A click with no payload (e.g. a test or confirmation banner) still brings the app forward.
                 let Some(payload) = payload else {
+                    if let Some(window) = notification_handle.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
                     return;
                 };
+                // Only an absolute http(s) link ever leaves the app; anything else is ignored.
                 if let Some(target) = payload.get("target").and_then(Value::as_str) {
-                    let _ = notification_handle.opener().open_url(target, None::<&str>);
+                    if is_external_http_url(target) {
+                        let _ = notification_handle.opener().open_url(target, None::<&str>);
+                    }
                     return;
                 }
-                if payload.get("item").is_none() {
-                    return;
-                }
+                // An in-app item: show and focus the window, then let the page open the exact issue/comment.
                 if let Some(window) = notification_handle.get_webview_window("main") {
                     let _ = window.show();
                     let _ = window.set_focus();
-                    if let Ok(json) = serde_json::to_string(&payload) {
+                    if payload.get("item").is_some() {
+                        let arg = embed_js_json(&payload);
                         let _ = window.eval(format!(
-                            "window.__localboardOpenPush && window.__localboardOpenPush({json})"
+                            "window.__localboardOpenPush && window.__localboardOpenPush(JSON.parse(\"{arg}\"))"
                         ));
                     }
                 }
@@ -305,4 +333,34 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{embed_js_json, is_external_http_url};
+    use serde_json::json;
+
+    #[test]
+    fn only_absolute_http_links_leave_the_app() {
+        assert!(is_external_http_url("https://example.atlassian.net/browse/TEST-1"));
+        assert!(is_external_http_url("http://127.0.0.1:4747/inbox"));
+        assert!(!is_external_http_url("javascript:alert(1)"));
+        assert!(!is_external_http_url("file:///etc/passwd"));
+        assert!(!is_external_http_url("mailto:someone@example.com"));
+        assert!(!is_external_http_url(""));
+        assert!(!is_external_http_url("/inbox"));
+    }
+
+    #[test]
+    fn a_payload_embeds_as_an_unbreakable_json_string_literal() {
+        let payload = json!({ "item": { "title": "say \"hi\"", "key": "TEST-1" } });
+        let embedded = embed_js_json(&payload);
+        // Wrapping the escaped JSON in quotes forms a valid string literal that round-trips to the original JSON text.
+        let round_tripped: String = serde_json::from_str(&format!("\"{embedded}\""))
+            .expect("escaped payload must be a valid JSON string literal");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&round_tripped).unwrap(),
+            payload,
+        );
+    }
 }

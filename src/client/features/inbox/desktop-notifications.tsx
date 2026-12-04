@@ -3,7 +3,7 @@ import { appPath, defaultProfileId, fetchApi, profileBasepath, profileId } from 
  *  Notification API and `/sw.js`; the macOS app renders in WKWebView, which always denies that API, so there the page
  *  asks Tauri for a native notification instead. The server already polls Jira's bell and tells open tabs to refetch the
  *  feed; each fetch's new rows are pushed here. */
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { commentAnchor, notificationSource, type InboxItem } from "@/shared/inbox-model";
 import { newPushes, noteIds, pushCategoryOn, pushContent, type Push } from "@/shared/inbox-push";
 import { ME, get, issueBoardId, useStore } from "@/client/state/store";
@@ -60,6 +60,33 @@ async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | n
       return null;
     });
   return swRegistration;
+}
+
+/** Asks the notification worker for a push it held for this profile (a click whose profile had no window yet), so a
+ *  freshly-opened window opens the exact issue/comment instead of the generic Inbox. */
+async function requestPendingPush(profile: string): Promise<InboxItem | undefined> {
+  return pullPendingPushFrom(await ensureNotificationWorker(), profile);
+}
+
+/** The pull itself, over a MessageChannel so the worker's reply returns the exact item it held. */
+export function pullPendingPushFrom(
+  reg: ServiceWorkerRegistration | null,
+  profile: string,
+  timeoutMs = 10_000,
+): Promise<InboxItem | undefined> {
+  if (!reg?.active || typeof reg.active.postMessage !== "function") return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timeout = setTimeout(() => resolve(undefined), timeoutMs);
+    channel.port1.onmessage = (event) => {
+      clearTimeout(timeout);
+      const data = (event as MessageEvent).data as { type?: string; item?: InboxItem } | undefined;
+      resolve(
+        data?.type === "open-push" && data.item && typeof data.item.id === "string" ? data.item : undefined,
+      );
+    };
+    reg.active!.postMessage({ type: "request-push", profile }, [channel.port2]);
+  });
 }
 
 type DesktopNotifyOptions = NotificationOptions & {
@@ -324,6 +351,33 @@ export function InboxPushDelivery() {
   const ready = dataUpdatedAt > 0;
   useEffect(() => {
     if (!nativeNotifications() && pushPermission() === "granted") void ensureNotificationWorker();
+  }, []);
+  const readyRef = useRef(ready);
+  useEffect(() => {
+    readyRef.current = ready;
+  });
+  useEffect(() => {
+    // A Service Worker notification clicked with no window on its profile opens that profile's Inbox. Pull the item the
+    // worker held for it so the exact issue/comment (not the generic Inbox) opens once this profile's feed is ready.
+    if (nativeNotifications()) return; // the native bridge opens the item itself
+    let cancelled = false;
+    void requestPendingPush(profileId ?? defaultProfileId)
+      .then((item) => {
+        if (cancelled || !item) return;
+        try {
+          sessionStorage.setItem(pendingPushKey(profileId ?? defaultProfileId), JSON.stringify(item));
+        } catch {
+          return;
+        }
+        if (readyRef.current) {
+          const pending = takePendingPush();
+          if (pending) openPush(pending);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
   useEffect(() => {
     // A native notification click runs this in the window, with the payload the click was shown for.

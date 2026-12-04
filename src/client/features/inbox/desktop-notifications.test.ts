@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { nativeNotifications, postDesktopNotification, pushPermission } from "./desktop-notifications";
+import type { InboxItem } from "@/shared/inbox-model";
+import { nativeNotifications, postDesktopNotification, pullPendingPushFrom, pushPermission } from "./desktop-notifications";
 
 type DesktopGlobals = {
   window?: unknown;
@@ -9,7 +10,8 @@ type DesktopGlobals = {
 const desktop = globalThis as unknown as DesktopGlobals;
 
 function withDesktop(invoke: (command: string, args?: Record<string, unknown>) => Promise<unknown>) {
-  desktop.window = globalThis;
+  // `store.test.ts` defines a non-writable `window` when both files share a process, so define it writably here.
+  Object.defineProperty(desktop, "window", { configurable: true, writable: true, value: globalThis });
   desktop.__LOCALBOARD_DESKTOP__ = true;
   desktop.__TAURI_INTERNALS__ = { invoke };
   return () => {
@@ -96,4 +98,35 @@ test("an external notification target travels with the native click payload", as
   } finally {
     restore();
   }
+});
+
+test("pullPendingPushFrom asks the worker for the held push and resolves its exact item", async () => {
+  let posted: { message: unknown; transfer: unknown[] } | undefined;
+  const fakeReg = {
+    active: {
+      postMessage: (message: unknown, transfer: unknown[]) => {
+        posted = { message, transfer };
+      },
+    },
+  } as unknown as ServiceWorkerRegistration;
+
+  const item = { id: "n-1", key: "VB-2871" } as InboxItem;
+  const pending = pullPendingPushFrom(fakeReg, "personal");
+
+  expect(posted?.message).toEqual({ type: "request-push", profile: "personal" });
+  // The worker replies over the transferred MessageChannel port, exactly as /sw.js's message handler does.
+  (posted!.transfer[0] as MessagePort).postMessage({ type: "open-push", item, profile: "personal" });
+  expect(await pending).toEqual(item);
+});
+
+test("pullPendingPushFrom times out when the worker never answers", async () => {
+  const fakeReg = {
+    active: { postMessage: () => {} },
+  } as unknown as ServiceWorkerRegistration;
+  await expect(pullPendingPushFrom(fakeReg, "personal", 5)).resolves.toBeUndefined();
+});
+
+test("pullPendingPushFrom without an active worker resolves to nothing", async () => {
+  await expect(pullPendingPushFrom({ active: null } as unknown as ServiceWorkerRegistration, "personal")).resolves
+    .toBeUndefined();
 });

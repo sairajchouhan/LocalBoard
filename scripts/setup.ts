@@ -60,7 +60,7 @@ try {
   // Answers come from a person at a terminal; piped input would leave a question waiting forever.
   if (!checking && !process.stdin.isTTY)
     throw new Error(
-      "bun run setup asks questions, so run it in a terminal. Or set JIRA_URL, JIRA_EMAIL, JIRA_TOKEN and JIRA_BOARDS in the instance's .env and run bun run setup <name> --check.",
+      "bun run setup asks questions, so run it in a terminal. Or set JIRA_URL, JIRA_EMAIL, JIRA_TOKEN and JIRA_BOARDS in the shell and run bun run setup <name> --check.",
     );
   await runSetup(checking, process.env, localSettings, {
     fetch: (url, init) => fetch(url, init),

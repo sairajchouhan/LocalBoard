@@ -65,7 +65,7 @@ export async function readCredentials(profileKey: string): Promise<Credentials |
   const fromEnv = fromEnvironment();
   if (fromEnv) return fromEnv;
   if (useKeychain()) {
-    const value = await Bun.secrets.get({ service: service(), name: profileKey });
+    const value = await Bun.secrets.get({ service: service(), name: profileKey }).catch(() => null);
     return value ? decode(value) : null;
   }
   return readFileCredentials(profileKey);

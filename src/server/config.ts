@@ -68,7 +68,7 @@ export function jiraAuth(env: Environment, local: LocalSettings = {}): JiraAuth 
     token = env.JIRA_TOKEN;
   if (!site || !email?.trim() || !token?.trim())
     throw new Error(
-      "Jira setup is incomplete. Run bun run setup <name>, or set JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, and JIRA_BOARDS in the instance's .env.",
+      "Jira setup is incomplete. Run bun run setup <name>, or set JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, and JIRA_BOARDS in the shell.",
     );
   return { site: siteURL(site), email: email.trim(), token: token.trim() };
 }
@@ -81,7 +81,7 @@ export function configuration(env: Environment, local: LocalSettings = {}): Conf
   const combined = [...setupBoards, ...(local.addedBoards?.[auth.site] ?? [])].filter((b) => !removed.has(b));
   if (!combined.length)
     throw new Error(
-      "No Jira boards are chosen yet. Run bun run setup <name> to pick your boards, or set JIRA_BOARDS in the instance's .env.",
+      "No Jira boards are chosen yet. Run bun run setup <name> to pick your boards, or set JIRA_BOARDS in the shell.",
     );
   const boards = boardIDs(combined),
     port = instancePort(env.PORT, own.port);

@@ -207,13 +207,14 @@ function openBrowser(url: string) {
 }
 
 async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, port: number, profileId: string) {
-  mkdirSync(paths.instanceDir, { recursive: true });
-  using listener = new Database(join(paths.instanceDir, "listener.sqlite"));
+  const root = paths.appRoot;
+  mkdirSync(root, { recursive: true });
+  using listener = new Database(join(root, "listener.sqlite"));
   // Serialize discovery and binding across browser and desktop launches, even with different port flags.
   listener.exec("PRAGMA busy_timeout = 30000");
   listener.exec("BEGIN IMMEDIATE");
 
-  const existing = await discoverServer(paths.instanceDir, port, lastPort(listener));
+  const existing = await discoverServer(root, port, lastPort(listener));
   if (existing.status === "running") {
     return { url: profileURL(existing, profileId), started: false };
   }
@@ -222,17 +223,16 @@ async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, p
   }
 
   mkdirSync(paths.cacheDir, { recursive: true });
-  process.env.LOCALBOARD_HOME = paths.instanceDir;
+  process.env.LOCALBOARD_HOME = root;
   process.env.PORT = String(port);
   process.env.NODE_ENV = "production";
   if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;
-  process.env.LOCALBOARD_USER_DB = paths.userFile;
   if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
 
   const { startServer } = await import("../server/start");
   const server = await startServer();
   try {
-    const probe = await probeServer(server.port ?? port, paths.instanceDir);
+    const probe = await probeServer(server.port ?? port, root);
     if (probe.status !== "running") throw new Error(`Could not verify the Localboard server at ${server.url.origin}.`);
     const url = profileURL(probe, profileId);
     listener.exec(`PRAGMA user_version = ${probe.port}`);
@@ -255,8 +255,8 @@ async function main() {
     return;
   }
 
-  const paths = resolveInstancePaths({ home: parsed.home });
-  const port = resolvePort(parsed, paths.instanceDir);
+  const paths = resolveInstancePaths({ instance: parsed.instance, home: parsed.home });
+  const port = resolvePort(parsed, paths.appRoot);
 
   if (parsed.command === "start") {
     const { url, started } = await startOrDiscover(paths, port, parsed.instance);
@@ -271,9 +271,9 @@ async function main() {
     return;
   }
 
-  const listenerPath = join(paths.instanceDir, "listener.sqlite");
+  const listenerPath = join(paths.appRoot, "listener.sqlite");
   using listener = existsSync(listenerPath) ? new Database(listenerPath, { readonly: true }) : undefined;
-  const existing = await discoverServer(paths.instanceDir, port, listener && lastPort(listener));
+  const existing = await discoverServer(paths.appRoot, port, listener && lastPort(listener));
   const url = existing.status === "running" ? profileURL(existing, parsed.instance) : serverURL(port);
 
   if (parsed.command === "open") {

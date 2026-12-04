@@ -2,32 +2,50 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultCacheRoot, defaultConfigRoot, parseEnvText, resolveInstancePaths } from "./env";
+import { defaultAppRoot, defaultCacheRoot, parseEnvText, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, parseCliArgs } from "./index";
 
 describe("CLI env & instance paths", () => {
-  test("splits config (~/.config/localboard) and cache (~/.cache/localboard) with credentials.env", () => {
-    const configRoot = defaultConfigRoot("/Users/alice", {});
-    const cacheRoot = defaultCacheRoot("/Users/alice", {});
-    expect(configRoot).toBe("/Users/alice/.config/localboard");
-    expect(cacheRoot).toBe("/Users/alice/.cache/localboard");
+  test("uses one app root for durable data and a sibling cache root", () => {
+    expect(defaultAppRoot("/Users/alice", {}, "darwin")).toBe(
+      "/Users/alice/Library/Application Support/Localboard",
+    );
+    expect(defaultCacheRoot("/Users/alice", {}, "darwin")).toBe("/Users/alice/Library/Caches/Localboard");
+    expect(defaultAppRoot("/home/alice", {}, "linux")).toBe("/home/alice/.local/share/localboard");
+    expect(defaultCacheRoot("/home/alice", {}, "linux")).toBe("/home/alice/.cache/localboard");
+    expect(defaultAppRoot("/home/alice", { XDG_DATA_HOME: "/tmp/data" }, "linux")).toBe(
+      "/tmp/data/localboard",
+    );
+    expect(defaultCacheRoot("/home/alice", { XDG_CACHE_HOME: "/tmp/cache" }, "linux")).toBe(
+      "/tmp/cache/localboard",
+    );
 
-    const paths = resolveInstancePaths({ configRoot, cacheRoot, env: {} });
+    const paths = resolveInstancePaths({ homeDir: "/Users/alice", env: {}, platform: "darwin" });
     expect(paths.instance).toBe("default");
-    expect(paths.instanceDir).toBe("/Users/alice/.config/localboard/instances/default");
-    expect(paths.cacheDir).toBe("/Users/alice/.cache/localboard/instances/default");
-    expect(paths.credentialsFile).toBe("/Users/alice/.config/localboard/instances/default/credentials.env");
-    expect(paths.cacheFile).toBe("/Users/alice/.cache/localboard/instances/default/cache.db");
-    expect(paths.tripsFile).toBe("/Users/alice/.cache/localboard/instances/default/trips.jsonl");
-    expect(resolveInstancePaths({ instance: "work", env: { XDG_DATA_HOME: "/tmp/data" } }).userFile)
-      .toBe("/tmp/data/localboard/instances/work/user.db");
+    expect(paths.appRoot).toBe("/Users/alice/Library/Application Support/Localboard");
+    expect(paths.cacheRoot).toBe("/Users/alice/Library/Caches/Localboard");
+    expect(paths.instanceDir).toBe("/Users/alice/Library/Application Support/Localboard");
+    expect(paths.cacheDir).toBe("/Users/alice/Library/Caches/Localboard");
+    expect(paths.cacheFile).toBe("/Users/alice/Library/Caches/Localboard/cache.db");
+    expect(paths.tripsFile).toBe("/Users/alice/Library/Caches/Localboard/trips.jsonl");
+    expect(paths.userFile).toBe("/Users/alice/Library/Application Support/Localboard/user.db");
 
-    // Explicit --home keeps config and cache together in that folder.
-    const explicit = resolveInstancePaths({ home: "/tmp/bj-test", env: {} });
+    const work = resolveInstancePaths({ instance: "work", homeDir: "/Users/alice", env: {}, platform: "darwin" });
+    expect(work.instanceDir).toBe("/Users/alice/Library/Application Support/Localboard/profiles/work");
+    expect(work.cacheDir).toBe("/Users/alice/Library/Caches/Localboard/profiles/work");
+    expect(work.userFile).toBe("/Users/alice/Library/Application Support/Localboard/profiles/work/user.db");
+
+    // LOCALBOARD_HOME (or an explicit home) keeps durable data and cache together in that folder.
+    const explicit = resolveInstancePaths({ home: "/tmp/bj-test", env: { LOCALBOARD_HOME: "/tmp/other" } });
+    expect(explicit.appRoot).toBe("/tmp/bj-test");
     expect(explicit.instanceDir).toBe("/tmp/bj-test");
     expect(explicit.cacheDir).toBe("/tmp/bj-test");
     expect(explicit.cacheFile).toBe("/tmp/bj-test/cache.db");
     expect(explicit.userFile).toBe("/tmp/bj-test/user.db");
+
+    const envHome = resolveInstancePaths({ env: { LOCALBOARD_HOME: "/tmp/bj-env" } });
+    expect(envHome.appRoot).toBe("/tmp/bj-env");
+    expect(envHome.instanceDir).toBe("/tmp/bj-env");
   });
 
   test("parseEnvText handles quotes, export prefixes, and comments", () => {

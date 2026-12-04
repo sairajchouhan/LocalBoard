@@ -15,7 +15,7 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 
 # Sites and servers
 
-- Each dev copy of the app is an instance: its `credentials.env` (or legacy `.env`), `settings.json`, and `cache.db` live in `instances/<name>/`, and `bun start <name>` builds it to `dist/<name>/` and runs it in production.
+- Each dev copy of the app is an instance: its `settings.json`, `user.db` and `cache.db` live in `instances/<name>/`, its Jira token in the macOS Keychain, and `bun start <name>` builds it to `dist/<name>/` and runs it in production.
 - One server only: **:3000** (`bun start work`). Its default workspace is the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (a personal sandbox Jira) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
 - Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:3000` (e.g. via `.raj/restart-3000.sh` when present). Never use port 6000.
 - After making code updates in the main session, automatically rebuild and restart `:3000` in Rex without asking the user to restart it.

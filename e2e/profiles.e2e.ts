@@ -103,6 +103,7 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
   } finally {
     await Promise.all(children.map(stop));
     rmSync(bundle, { force: true, recursive: true });
-    rmSync(home, { force: true, recursive: true });
+    // A short-lived `gh` child may still write its state under HOME after the servers stop.
+    rmSync(home, { force: true, recursive: true, maxRetries: 5, retryDelay: 100 });
   }
 });

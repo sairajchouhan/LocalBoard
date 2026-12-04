@@ -141,14 +141,18 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 
 ## Local-First & Private
 
-`localboard` separates credentials/config from rebuildable cache following XDG conventions:
+`localboard` keeps one app-owned data root, with rebuildable cache beside it:
 
 | Path | Contents | Notes |
 | :--- | :--- | :--- |
-| `~/.config/localboard/instances/<name>/credentials.env` | `JIRA_EMAIL` and `JIRA_TOKEN` | Owner-only (`0600`) permissions |
-| `~/.config/localboard/instances/<name>/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
-| `~/.cache/localboard/instances/<name>/cache.db` | Local SQLite mirror of your boards | Safe to delete anytime for a clean re-sync |
-| `~/.cache/localboard/instances/<name>/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
+| macOS Keychain (`Localboard`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Never written to disk, SQLite, responses or browser storage |
+| `~/Library/Application Support/Localboard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
+| `~/Library/Application Support/Localboard/user.db` | Views, preferences and recovery copies | Durable local data |
+| `~/Library/Application Support/Localboard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
+| `~/Library/Caches/Localboard/cache.db` | Local SQLite mirror of your boards | Safe to delete anytime for a clean re-sync |
+| `~/Library/Caches/Localboard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
+
+On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses `credentials.env` with owner-only (`0600`) permissions. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
 
 - Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
 - Release binaries include SHA-256 checksums (`checksums.txt`) verified automatically by `install.sh`.

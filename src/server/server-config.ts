@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configuration, DEFAULT_INSTANCE_PORT, instancePort, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
 
-/** The instance folder this server or setup runs on (e.g. `~/.config/localboard/instances/default` or `instances/<name>`). */
+/** The profile folder this server or setup runs on (e.g. `~/Library/Application Support/Localboard` or `instances/<name>`). */
 export function instanceHome(): string {
   const home = process.env.LOCALBOARD_HOME;
   if (!home)

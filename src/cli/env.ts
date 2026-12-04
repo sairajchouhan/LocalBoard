@@ -1,75 +1,75 @@
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { isValidInstanceName, credentialsPath } from "@/server/instance-files";
+import { isValidInstanceName, profileDirectories } from "@/server/instance-files";
 import { portNumber } from "@/server/config";
 
-/** Root folder for standalone CLI config (`~/.config/localboard`, or `$XDG_CONFIG_HOME/localboard`). */
-export function defaultConfigRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
-  if (env.LOCALBOARD_CONFIG_DIR?.trim()) return resolve(env.LOCALBOARD_CONFIG_DIR.trim());
-  if (env.XDG_CONFIG_HOME?.trim()) return join(resolve(env.XDG_CONFIG_HOME.trim()), "localboard");
-  return join(homeDir, ".config", "localboard");
+type Environment = Record<string, string | undefined>;
+
+/** Durable app root (settings, user.db, `profiles/<id>`): macOS Application Support, else the XDG data dir. */
+export function defaultAppRoot(
+  homeDir: string = homedir(),
+  env: Environment = process.env,
+  platform: string = process.platform,
+): string {
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support", "Localboard");
+  if (env.XDG_DATA_HOME?.trim()) return join(resolve(env.XDG_DATA_HOME.trim()), "localboard");
+  return join(homeDir, ".local", "share", "localboard");
 }
 
-/** Root folder for rebuildable cache (`~/.cache/localboard`, or `$XDG_CACHE_HOME/localboard`). */
-export function defaultCacheRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
-  if (env.LOCALBOARD_CACHE_DIR?.trim()) return resolve(env.LOCALBOARD_CACHE_DIR.trim());
+/** Rebuildable app root (cache.db, trips): macOS Caches, else the XDG cache dir. */
+export function defaultCacheRoot(
+  homeDir: string = homedir(),
+  env: Environment = process.env,
+  platform: string = process.platform,
+): string {
+  if (platform === "darwin") return join(homeDir, "Library", "Caches", "Localboard");
   if (env.XDG_CACHE_HOME?.trim()) return join(resolve(env.XDG_CACHE_HOME.trim()), "localboard");
   return join(homeDir, ".cache", "localboard");
 }
 
-export function defaultDataRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
-  return env.XDG_DATA_HOME?.trim()
-    ? join(resolve(env.XDG_DATA_HOME.trim()), "localboard")
-    : join(homeDir, ".local", "share", "localboard");
-}
-
 export type InstancePaths = {
   instance: string;
-  configRoot: string;
+  appRoot: string;
   cacheRoot: string;
   instanceDir: string;
   cacheDir: string;
-  credentialsFile: string;
   settingsFile: string;
   cacheFile: string;
   userFile: string;
   tripsFile: string;
 };
 
-/** Resolves an instance's config (`~/.config/localboard`) and rebuildable cache (`~/.cache/localboard`). */
+/** Resolves a profile's durable folder and rebuildable cache. `LOCALBOARD_HOME` (or `home`) overrides both roots. */
 export function resolveInstancePaths(options: {
   instance?: string;
   home?: string;
-  configRoot?: string;
-  cacheRoot?: string;
-  env?: Record<string, string | undefined>;
+  homeDir?: string;
+  env?: Environment;
+  platform?: string;
 } = {}): InstancePaths {
   const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
   const instance = options.instance?.trim() || "default";
   if (!isValidInstanceName(instance)) {
     throw new Error(`Invalid instance name "${instance}": use letters, digits, ".", "-" and "_".`);
   }
-  const configRoot = options.configRoot ? resolve(options.configRoot) : defaultConfigRoot(homedir(), env);
-  const cacheRoot = options.cacheRoot ? resolve(options.cacheRoot) : defaultCacheRoot(homedir(), env);
   const explicitHome = options.home?.trim() || env.LOCALBOARD_HOME?.trim();
-  const instanceDir = explicitHome ? resolve(explicitHome) : join(configRoot, "instances", instance);
-  const cacheDir = explicitHome ? instanceDir : join(cacheRoot, "instances", instance);
-  const credentialsFile = credentialsPath(instanceDir);
-  const settingsFile = join(instanceDir, "settings.json");
+  const homeDir = options.homeDir ?? homedir();
+  const appRoot = explicitHome ? resolve(explicitHome) : defaultAppRoot(homeDir, env, platform);
+  const cacheRoot = explicitHome ? resolve(explicitHome) : defaultCacheRoot(homeDir, env, platform);
+  const { dataDir: instanceDir, cacheDir } = profileDirectories(appRoot, cacheRoot, instance);
   const cacheFile = env.JIRA_CACHE?.trim() ? resolve(env.JIRA_CACHE.trim()) : join(cacheDir, "cache.db");
-  const userFile = join(explicitHome ? instanceDir : join(defaultDataRoot(homedir(), env), "instances", instance), "user.db");
   const tripsFile = env.JIRA_TRIPS?.trim() ? resolve(env.JIRA_TRIPS.trim()) : join(cacheDir, "trips.jsonl");
   return {
     instance,
-    configRoot,
+    appRoot,
     cacheRoot,
     instanceDir,
     cacheDir,
-    credentialsFile,
-    settingsFile,
+    settingsFile: join(instanceDir, "settings.json"),
     cacheFile,
-    userFile,
+    userFile: join(instanceDir, "user.db"),
     tripsFile,
   };
 }

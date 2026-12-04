@@ -34,6 +34,8 @@ export type Commands = {
   "epics-filter": { arg: void; result: true };
   /** The composer created `key` from description text (BJ-69): the editor it came from swaps that text for a reference. */
   "issue-from-selection": { arg: { id: string; key: string }; result: true };
+  /** Open the workspace menu straight on its Switch workspace list (Linear's O W). */
+  "switch-workspace": { arg: void; result: true };
 };
 export type DocumentAction =
   | "rename"

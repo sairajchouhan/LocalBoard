@@ -64,8 +64,17 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
     try {
       await independent.goto(origin);
       await expect(independent.getByText("Work issue", { exact: true })).toBeVisible();
-      await page.getByRole("button", { name: /switch profile/i }).click();
-      await page.getByText("Personal", { exact: true }).click();
+      // Linear's workspace menu: the name button opens it, Switch workspace lists the workspaces.
+      await page.getByRole("button", { name: "Workspace menu" }).click();
+      await page.getByRole("menuitem", { name: /Switch workspace/ }).click();
+      await expect(page.getByRole("menuitem", { name: /Add an account/ })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      // O then W opens the list straight away.
+      await page.locator("body").click({ position: { x: 5, y: 5 } });
+      await page.keyboard.press("o");
+      await page.keyboard.press("w");
+      await page.getByRole("menuitem", { name: "Personal" }).click();
       await expect(page).toHaveURL(new RegExp(`/p/${id}(?:/|$)`));
       await expect(page.getByText("Personal issue", { exact: true })).toBeVisible();
       await expect(independent.getByText("Work issue", { exact: true })).toBeVisible();

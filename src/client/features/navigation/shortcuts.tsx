@@ -341,6 +341,13 @@ export const shortcuts: Shortcut[] = [
       get().overlay === "shortcuts" ? ui.send({ type: "overlay.close" }) : overlay("shortcuts")(),
   },
   {
+    id: "switch-workspace",
+    name: "Switch workspace…",
+    group: "General",
+    hotkey: ["O", "W"],
+    run: () => void command("switch-workspace"),
+  },
+  {
     id: "search",
     name: "Open search",
     group: "General",

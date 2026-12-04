@@ -5,6 +5,7 @@ import { Dialog, DIALOG } from "@/client/components/dialog";
 import { TextInput } from "@/client/components/field";
 import { ExpandChevrons } from "@/client/components/icons";
 import { defaultProfileId, isProfileId, profileId, profilePath } from "@/client/lib/profile";
+import { useCommand } from "./commands";
 
 type Profile = { id: string; label: string };
 type ProfileDirectory = { profiles: Profile[]; addProfileUrl?: string };
@@ -43,9 +44,14 @@ function switchTo(url: string) {
   location.assign(url);
 }
 
+/** Linear's workspace menu (`zsr` in startup-root): the name button at the sidebar's top opens it, and its Switch workspace
+ *  submenu lists each workspace, then Add an account…. ⌥-click, or O then W, opens that list directly. Linear's other rows
+ *  (settings, members, desktop download, log out) have no counterpart here. */
 export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; className?: string }) {
   const [directory, setDirectory] = useState<ProfileDirectory>();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const [direct, setDirect] = useState(false);
+  const [button, setButton] = useState<HTMLButtonElement | null>(null);
   const [adding, setAdding] = useState(false);
   useEffect(() => {
     const request = new AbortController();
@@ -55,44 +61,59 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
     );
     return () => request.abort();
   }, []);
+  const open = (at: HTMLElement, switcher: boolean) => {
+    if (!directory) void loadProfiles(new AbortController().signal).then(setDirectory, () => {});
+    setDirect(switcher);
+    setAnchor(at);
+  };
+  useCommand("switch-workspace", () => {
+    if (!button) return false;
+    open(button, true);
+    return true;
+  });
 
   if (!profileId && !directory)
     return mark ? <div className={className}>{mark} Localboard</div> : null;
 
   const label = directory?.profiles.find((profile) => profile.id === currentId)?.label ?? profileId;
-  const entries: ActionEntry[] = directory ? [
+  const workspaces: ActionEntry[] = directory ? [
     ...directory.profiles.map((profile) => ({
       name: profile.label,
       selected: profile.id === currentId,
       run: profile.id === currentId ? undefined : () => switchTo(profilePath(profile.id)),
     })),
     {
-      name: "Add profile…",
-      icon: "plus",
+      name: "Add an account…",
       divider: directory.profiles.length > 0,
       run: () => directory.addProfileUrl ? switchTo(directory.addProfileUrl) : setAdding(true),
     },
-  ] : [{ name: "Could not load profiles", disabledReason: "The profile list is unavailable." }];
+  ] : [{ name: "Could not load workspaces", disabledReason: "The workspace list is unavailable." }];
+  const entries: ActionEntry[] = direct
+    ? workspaces
+    : [{ name: "Switch workspace", shortcut: ["O", "W"], search: "hidden", children: workspaces }];
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>
       <Button
+        ref={setButton}
         type="button"
         variant="borderless"
-        aria-label="Switch profile"
+        aria-label="Workspace menu"
         aria-haspopup="menu"
         aria-expanded={!!anchor}
         className={className}
         onClick={(event) => {
-          if (!anchor && !directory) void loadProfiles(new AbortController().signal).then(setDirectory, () => {});
-          setAnchor(anchor ? null : event.currentTarget);
+          if (anchor) setAnchor(null);
+          else open(event.currentTarget, event.altKey);
         }}
       >
         {mark}
-        <span className="min-w-0 truncate">{label ?? "Profiles"}</span>
+        <span className="min-w-0 truncate">{label ?? "Workspaces"}</span>
         <ExpandChevrons expanded={!!anchor} size={14} />
       </Button>
-      {anchor && <ActionMenu label="Profiles" anchor={anchor} entries={entries} close={() => setAnchor(null)} />}
+      {anchor && (
+        <ActionMenu label={direct ? "Switch workspace" : "Workspace"} anchor={anchor} entries={entries} close={() => setAnchor(null)} />
+      )}
       {adding && <AddProfile close={() => setAdding(false)} />}
     </div>
   );
@@ -114,22 +135,22 @@ function AddProfile({ close }: { close: () => void }) {
         body: JSON.stringify({ name: name.trim() }),
       });
       const data: unknown = await response.json();
-      if (typeof data !== "object" || data === null) throw new Error("Could not add profile.");
+      if (typeof data !== "object" || data === null) throw new Error("Could not add the account.");
       if (!response.ok || !("id" in data) || !isProfileId(data.id))
-        throw new Error("error" in data && typeof data.error === "string" ? data.error : "Could not add profile.");
+        throw new Error("error" in data && typeof data.error === "string" ? data.error : "Could not add the account.");
       switchTo(profilePath(data.id));
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : "Could not add profile.");
+      setFailure(error instanceof Error ? error.message : "Could not add the account.");
     } finally {
       setSaving(false);
     }
   };
   return (
-    <Dialog label="Add profile" width={DIALOG.CONFIRM_WIDTH} close={saving ? () => {} : close}>
+    <Dialog label="Add an account" width={DIALOG.CONFIRM_WIDTH} close={saving ? () => {} : close}>
       <form onSubmit={(event) => void submit(event)}>
-        <Dialog.Header><Dialog.Title>Add profile</Dialog.Title><Dialog.Close /></Dialog.Header>
+        <Dialog.Header><Dialog.Title>Add an account</Dialog.Title><Dialog.Close /></Dialog.Header>
         <Dialog.Body className="flex flex-col gap-2">
-          <label htmlFor="profile-name">Profile name</label>
+          <label htmlFor="profile-name">Name</label>
           <TextInput id="profile-name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} />
           {failure && <span role="alert" className="text-red-500">{failure}</span>}
         </Dialog.Body>

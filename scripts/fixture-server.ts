@@ -1678,6 +1678,9 @@ async function handle(req: Request) {
     if (req.method === "POST") return routes.POST(req);
     return new Response(null, { status: 405 });
   }
+  if (path === "/api/inbox/context" && req.method === "POST") {
+    return new Response(null, { status: 204 });
+  }
   if (path === "/api/inbox/group") {
     const node = inbox.nodes.find((n) => n.groupId === url.searchParams.get("id"));
     requests.push({ method: req.method, path: url.pathname + url.search, status: 200 });

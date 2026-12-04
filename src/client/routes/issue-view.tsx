@@ -154,15 +154,18 @@ export const IssueSidePanel = memo(function IssueSidePanel({ issue }: { issue: I
 export const InboxIssuePane = memo(function InboxIssuePane({
   issue,
   notificationActions,
+  notificationBanner,
 }: {
   issue: Issue;
   notificationActions: ReactNode;
+  notificationBanner?: ReactNode;
 }) {
   return (
     <aside className={`${SIDE} min-w-0 flex-1`} data-mode="side">
       <IssueHeader issue={issue} trailing={notificationActions}>
         <PaneIssueTitle issue={issue} />
       </IssueHeader>
+      {notificationBanner}
       <IssueBody issue={issue} />
     </aside>
   );

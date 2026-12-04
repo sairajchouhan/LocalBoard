@@ -1,6 +1,7 @@
 import type { BunRequest } from "bun";
 import type { AvailableBoardsResult } from "@/shared/available-board";
-import type { InboxFeed, InboxGroupPage } from "@/shared/inbox-model";
+import type { InboxFeed, InboxGroupPage, InboxItem, InboxNote } from "@/shared/inbox-model";
+import type { InboxContext } from "@/shared/inbox-context";
 import type { Board, JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
 import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { Op } from "@/shared/jira-ops";
@@ -135,6 +136,7 @@ export type RuntimeRoutesDeps<Index> = {
     clearUnseen: () => Promise<void>;
     version?: () => number;
     isNoAnswer: (error: unknown) => boolean;
+    context?: (item: InboxItem, notes: readonly InboxNote[], previousCommentBody?: string) => Promise<InboxContext>;
   };
   issues: {
     searchText: () => SearchTextEntries;
@@ -341,6 +343,30 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         return Response.json({ error: "Could not read Jira notifications." }, { status: 503 });
       }
     }),
+    // Read-only rich notification context (Confluence ADF diffs/inline anchors/outlines & Jira field diffs/milestones).
+    "/api/inbox/context": {
+      POST: localOnly(async (req: Request) => {
+        if (!deps.inbox.context) return new Response(null, { status: 204 });
+        const body = (await req.json().catch(() => null)) as {
+          item?: InboxItem;
+          notes?: InboxNote[];
+          previousCommentBody?: string;
+        } | null;
+        if (!body?.item || typeof body.item.id !== "string") {
+          return Response.json({ error: "Invalid request" }, { status: 400 });
+        }
+        try {
+          const notes = Array.isArray(body.notes) ? body.notes : [];
+          const prev = typeof body.previousCommentBody === "string" ? body.previousCommentBody : undefined;
+          return Response.json(await deps.inbox.context(body.item, notes, prev), {
+            headers: { "Cache-Control": "no-store" },
+          });
+        } catch (e) {
+          console.error("[inbox-context]", String(e).slice(0, 300));
+          return Response.json({ error: "Could not enrich notification." }, { status: 503 });
+        }
+      }),
+    },
     "/api/properties": localOnly((req: Request) =>
       Response.json(deps.issues.properties(Number(new URL(req.url).searchParams.get("after")))),
     ),

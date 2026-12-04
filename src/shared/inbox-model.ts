@@ -33,6 +33,14 @@ export type InboxNote = {
   commentId: string;
   unread: boolean;
 };
+/** Compact server-seeded summary for a left-sidebar Inbox row (persisted in SQLite so clicking a row never shifts it). */
+export type InboxRowEnrichment = {
+  summaryLine?: string;
+  mentionsMe?: boolean;
+  settled?: boolean;
+  suppressedReason?: string;
+};
+
 /** One row: Jira groups notifications per issue (groupId = the issue's ARI), like Linear. The row shows the group's main
  *  notification (Linear's `BW.prioritize`), which is the newest one unless a recent mention or assignment is in the group. */
 export type InboxItem = Omit<InboxNote, "id"> & {
@@ -58,6 +66,8 @@ export type InboxItem = Omit<InboxNote, "id"> & {
   group?: InboxGroupPage;
   /** The issue's document a reminder is about (Linear's `documentReminder`); the row opens it. */
   document?: string;
+  /** Pre-enriched left-sidebar summary from the server's SQLite cache. */
+  enrichment?: InboxRowEnrichment;
 };
 /** One page of a row's notifications (`/api/inbox/group`); `cursor` asks for the next one. */
 export type InboxGroupPage = { notes: InboxNote[]; more: boolean; cursor?: string };

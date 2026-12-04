@@ -27,6 +27,7 @@ import { serverConfiguration } from "./server-config";
 import { unseenChanged } from "./notifications";
 import { writeLedger } from "./write-ledger";
 import { createNotificationActivity } from "./notification-activity";
+import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
@@ -83,6 +84,7 @@ db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
 const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
 export const ledger = writeLedger(db);
 export const notificationActivity = createNotificationActivity(db);
+export const inboxEnrichment = createInboxEnrichmentStore(db);
 
 const getMeta = (k: string) =>
   db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;

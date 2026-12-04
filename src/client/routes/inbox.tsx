@@ -20,6 +20,9 @@ import { Icon, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client
 import { FILTER_FIELDS, filterOperator, withOperator, withoutFilter, describe, emptyInbox, groupSummary, rowLabel, feedCategory, hasFilters, missingIssueNote, needsWholeFeed, notificationSource, shortAgo, statusChange, type FilterField, type InboxItem, type InboxView, snoozeMarks, type SnoozeMarks } from "@/shared/inbox-model";
 import { CommentCard, InboxGroupUpdates } from "@/client/features/inbox/inbox-group";
 import { NoteSentence } from "@/client/features/inbox/note-sentence";
+import { InboxMirroredBanner, InboxRichPane } from "@/client/features/inbox/inbox-rich-pane";
+import { rememberCommentBody } from "@/client/features/inbox/inbox-context-query";
+import { findSiblingPageBundles, isThirdPartyAssignment } from "@/shared/inbox-context";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "@/client/features/time-options/time-option-rows";
 import { snoozedFor } from "@/shared/time-options";
 import { SnoozedLine, UnsnoozedMark } from "@/client/features/inbox/snooze-marks";
@@ -77,10 +80,13 @@ const KIND_ICON: Partial<Record<InboxItem["kind"], IconName>> = {
   assigned: "user",
   unassigned: "user",
   status: "status",
+  updated: "pencil",
+  created: "file",
 };
 
 function Actor({ item }: { item: InboxItem }) {
-  const icon = KIND_ICON[item.kind];
+  const mentionsMe = !!item.enrichment?.mentionsMe;
+  const icon = mentionsMe ? "at" : KIND_ICON[item.kind];
   return (
     <span className="relative mt-3 size-8 shrink-0">
       {item.actor ? (
@@ -91,7 +97,7 @@ function Actor({ item }: { item: InboxItem }) {
         </span>
       )}
       {icon && (
-        <span className="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-panel text-fg-2 [&_svg]:size-2.5">
+        <span className={`absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-panel [&_svg]:size-2.5 ${mentionsMe ? "text-accent" : "text-fg-2"}`}>
           <Icon name={icon} size={10} />
         </span>
       )}
@@ -106,6 +112,7 @@ export function Row({
   snoozedUntil,
   unsnoozedAt,
   menuOpen = false,
+  siblingCount = 0,
   onMenu,
 }: {
   item: InboxItem;
@@ -113,14 +120,26 @@ export function Row({
   now: number;
   /** Its context menu is open: Linear keeps the row's hover background meanwhile (checked live, 2026-11-16). */
   menuOpen?: boolean;
+  /** Extra sibling pages bundled under this created-page row (e.g. 3 VP-3524 inventory pages). */
+  siblingCount?: number;
   onMenu: (item: InboxItem, point: { x: number; y: number }) => void;
 } & SnoozeMarks) {
   const issue = useStore((s) => s.issues.get(item.key));
   const status = issue && statusOf(issue.key);
-  const ink = item.unread ? "title" : "muted";
+  const enrichment = item.enrichment;
+  // Linear BDn: `f || n ? oY.titlePrimary : oY.titleMuted` (bright when unread OR active/selected; uniform muted when read).
+  const ink = item.unread || selected ? "title" : "muted";
   const summary = groupSummary(item);
   const transition = item.kind === "status" ? statusChange(item) : null;
   const [named, setNamed] = useState<string>();
+  useEffect(() => {
+    if (item.key && item.commentId && item.preview && (item.kind === "comment" || item.kind === "mentioned")) {
+      rememberCommentBody(item.key, item.commentId, item.preview);
+    }
+  }, [item.key, item.commentId, item.preview, item.kind]);
+  const richSubtitle = enrichment?.summaryLine;
+  const effectiveNamed = richSubtitle ?? named;
+  const isConfluence = !item.key && notificationSource(item) === "Confluence";
   return (
     <a
       href={item.link || item.url}
@@ -129,7 +148,7 @@ export function Row({
       data-unread={item.unread || undefined}
       aria-current={selected || undefined}
       data-menu={menuOpen || undefined}
-      aria-label={rowLabel(item, status?.name, named)}
+      aria-label={rowLabel(item, status?.name, effectiveNamed)}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return;
         e.preventDefault();
@@ -162,14 +181,14 @@ export function Row({
       <Actor item={item} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
         <span className="flex min-w-0 items-center">
-          {/* Jira names the type in every notification; the app marks it with the issue view's type dot. */}
-          {(issue?.type || item.issueType) && (
+          {/* Jira issue type dot on the left; Confluence pages keep titles flush and show Linear's document icon in topRight. */}
+          {!isConfluence && (issue?.type || item.issueType) && (
             <span className="mr-1.5 grid shrink-0 place-items-center">
               <TypeDot type={issue?.type || item.issueType} />
             </span>
           )}
           {item.key && (
-            <Text variant="small" color={ink} className="mr-1 shrink-0">
+            <Text variant={item.unread ? "smallPlus" : "small"} color={ink} className="mr-1.5 shrink-0 tabular-nums">
               {item.key}
             </Text>
           )}
@@ -184,28 +203,43 @@ export function Row({
                 aria-hidden
               />
             )}
-            {/* Jira prints the status name; Linear shows its icon, so the name is the icon's tooltip. */}
+            {/* Linear BDn topRight: StatusIcon for issues, Document icon for Confluence pages. */}
             {status || item.status ? (
               <span title={status?.name ?? item.status} data-inbox-status>
                 <StatusIcon status={status ?? { name: item.status, category: "" }} />
               </span>
+            ) : isConfluence ? (
+              <span title="Confluence page" className="grid size-[14px] place-items-center text-fg-3">
+                <Icon name="file" size={14} />
+              </span>
             ) : null}
           </span>
         </span>
-        <span className="flex min-w-0 gap-1.5">
-          <Text variant="mini" color="muted" wrap="truncate" title={transition ? `${transition.from} → ${transition.to}` : undefined}>
-            {/* Only a mirrored issue's history is read for its row; one outside the mirror names its change in the pane. */}
-            <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Text variant="mini" color="muted" wrap="truncate" title={transition ? `${transition.from} → ${transition.to}` : richSubtitle}>
+            {/* Server-seeded summary arrives pre-enriched so clicking a row never shifts the left sidebar. */}
+            {richSubtitle ? (
+              <>
+                {richSubtitle}
+                {enrichment?.mentionsMe && <span className="ml-1 font-medium text-accent">· cc you</span>}
+              </>
+            ) : (
+              <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />
+            )}
           </Text>
-          {/* Jira's "+3 updates from Priya Chopra and others", short here; the pane lists them. */}
-          {summary && (
-            <Text variant="mini" color="muted" className="shrink-0" title={summary} data-inbox-more>
+          {/* Linear monochrome right-side metadata: muted count + tabular timestamp, zero loud pills. */}
+          {siblingCount > 1 ? (
+            <Text variant="mini" color="muted" className="shrink-0 tabular-nums">
+              +{siblingCount - 1} pages
+            </Text>
+          ) : summary ? (
+            <Text variant="mini" color="muted" className="shrink-0 tabular-nums" title={summary} data-inbox-more>
               +{item.count - 1}
             </Text>
-          )}
+          ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {unsnoozedAt && <UnsnoozedMark at={unsnoozedAt} now={now} />}
-            <Text variant="mini" color="muted">
+            <Text variant="mini" color="muted" className="tabular-nums">
               <time dateTime={item.time} title={fullTime(item.time)}>
                 {shortAgo(item.time, now)}
               </time>
@@ -784,6 +818,20 @@ export function InboxList() {
   const items = itemsOf(data);
   // Filters and grouping read mirrored issues: a store change re-renders the list only when its rows change.
   const { base, groups, rows, loading } = useInboxOrder();
+  const [showNoise, setShowNoise] = useState(false);
+  const siblingBundles = findSiblingPageBundles(rows);
+  const foldedSiblings = new Set<string>();
+  for (const [, list] of siblingBundles) {
+    for (const extra of list.slice(1)) foldedSiblings.add(extra.id);
+  }
+  const isSuppressedRow = (item: InboxItem) => {
+    if (showNoise || item.id === selected) return false;
+    if (foldedSiblings.has(item.id)) return true;
+    if (item.enrichment?.suppressedReason) return true;
+    if (item.category === "watching" && item.count === 1 && isThirdPartyAssignment(item)) return true;
+    return false;
+  };
+  const suppressedCount = rows.filter(isSuppressedRow).length;
   const [menu, setMenu] = useState<{
     item: InboxItem;
     point: { x: number; y: number };
@@ -938,32 +986,56 @@ export function InboxList() {
         data-scroll-restoration-id="inbox-list"
         className="ui-scroll-stable min-h-0 flex-1 overflow-y-auto py-1.5"
       >
-        {groups.map((group) => [
-          group.label && (
-            <Text
-              as="div"
-              variant="miniPlus"
-              color="muted"
-              key={`group-${group.label}`}
-              data-inbox-group={group.label}
-              className="flex gap-1.5 px-4 pt-3 pb-1"
+        {groups.map((group) => {
+          const shownRows = group.rows.filter((item) => !isSuppressedRow(item));
+          if (!shownRows.length) return null;
+          return [
+            group.label && (
+              <Text
+                as="div"
+                variant="miniPlus"
+                color="muted"
+                key={`group-${group.label}`}
+                data-inbox-group={group.label}
+                className="flex gap-1.5 px-4 pt-3 pb-1"
+              >
+                {group.label}
+                <CountBadge>{shownRows.length}</CountBadge>
+              </Text>
+            ),
+            ...shownRows.map((item) => (
+              <Row
+                key={item.id}
+                item={item}
+                selected={item.id === selected}
+                now={now}
+                {...snoozeMarks(item, own[item.head], now)}
+                menuOpen={menu?.item.id === item.id}
+                siblingCount={siblingBundles.get(item.id)?.length ?? 0}
+                onMenu={(item, point) => setMenu({ item, point })}
+              />
+            )),
+          ];
+        })}
+        {(suppressedCount > 0 || showNoise) && (
+          <div
+            data-inbox-noise-bar
+            className="mx-3 mt-2 mb-1 flex items-center justify-between gap-2 rounded-md border border-dashed border-line-2 bg-sel/35 px-2.5 py-1.5 text-[11.5px] text-fg-3"
+          >
+            <span>
+              {showNoise
+                ? "Showing low-signal & bundled updates"
+                : `${suppressedCount} low-signal or bundled update${suppressedCount === 1 ? "" : "s"} hidden`}
+            </span>
+            <button
+              type="button"
+              className="font-medium text-fg-2 hover:text-fg"
+              onClick={() => setShowNoise((v) => !v)}
             >
-              {group.label}
-              <CountBadge>{group.rows.length}</CountBadge>
-            </Text>
-          ),
-          ...group.rows.map((item) => (
-            <Row
-              key={item.id}
-              item={item}
-              selected={item.id === selected}
-              now={now}
-              {...snoozeMarks(item, own[item.head], now)}
-              menuOpen={menu?.item.id === item.id}
-              onMenu={(item, point) => setMenu({ item, point })}
-            />
-          )),
-        ])}
+              {showNoise ? "Hide" : "Show"}
+            </button>
+          </div>
+        )}
         {!rows.length &&
           (error ? (
             <EmptyState
@@ -1085,6 +1157,7 @@ function InboxIssueActions() {
  *  address opened in its pane (tree.tsx `InboxHost`). */
 export function InboxScreen() {
   const open = useStore((s) => (s.panel && s.selected ? s.issues.get(s.selected) : undefined));
+  const selectedRow = useSelectedRow();
   const activity = useRouterState({
     select: (state) => state.location.pathname === "/inbox" &&
       new URLSearchParams(state.location.searchStr).get("activity") === "1",
@@ -1098,6 +1171,7 @@ export function InboxScreen() {
           key={firstKey(open.key)}
           issue={open}
           notificationActions={<InboxIssueActions />}
+          notificationBanner={<InboxMirroredBanner row={selectedRow} />}
         />
       ) : (
         <InboxPane />
@@ -1179,6 +1253,8 @@ export function InboxEmptyPane({ unread }: { unread: number }) {
  *  cards here), the group's earlier updates and why the issue isn't here. */
 export function InboxNotification({ row }: { row: InboxItem }) {
   const outcome = useKeptOutcome(row.key);
+  const { rows } = useInboxOrder();
+  const siblingPages = findSiblingPageBundles(rows).get(row.id) ?? [];
   return (
     <div className="mx-auto w-full max-w-[680px] p-8">
       <Text as="h1" variant="title2">
@@ -1198,6 +1274,7 @@ export function InboxNotification({ row }: { row: InboxItem }) {
           {row.preview}
         </CommentCard>
       )}
+      <InboxRichPane row={row} siblingPages={siblingPages} />
       <div className="mt-4">
         <InboxGroupUpdates key={row.id} row={row} mirrored={false} />
       </div>

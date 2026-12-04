@@ -1,0 +1,188 @@
+import { describe, expect, test } from "bun:test";
+import { buildConfluenceAiRuns, findSiblingPageBundles, isThirdPartyAssignment } from "./inbox-context";
+import { summarizeJiraGroup } from "./inbox-jira-context";
+import type { InboxItem, InboxNote } from "./inbox-model";
+import type { HistoryEntry } from "./jira-history";
+
+const baseItem = (overrides: Partial<InboxItem> = {}): InboxItem => ({
+  id: "ari:cloud:jira:site:issue/1",
+  head: "n1",
+  key: "VB-2870",
+  title: "Test issue",
+  url: "https://site.atlassian.net/browse/VB-2870",
+  issueType: "Task",
+  time: "2026-12-03T12:17:30Z",
+  category: "watching",
+  count: 1,
+  others: [],
+  actor: { name: "Hitesh" },
+  kind: "updated",
+  message: "Hitesh updated a task",
+  preview: "",
+  status: "QA",
+  link: "https://site.atlassian.net/browse/VB-2870",
+  commentId: "",
+  unread: true,
+  ...overrides,
+});
+
+describe("inbox-context & inbox-jira-context", () => {
+  test("pairs AI Agent working-on-it and done comments into one atomic run", () => {
+    const notes: InboxNote[] = [
+      {
+        id: "n-work",
+        actor: { name: "Kirtesh" },
+        kind: "comment",
+        message: "Claude with Kirtesh commented on a page",
+        preview: "Architect Agent Status: working on it. S5 Tickets",
+        time: "2026-12-02T13:27:27Z",
+        status: "",
+        link: "",
+        commentId: "c1",
+        unread: true,
+      },
+      {
+        id: "n-done",
+        actor: { name: "Kirtesh" },
+        kind: "comment",
+        message: "Claude with Kirtesh commented on a page",
+        preview: "Architect Agent Status: done. Created epic VP-3666 with VP-3668",
+        time: "2026-12-02T13:32:48Z",
+        status: "",
+        link: "",
+        commentId: "c2",
+        unread: true,
+      },
+    ];
+    const { runs, foldedCommentIds } = buildConfluenceAiRuns(notes);
+    expect(runs).toHaveLength(1);
+    expect(runs[0]!.status).toBe("done");
+    expect(runs[0]!.durationSeconds).toBe(321);
+    expect(runs[0]!.jiraKeys).toEqual(["VP-3666", "VP-3668"]);
+    expect(foldedCommentIds).toEqual(["c1"]);
+  });
+
+  test("bundles sibling Confluence pages created in a burst by the same author", () => {
+    const items = [
+      baseItem({ id: "p1", key: "", kind: "created", title: "VP-3524 inventory: Pipelines", time: "2026-12-01T18:00:00Z" }),
+      baseItem({ id: "p2", key: "", kind: "created", title: "VP-3524 inventory: Front ends", time: "2026-12-01T17:57:00Z" }),
+      baseItem({ id: "p3", key: "", kind: "created", title: "VP-3524 inventory: Preview APIs", time: "2026-12-01T17:54:00Z" }),
+    ];
+    const bundles = findSiblingPageBundles(items);
+    expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  test("suppresses bot-label ping-pong (+/-agent-working) as net-zero noise", () => {
+    const history: HistoryEntry[] = [
+      {
+        id: "h1",
+        at: "2026-12-03T12:15:08Z",
+        actor: { id: "u1", name: "Hitesh" },
+        items: [{ field: "labels", fieldId: "labels", from: null, fromText: "aisdlc", to: null, toText: "agent-working aisdlc" }],
+      },
+      {
+        id: "h2",
+        at: "2026-12-03T12:17:30Z",
+        actor: { id: "u1", name: "Hitesh" },
+        items: [{ field: "labels", fieldId: "labels", from: null, fromText: "agent-working aisdlc", to: null, toText: "aisdlc" }],
+      },
+    ];
+    const ctx = summarizeJiraGroup({
+      item: baseItem(),
+      notes: [],
+      history,
+      issue: { key: "VB-2870", status: "QA" },
+    });
+    expect(ctx.suppressedReason).toBe("Bot label toggled on & off (net 0)");
+    expect(ctx.fieldDiffs.some((d) => d.netZero)).toBe(true);
+  });
+
+  test("suppresses net-zero status bounces and detects third-party self-assignments", () => {
+    const notes: InboxNote[] = [
+      {
+        id: "s1",
+        actor: { name: "Sahil" },
+        kind: "status",
+        message: "Sahil changed a bug from To Do to In Progress",
+        preview: "",
+        time: "2026-11-26T11:47:18Z",
+        status: "In Progress",
+        link: "",
+        commentId: "",
+        unread: true,
+      },
+      {
+        id: "s2",
+        actor: { name: "Sahil" },
+        kind: "status",
+        message: "Sahil changed a bug from In Progress to To Do",
+        preview: "",
+        time: "2026-11-26T11:50:53Z",
+        status: "To Do",
+        link: "",
+        commentId: "",
+        unread: true,
+      },
+    ];
+    const ctx = summarizeJiraGroup({
+      item: baseItem({ key: "DRFT-981", kind: "status", message: notes[1]!.message, time: notes[1]!.time, status: "To Do" }),
+      notes,
+      history: [],
+      issue: { key: "DRFT-981", status: "To Do" },
+    });
+    expect(ctx.suppressedReason).toBe("Net-zero status bounce");
+    expect(isThirdPartyAssignment({ kind: "updated", message: "Sahil assigned a bug to Sahil" })).toBe(true);
+    expect(isThirdPartyAssignment({ kind: "assigned", message: "Hitesh assigned a bug to you" })).toBe(false);
+  });
+
+  test("detects replied mentions, settled PRs, attachment bursts, and comment-edit diffs", () => {
+    const ctx = summarizeJiraGroup({
+      item: baseItem({
+        key: "VB-2871",
+        kind: "mentioned",
+        message: "Kirtesh mentioned you in a comment",
+        preview: "Code review done. PR #694 is approved.",
+        time: "2026-12-03T06:22:02Z",
+      }),
+      notes: [],
+      history: [
+        {
+          id: "h1",
+          at: "2026-12-03T06:21:00Z",
+          actor: { id: "u1", name: "Kirtesh" },
+          items: [
+            { field: "Attachment", fieldId: "attachment", from: null, fromText: null, to: "1", toText: "a.png" },
+            { field: "Attachment", fieldId: "attachment", from: null, fromText: null, to: "2", toText: "b.png" },
+          ],
+        },
+      ],
+      issue: {
+        key: "VB-2871",
+        status: "Ready to Deploy",
+        statusCategory: "done",
+        prs: [{ number: "#694", status: "merged" }],
+        comments: [{ id: "c9", authorId: "me-1", authorName: "Alex", created: "2026-12-03T06:30:00Z" }],
+      },
+      currentUserId: "me-1",
+    });
+    expect(ctx.settled).toBe(true);
+    expect(ctx.mention?.repliedByMe).toBe(true);
+    expect(ctx.attachmentsAdded).toBe(2);
+    expect(ctx.stateBadge?.label).toBe("Replied");
+
+    const edited = summarizeJiraGroup({
+      item: baseItem({
+        key: "DRFT-993",
+        kind: "updated",
+        message: "Sahil updated the comment on a bug",
+        preview: "Fix is up and checked by hand on dev11.",
+        time: "2026-12-02T15:38:12Z",
+      }),
+      notes: [],
+      history: [],
+      previousCommentBody: "Fix is up in PR #3028.",
+    });
+    expect(edited.commentDiff?.words.some((w) => w.kind === "del")).toBe(true);
+    expect(edited.commentDiff?.words.some((w) => w.kind === "add")).toBe(true);
+  });
+});

@@ -11,6 +11,7 @@ import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
 import { groupActivity } from "./atlassian-notification-activity";
+import { createInboxContextService } from "./inbox-context";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
 import { tripLog } from "./trip-log";
 
@@ -36,6 +37,16 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     read: jira,
     configuredBoards: () => mirror.BOARDS,
   });
+  const inboxContext = createInboxContextService({
+    read: jira,
+    clientInfo: mirror.clientInfo,
+    store: mirror.inboxEnrichment,
+    issueDetail: mirror.issue,
+    issueHistory: mirror.history,
+    issuePullRequests: mirror.pullRequests,
+  });
+  // Warm SQLite row enrichments once the server's initial kept inbox page lands, so first paint has zero click-shift.
+  void inbox.firstPage().then((page) => inboxContext.warmInBackground(page.items)).catch(() => {});
 
   return createRuntimeRoutes({
     index,
@@ -62,10 +73,13 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     syncStats: mirror.syncStats,
     inbox: {
       activity: mirror.notificationActivity,
-      keptFirstPage: inbox.keptFirstPage,
-      feed: inbox.feed,
+      keptFirstPage: (kind) => {
+        const page = inbox.keptFirstPage(kind);
+        return page ? inboxContext.decorateFeed(page) : undefined;
+      },
+      feed: async (kind, after) => inboxContext.decorateFeed(await inbox.feed(kind, after)),
       firstPage: async (kind) => {
-        return inbox.firstPage(kind).catch((error: unknown) => {
+        return inbox.firstPage(kind).then(inboxContext.decorateFeed).catch((error: unknown) => {
           for (const source of ["Jira", "Confluence"] as const) {
             mirror.notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be read.");
           }
@@ -79,6 +93,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
       clearUnseen: inbox.clearUnseen,
       version: inbox.inboxVersion,
       isNoAnswer: (error) => error instanceof inbox.NoAnswer,
+      context: inboxContext.resolve,
     },
     issues: {
       list: mirror.issues,

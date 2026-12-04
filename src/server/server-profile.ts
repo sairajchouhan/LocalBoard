@@ -4,7 +4,7 @@ import { configuration, withAddedBoard } from "./config";
 import { canWrite } from "./jira";
 import { readSettingsSync } from "./server-config";
 import { saveInstanceSetup } from "./setup-service";
-import { siteWorkspaceName } from "@/shared/workspace-avatar";
+import { siteWorkspaceName } from "@/shared/workspace-name";
 
 export function openServerProfile(id: string, home: string, env: NodeJS.ProcessEnv = {}) {
   const settingsPath = join(home, "settings.json");

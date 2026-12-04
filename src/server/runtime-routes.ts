@@ -19,25 +19,38 @@ import { notificationActivityRoutes, notificationCatchUpRoutes, type createNotif
 const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
 
-/** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications. */
+/** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications.
+ *  One origin serves every profile, so a click must find a window showing the profile that raised the notification, or
+ *  open that profile's Inbox when none is open. */
 export const NOTIFICATION_SW = `self.addEventListener("install", () => { self.skipWaiting(); });
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
+const profileOf = (url) => {
+  try {
+    const match = /^\\/p\\/([a-z0-9][a-z0-9-]{0,59})(?:\\/|$)/.exec(new URL(url).pathname);
+    return match ? match[1] : "default";
+  } catch {
+    return "default";
+  }
+};
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { item, target } = event.notification.data || {};
+  const data = event.notification.data || {};
+  const { item, target } = data;
   if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
     event.waitUntil(self.clients.openWindow(target));
     return;
   }
+  const profile = typeof data.profile === "string" ? data.profile : "default";
+  const path = typeof data.path === "string" && /^(\\/p\\/[a-z0-9][a-z0-9-]{0,59})?$/.test(data.path) ? data.path : "";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      const target = list.find((c) => c.focused) || list[0];
-      if (target) {
-        if (item) target.postMessage({ type: "open-push", item });
-        return target.focus();
+      const mine = list.filter((client) => profileOf(client.url) === profile);
+      const shown = mine.find((client) => client.focused) || mine[0];
+      if (shown) {
+        if (item) shown.postMessage({ type: "open-push", item, profile });
+        return shown.focus();
       }
-      const fallback = item?.link || item?.url;
-      return self.clients.openWindow(typeof fallback === "string" && /^https?:\\/\\//i.test(fallback) ? fallback : "/");
+      return self.clients.openWindow(path + "/inbox");
     }),
   );
 });

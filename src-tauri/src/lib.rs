@@ -1,7 +1,11 @@
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -18,6 +22,49 @@ impl SidecarState {
             }
         }
     }
+}
+
+/// The click payload of each native notification still on screen. WKWebView always denies the Web Notification API,
+/// so the page hands notifications to Rust instead; what a click should open waits here until the user acts on it.
+#[derive(Default)]
+struct NotificationState {
+    payloads: Mutex<HashMap<i32, Value>>,
+    next_id: AtomicI32,
+}
+
+/// Notifications the user never clicked are dropped once this many wait, so a long-running window cannot grow forever.
+const MAX_PENDING_NOTIFICATIONS: usize = 200;
+
+/// Shows a native macOS notification for the page. `payload` is what a click opens: `{ item }` for an issue in the
+/// app, or `{ target }` for a Jira link the app does not mirror.
+#[tauri::command]
+fn desktop_notify(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, NotificationState>,
+    title: String,
+    body: String,
+    payload: Option<Value>,
+) -> Result<(), String> {
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    if let Some(payload) = payload {
+        let mut payloads = state
+            .payloads
+            .lock()
+            .map_err(|_| "notification state is unavailable".to_string())?;
+        if payloads.len() >= MAX_PENDING_NOTIFICATIONS {
+            if let Some(oldest) = payloads.keys().min().copied() {
+                payloads.remove(&oldest);
+            }
+        }
+        payloads.insert(id, payload);
+    }
+    app.notification()
+        .builder()
+        .id(id)
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
 }
 
 fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
@@ -72,11 +119,51 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .invoke_handler(tauri::generate_handler![desktop_notify])
         .setup(|app| {
             let server_origin: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
             app.manage(SidecarState {
                 child: Mutex::new(None),
+            });
+            app.manage(NotificationState::default());
+
+            // A click on a native notification opens the issue at its comment in the app, or the Jira page when the
+            // app does not mirror that issue, exactly as a click on the browser notification does.
+            let notification_handle = app.handle().clone();
+            let _ = app.notification().on_action(move |performed| {
+                if performed.action_id() != "tap" {
+                    return;
+                }
+                let Some(notification) = performed.notification() else {
+                    return;
+                };
+                let payload = notification_handle
+                    .state::<NotificationState>()
+                    .payloads
+                    .lock()
+                    .ok()
+                    .and_then(|mut payloads| payloads.remove(&notification.id()));
+                let Some(payload) = payload else {
+                    return;
+                };
+                if let Some(target) = payload.get("target").and_then(Value::as_str) {
+                    let _ = notification_handle.opener().open_url(target, None::<&str>);
+                    return;
+                }
+                if payload.get("item").is_none() {
+                    return;
+                }
+                if let Some(window) = notification_handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    if let Ok(json) = serde_json::to_string(&payload) {
+                        let _ = window.eval(format!(
+                            "window.__localboardOpenPush && window.__localboardOpenPush({json})"
+                        ));
+                    }
+                }
             });
 
             let nav_handle = app.handle().clone();

@@ -1,6 +1,8 @@
-import { appPath, fetchApi } from "@/client/lib/profile";
-/** Desktop notifications for new inbox rows (Linear's Push notifications › Desktop), through the browser's Notification API.
- *  The server already polls Jira's bell and tells open tabs to refetch the feed; each fetch's new rows are pushed here. */
+import { appPath, defaultProfileId, fetchApi, profileBasepath, profileId } from "@/client/lib/profile";
+/** Desktop notifications for new inbox rows (Linear's Push notifications › Desktop). A browser delivers them through its
+ *  Notification API and `/sw.js`; the macOS app renders in WKWebView, which always denies that API, so there the page
+ *  asks Tauri for a native notification instead. The server already polls Jira's bell and tells open tabs to refetch the
+ *  feed; each fetch's new rows are pushed here. */
 import { useEffect } from "react";
 import { commentAnchor, notificationSource, type InboxItem } from "@/shared/inbox-model";
 import { newPushes, noteIds, pushCategoryOn, pushContent, type Push } from "@/shared/inbox-push";
@@ -10,9 +12,22 @@ import { readStored } from "@/client/lib/browser-storage";
 import { navigate, showAnchorSoon } from "@/client/features/navigation/app-navigation";
 import { inbox, itemsOf, selectRow, useFeed } from "./inbox";
 
+type DesktopWindow = Window & {
+  __LOCALBOARD_DESKTOP__?: boolean;
+  __TAURI_INTERNALS__?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
+  __localboardOpenPush?: (payload: PushedNotification) => void;
+};
+const desktopWindow = () => window as DesktopWindow;
+
+/** Whether this page runs in the macOS app, where WKWebView cannot deliver browser notifications and Tauri can deliver
+ *  native ones. */
+export const nativeNotifications = () =>
+  typeof window !== "undefined" && desktopWindow().__LOCALBOARD_DESKTOP__ === true &&
+  typeof desktopWindow().__TAURI_INTERNALS__?.invoke === "function";
+
 export type PushPermission = NotificationPermission | "unsupported";
 export const pushPermission = (): PushPermission =>
-  typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  nativeNotifications() ? "granted" : typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
 let swRegistration: Promise<ServiceWorkerRegistration | null> | undefined;
 let swMessageBound = false;
@@ -23,10 +38,10 @@ async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | n
   if (!swMessageBound) {
     swMessageBound = true;
     navigator.serviceWorker.addEventListener("message", (event) => {
-      const data = (event as MessageEvent).data as { type?: string; item?: InboxItem } | undefined;
+      const data = (event as MessageEvent).data as { type?: string; item?: InboxItem; profile?: string } | undefined;
       if (data?.type === "open-push" && data.item) {
         window.focus();
-        openPush(data.item);
+        openPushed({ item: data.item, profile: data.profile });
       }
     });
   }
@@ -53,16 +68,33 @@ type DesktopNotifyOptions = NotificationOptions & {
   target?: string;
 };
 
-/** Delivers an OS notification via ServiceWorkerRegistration.showNotification when available (Chrome's reliable worker path),
- *  falling back to `new Notification` where Service Workers aren't available (e.g. unit tests). */
-export async function postDesktopNotification(title: string, options: DesktopNotifyOptions = {}): Promise<"worker" | "window"> {
+/** Delivers an OS notification through Tauri's native channel in the macOS app, else via
+ *  ServiceWorkerRegistration.showNotification when available (Chrome's reliable worker path), falling back to
+ *  `new Notification` where Service Workers aren't available (e.g. unit tests). */
+export async function postDesktopNotification(
+  title: string,
+  options: DesktopNotifyOptions = {},
+): Promise<"native" | "worker" | "window"> {
   const { item, target, ...rest } = options;
   const safeTitle = title || "Localboard";
+  if (nativeNotifications()) {
+    await desktopWindow().__TAURI_INTERNALS__!.invoke!("desktop_notify", {
+      title: safeTitle,
+      body: rest.body ?? "",
+      payload: {
+        ...(item ? { item } : {}),
+        ...(target ? { target } : {}),
+        profile: profileId ?? defaultProfileId,
+        path: profileBasepath,
+      },
+    });
+    return "native";
+  }
   const reg = await ensureNotificationWorker();
   if (reg?.showNotification) {
     await reg.showNotification(safeTitle, {
       ...rest,
-      ...(item || target ? { data: { item, target } } : {}),
+      ...(item || target ? { data: { item, target, profile: profileId ?? defaultProfileId, path: profileBasepath } } : {}),
     });
     return "worker";
   }
@@ -98,7 +130,7 @@ export async function enableDesktopNotifications() {
 }
 export const disableDesktopNotifications = () => inbox.changePush({ enabled: false });
 
-/** Fires an immediate OS notification so the user can verify browser + macOS Notification Center delivery. */
+/** Fires an immediate OS notification so the user can verify Notification Center delivery. */
 export async function sendTestDesktopNotification() {
   let permission = pushPermission();
   if (permission === "default") permission = await Notification.requestPermission();
@@ -116,13 +148,54 @@ export async function sendTestDesktopNotification() {
     });
     showNotification({
       text: `Test notification sent (${channel})`,
-      detail: "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
+      detail: nativeNotifications()
+        ? "If no banner appeared, check System Settings › Notifications › Localboard and Focus mode."
+        : "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
     });
   } catch (error) {
     showNotification({
       text: "Could not send notification",
-      detail: error instanceof Error ? error.message : "Check browser and OS notification settings for Google Chrome.",
+      detail: error instanceof Error
+        ? error.message
+        : nativeNotifications()
+          ? "Check System Settings › Notifications › Localboard."
+          : "Check browser and OS notification settings for Google Chrome.",
     });
+  }
+}
+
+/** A notification and the profile that raised it: one origin serves every profile, so a click must open its own. */
+type PushedNotification = { item: InboxItem; profile?: string };
+const pendingPushKey = (profile: string) => `localboard:pending-push:v1:${profile}`;
+const profilePrefix = (profile: string) => profile === defaultProfileId ? "" : `/p/${profile}`;
+
+/** Opens what a notification is about in the window showing its profile, switching profiles first when the click lands
+ *  while another profile is open. */
+function openPushed(push: PushedNotification) {
+  const here = profileId ?? defaultProfileId;
+  if (push.profile && push.profile !== here) {
+    try {
+      sessionStorage.setItem(pendingPushKey(push.profile), JSON.stringify(push.item));
+    } catch {
+      // Without storage, still switch to the profile that raised it.
+    }
+    window.location.assign(`${profilePrefix(push.profile)}/inbox`);
+    return;
+  }
+  openPush(push.item);
+}
+
+/** The notification a click handed to another profile, once that profile's window has its feed. */
+function takePendingPush(): InboxItem | undefined {
+  try {
+    const key = pendingPushKey(profileId ?? defaultProfileId);
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return undefined;
+    sessionStorage.removeItem(key);
+    const item = JSON.parse(raw) as InboxItem;
+    return item && typeof item === "object" && typeof item.id === "string" ? item : undefined;
+  } catch {
+    return undefined;
   }
 }
 
@@ -148,7 +221,7 @@ async function show(push: Push) {
   const external = !get().issues.has(push.item.key) && /^https?:\/\//i.test(target);
   await postDesktopNotification(title, {
     body,
-    tag: push.note.kind === "reminder" ? push.item.id : push.note.id,
+    tag: `${get().namespace}:${push.note.kind === "reminder" ? push.item.id : push.note.id}`,
     item: { ...push.item, link: push.note.link || push.item.link, commentId: push.note.commentId },
     ...(external ? { target } : {}),
   });
@@ -216,8 +289,8 @@ async function reconcileCatchUp(namespace: string) {
       if (count > 0) {
         const title = `${count} ${count === 1 ? "update" : "updates"} while you were away`;
         if (inbox.pushState().enabled && pushPermission() === "granted") {
-          const tag = `localboard-catch-up:${since}`;
-          const registration = await ensureNotificationWorker();
+          const tag = `${namespace}:localboard-catch-up:${since}`;
+          const registration = nativeNotifications() ? null : await ensureNotificationWorker();
           const existing = registration && await registration.getNotifications({ tag });
           if (!existing?.length) {
             await postDesktopNotification(title, {
@@ -250,8 +323,25 @@ export function InboxPushDelivery() {
   const namespace = useStore((state) => state.namespace);
   const ready = dataUpdatedAt > 0;
   useEffect(() => {
-    if (pushPermission() === "granted") void ensureNotificationWorker();
+    if (!nativeNotifications() && pushPermission() === "granted") void ensureNotificationWorker();
   }, []);
+  useEffect(() => {
+    // A native notification click runs this in the window, with the payload the click was shown for.
+    const w = desktopWindow();
+    const open = (payload: PushedNotification) => {
+      if (payload?.item) openPushed(payload);
+    };
+    w.__localboardOpenPush = open;
+    return () => {
+      if (w.__localboardOpenPush === open) delete w.__localboardOpenPush;
+    };
+  }, []);
+  useEffect(() => {
+    // A notification clicked while another profile was open lands here, once this profile's feed is ready.
+    if (!ready) return;
+    const item = takePendingPush();
+    if (item) openPush(item);
+  }, [ready]);
   useEffect(() => {
     if (!namespace || !ready) return;
     const catchUp = () => void reconcileCatchUp(namespace).catch(() => {});

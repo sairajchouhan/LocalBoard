@@ -3,12 +3,11 @@ import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pkg from "../../package.json";
 import { readSavedPort, resolveInstancePaths } from "./env";
-import { portNumber } from "@/server/config";
+import { DEFAULT_PORT, portNumber } from "@/server/config";
 import { credentialsLocation } from "@/server/credentials";
 import { isValidInstanceName } from "@/server/instance-files";
 
 export const CLI_VERSION = pkg.version;
-export const DEFAULT_PORT = 4747;
 
 export type CliCommand = "start" | "status" | "open" | "help" | "version";
 
@@ -114,13 +113,21 @@ Options:
 `;
 }
 
+/** A port the user pinned: it wins exactly and never walks the fallback window. */
+function explicitPort(parsed: ParsedCli): number | undefined {
+  return parsed.port ?? portNumber(Number(process.env.PORT));
+}
+
 function resolvePort(parsed: ParsedCli, instanceDir: string): number {
-  return parsed.port ?? portNumber(Number(process.env.PORT)) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
+  return explicitPort(parsed) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
 }
 
 function serverURL(port: number) {
   return `http://127.0.0.1:${port}`;
 }
+
+/** Identifies this app root to a server and in listener.sqlite, so two roots never attach to each other. */
+export const serverIdentity = (appRoot: string) => String(Bun.hash(resolve(appRoot)));
 
 function isProfile(value: unknown): value is Profile {
   return typeof value === "object" && value !== null &&
@@ -141,7 +148,7 @@ export async function probeServer(port: number, instanceDir: string): Promise<Pr
   }
   const data: unknown = response.ok ? await response.json().catch(() => null) : null;
   if (typeof data === "object" && data !== null &&
-    "serverId" in data && data.serverId === String(Bun.hash(resolve(instanceDir))) &&
+    "serverId" in data && data.serverId === serverIdentity(instanceDir) &&
     "profiles" in data && Array.isArray(data.profiles) && data.profiles.every(isProfile)) {
     return { status: "running", port, profiles: data.profiles };
   }
@@ -181,8 +188,31 @@ async function describeProfile(port: number, id: string, url: string): Promise<s
   return "running (profile unavailable)";
 }
 
-function lastPort(db: Database): number | undefined {
-  return portNumber(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version);
+/** The last listener this app root recorded. A database with only the old `user_version` record counts as empty. */
+export function listenerPort(db: Database): number | undefined {
+  try {
+    const row = db
+      .query<{ port: number }, []>(
+        "SELECT port FROM listener ORDER BY started_at DESC, rowid DESC LIMIT 1",
+      )
+      .get();
+    return portNumber(row?.port);
+  } catch {
+    return undefined;
+  }
+}
+
+function recordListener(db: Database, appRoot: string, port: number): void {
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS listener (port INTEGER NOT NULL, pid INTEGER NOT NULL, server_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
+  );
+  db.exec("DELETE FROM listener");
+  db.query("INSERT INTO listener (port, pid, server_id, started_at) VALUES (?, ?, ?, ?)").run(
+    port,
+    process.pid,
+    serverIdentity(appRoot),
+    Date.now(),
+  );
 }
 
 async function discoverServer(instanceDir: string, port: number, registeredPort: number | undefined) {
@@ -206,7 +236,12 @@ function openBrowser(url: string) {
   } catch {}
 }
 
-async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, port: number, profileId: string) {
+async function startOrDiscover(
+  paths: ReturnType<typeof resolveInstancePaths>,
+  port: number,
+  fallback: boolean,
+  profileId: string,
+) {
   const root = paths.appRoot;
   mkdirSync(root, { recursive: true });
   using listener = new Database(join(root, "listener.sqlite"));
@@ -214,11 +249,11 @@ async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, p
   listener.exec("PRAGMA busy_timeout = 30000");
   listener.exec("BEGIN IMMEDIATE");
 
-  const existing = await discoverServer(root, port, lastPort(listener));
+  const existing = await discoverServer(root, port, listenerPort(listener));
   if (existing.status === "running") {
     return { url: profileURL(existing, profileId), started: false };
   }
-  if (existing.status === "other") {
+  if (existing.status === "other" && !fallback) {
     throw new Error(`Port ${port} is already in use by another process. Choose another port with --port.`);
   }
 
@@ -230,12 +265,12 @@ async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, p
   if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
 
   const { startServer } = await import("../server/start");
-  const server = await startServer();
+  const server = await startServer({ port, fallback });
   try {
     const probe = await probeServer(server.port ?? port, root);
     if (probe.status !== "running") throw new Error(`Could not verify the Localboard server at ${server.url.origin}.`);
     const url = profileURL(probe, profileId);
-    listener.exec(`PRAGMA user_version = ${probe.port}`);
+    recordListener(listener, root, probe.port);
     listener.exec("COMMIT");
     return { url, started: true };
   } catch (error) {
@@ -259,7 +294,8 @@ async function main() {
   const port = resolvePort(parsed, paths.appRoot);
 
   if (parsed.command === "start") {
-    const { url, started } = await startOrDiscover(paths, port, parsed.instance);
+    const fallback = explicitPort(parsed) === undefined;
+    const { url, started } = await startOrDiscover(paths, port, fallback, parsed.instance);
     if (started) {
       console.log(`Config: ${paths.instanceDir}`);
       console.log(`Cache:  ${paths.cacheDir}`);
@@ -273,7 +309,7 @@ async function main() {
 
   const listenerPath = join(paths.appRoot, "listener.sqlite");
   using listener = existsSync(listenerPath) ? new Database(listenerPath, { readonly: true }) : undefined;
-  const existing = await discoverServer(paths.appRoot, port, listener && lastPort(listener));
+  const existing = await discoverServer(paths.appRoot, port, listener && listenerPort(listener));
   const url = existing.status === "running" ? profileURL(existing, parsed.instance) : serverURL(port);
 
   if (parsed.command === "open") {

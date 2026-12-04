@@ -1,9 +1,11 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultAppRoot, defaultCacheRoot, parseEnvText, resolveInstancePaths } from "./env";
-import { DEFAULT_PORT, parseCliArgs } from "./index";
+import { listenerPort, parseCliArgs, serverIdentity } from "./index";
+import { DEFAULT_PORT } from "@/server/config";
 
 describe("CLI env & instance paths", () => {
   test("uses one app root for durable data and a sibling cache root", () => {
@@ -90,10 +92,10 @@ describe("CLI argument parsing", () => {
   });
 });
 
-async function runCli(home: string, port: number, ...args: string[]) {
+async function runCliArgs(home: string, ...args: string[]) {
   const child = Bun.spawn([
     process.execPath, "--no-env-file", join(import.meta.dir, "index.ts"),
-    "--home", home, "--port", String(port), ...args,
+    "--home", home, ...args,
   ], { env: {}, stdout: "pipe", stderr: "pipe" });
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
@@ -101,6 +103,29 @@ async function runCli(home: string, port: number, ...args: string[]) {
     new Response(child.stderr).text(),
   ]);
   return { exitCode, stdout, stderr };
+}
+
+async function runCli(home: string, port: number, ...args: string[]) {
+  return runCliArgs(home, "--port", String(port), ...args);
+}
+
+/** Records a listener in the app root's listener.sqlite, as a running CLI would. */
+function recordListener(home: string, port: number) {
+  const db = new Database(join(home, "listener.sqlite"));
+  try {
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS listener (port INTEGER NOT NULL, pid INTEGER NOT NULL, server_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
+    );
+    db.exec("DELETE FROM listener");
+    db.query("INSERT INTO listener (port, pid, server_id, started_at) VALUES (?, ?, ?, ?)").run(
+      port,
+      process.pid,
+      serverIdentity(home),
+      Date.now(),
+    );
+  } finally {
+    db.close();
+  }
 }
 
 describe("CLI listener discovery", () => {
@@ -159,6 +184,62 @@ describe("CLI listener discovery", () => {
       const open = await runCli(home, port, "open");
       expect(open.exitCode).toBe(1);
       expect(open.stderr).toContain("already in use by another process");
+    } finally {
+      await server.stop(true);
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("CLI listener table", () => {
+  test("reads a real listener table and treats an old user_version database as empty", () => {
+    const home = mkdtempSync(join(tmpdir(), "bj-cli-listener-"));
+    const db = new Database(join(home, "listener.sqlite"));
+    try {
+      db.exec("PRAGMA user_version = 4748");
+      expect(listenerPort(db)).toBeUndefined();
+
+      db.exec(
+        "CREATE TABLE listener (port INTEGER NOT NULL, pid INTEGER NOT NULL, server_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
+      );
+      db.query("INSERT INTO listener (port, pid, server_id, started_at) VALUES (?, ?, ?, ?)").run(
+        4753,
+        process.pid,
+        serverIdentity(home),
+        Date.now(),
+      );
+      expect(listenerPort(db)).toBe(4753);
+    } finally {
+      db.close();
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test("attaches to the listener recorded in the table when no port is given", async () => {
+    const home = mkdtempSync(join(tmpdir(), "bj-cli-attach-"));
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      routes: {
+        "/api/profiles": () => Response.json({
+          serverId: serverIdentity(home),
+          profiles: [{ id: "default", label: "Default" }, { id: "personal", label: "Personal" }],
+        }),
+        "/api/p/personal/client": () => Response.json({ needsSetup: true }),
+      },
+      fetch: () => new Response(null, { status: 404 }),
+    });
+    try {
+      recordListener(home, Number(server.url.port));
+
+      const desktop = await runCliArgs(home, "start", "--desktop", "--instance", "personal");
+      expect(desktop.exitCode).toBe(0);
+      expect(desktop.stdout).toContain(`LOCALBOARD_READY ${server.url.origin}/p/personal`);
+
+      const status = await runCliArgs(home, "status", "--instance", "personal");
+      expect(status.exitCode).toBe(0);
+      expect(status.stdout).toContain(`URL:         ${server.url.origin}/p/personal`);
+      expect(status.stdout).toContain(`waiting for browser setup at ${server.url.origin}/p/personal`);
     } finally {
       await server.stop(true);
       rmSync(home, { recursive: true, force: true });

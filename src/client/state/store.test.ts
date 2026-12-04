@@ -30,7 +30,7 @@ const windowListeners = new Map<string, () => void>();
 const session = new Map<string, string>();
 Object.defineProperty(globalThis, "location", {
   configurable: true,
-  value: { href: "http://localhost:3000/", pathname: "/", search: "", origin: "http://localhost:3000" },
+  value: { href: "http://127.0.0.1:4747/", pathname: "/", search: "", origin: "http://127.0.0.1:4747" },
 });
 Object.defineProperty(globalThis, "window", {
   configurable: true,

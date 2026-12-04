@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { configuration, withAddedBoard, withoutAddedBoard, type LocalSettings } from "./config";
+import {
+  configuration,
+  DEFAULT_PORT,
+  instancePort,
+  portCandidates,
+  savedInstancePort,
+  withAddedBoard,
+  withoutAddedBoard,
+  type LocalSettings,
+} from "./config";
 
 const ENV = {
   JIRA_URL: "https://team.atlassian.net",
@@ -41,7 +50,20 @@ test("repo configuration uses the environment port, then a port saved for the sa
   const local = { site: ENV.JIRA_URL, port: 3456 };
   expect(configuration({ ...ENV, PORT: "65535" }, local).port).toBe(65535);
   expect(configuration(ENV, local).port).toBe(3456);
-  expect(configuration({ ...ENV, JIRA_URL: "https://another.atlassian.net" }, local).port).toBe(3000);
+  expect(configuration({ ...ENV, JIRA_URL: "https://another.atlassian.net" }, local).port).toBe(4747);
   expect(() => configuration({ ...ENV, PORT: "65536" }, local)).toThrow("PORT must be between 1 and 65535.");
   expect(() => configuration({ ...ENV, PORT: "5.5" }, local)).toThrow("PORT must be between 1 and 65535.");
+});
+
+test("the default and fallback window are fixed, and the old 3000 default is stale", () => {
+  expect(DEFAULT_PORT).toBe(4747);
+  expect(portCandidates()).toEqual([4747, 4748, 4749, 4750, 4751, 4752, 4753, 4754, 4755, 4756]);
+  expect(portCandidates(4752)).toEqual([4752, 4753, 4754, 4755, 4756, 4757, 4758, 4759, 4760, 4761]);
+  expect(instancePort(undefined, undefined)).toBe(4747);
+  expect(instancePort(undefined, 3000)).toBe(4747);
+  expect(instancePort(undefined, 4750)).toBe(4750);
+  expect(instancePort("4751", 4750)).toBe(4751);
+  expect(savedInstancePort(3000)).toBeUndefined();
+  expect(savedInstancePort("3052")).toBeUndefined();
+  expect(savedInstancePort(3052)).toBe(3052);
 });

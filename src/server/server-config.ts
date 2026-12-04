@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { configuration, DEFAULT_INSTANCE_PORT, instancePort, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
+import { configuration, DEFAULT_PORT, instancePort, jiraAuth, withAddedBoard, type LocalSettings } from "./config";
 
 /** The profile folder this server or setup runs on (e.g. `~/Library/Application Support/Localboard` or `instances/<name>`). */
 export function instanceHome(): string {
@@ -48,7 +48,31 @@ export function isConfigured(): boolean {
 }
 /** Port to bind even before setup is complete. */
 export function configuredPort(): number {
-  return instancePort(process.env.PORT, localSettings.port) ?? DEFAULT_INSTANCE_PORT;
+  return instancePort(process.env.PORT, localSettings.port) ?? DEFAULT_PORT;
+}
+
+/** Saves the port this server actually bound so the next start reuses it (never port 0, never a stale 3000). */
+export async function savePortSetting(port: number): Promise<void> {
+  const file = settingsPath();
+  let saved: Record<string, unknown> = {};
+  const text = await Bun.file(file).text().catch(() => "");
+  if (text.trim()) {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        saved = parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Never clobber a settings file someone is fixing by hand.
+      return;
+    }
+  }
+  if (saved.port === port) {
+    localSettings.port = port;
+    return;
+  }
+  await Bun.write(file, JSON.stringify({ ...saved, port }, null, 2) + "\n");
+  localSettings.port = port;
 }
 /** The mirror's SQLite file: the instance's own cache.db, unless JIRA_CACHE names another. */
 export const cachePath = () => process.env.JIRA_CACHE || join(instanceHome(), "cache.db");

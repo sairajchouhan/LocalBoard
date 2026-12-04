@@ -24,12 +24,10 @@ fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
         "http" => {
-            if let Some(origin) = allowed_origin {
-                if url.origin().ascii_serialization() == *origin {
-                    return true;
-                }
-            }
-            matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "tauri.localhost"))
+            // Only the exact origin the sidecar reported: another localhost port is not this app.
+            allowed_origin
+                .as_deref()
+                .is_some_and(|origin| url.origin().ascii_serialization() == origin)
         }
         _ => false,
     }

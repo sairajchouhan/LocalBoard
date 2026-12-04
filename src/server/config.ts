@@ -21,7 +21,12 @@ export type LocalSettings = {
 };
 type Environment = Record<string, string | undefined>;
 
-export const DEFAULT_INSTANCE_PORT = 3000;
+/** The one default port shared by the server, the CLI and the desktop sidecar. */
+export const DEFAULT_PORT = 4747;
+/** Port 3000 was the old default. It clashes with common dev tools, so a saved 3000 is stale and ignored. */
+export const LEGACY_DEFAULT_PORT = 3000;
+/** How many consecutive ports to try when the default is held by something else (4747 through 4756). */
+export const PORT_FALLBACKS = 9;
 
 export function portNumber(value: unknown): number | undefined {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 && value <= 65535
@@ -29,9 +34,25 @@ export function portNumber(value: unknown): number | undefined {
     : undefined;
 }
 
+/** A port saved in settings.json, ignoring the old clashing default. */
+export function savedInstancePort(value: unknown): number | undefined {
+  const port = portNumber(value);
+  return port === LEGACY_DEFAULT_PORT ? undefined : port;
+}
+
 /** Port selected by the repo server. Startup can fall back while setup rejects an invalid selection. */
-export const instancePort = (envPort: string | undefined, savedPort?: number) =>
-  portNumber(Number(envPort || savedPort || DEFAULT_INSTANCE_PORT));
+export function instancePort(envPort: string | undefined, savedPort?: number): number | undefined {
+  if (envPort) return portNumber(Number(envPort));
+  return savedInstancePort(savedPort) ?? DEFAULT_PORT;
+}
+
+/** Ports to try in order, starting at `preferred`: a fixed window, never port 0. */
+export function portCandidates(preferred: number = DEFAULT_PORT): number[] {
+  const start = preferred >= 1 && preferred <= 65535 ? preferred : DEFAULT_PORT;
+  const candidates: number[] = [];
+  for (let port = start; port <= Math.min(start + PORT_FALLBACKS, 65535); port++) candidates.push(port);
+  return candidates;
+}
 
 export function siteURL(value: string): string {
   let url: URL;

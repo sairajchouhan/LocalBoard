@@ -4,7 +4,7 @@
  * inline comments (with anchor selections + resolution status + replies),
  * footer comment parent chains, and created-page outlines.
  *
- * Strictly GET-only: works on both read-only (:3000) and writable instances.
+ * Strictly GET-only: works on both read-only (:4747) and writable instances.
  */
 import {
   confluencePageIdOf,

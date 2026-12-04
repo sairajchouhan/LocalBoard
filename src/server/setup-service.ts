@@ -6,7 +6,7 @@ import { JiraError } from "./jira";
 import { listBrowserJiraBoards } from "./jira-boards";
 import { TOKEN_PAGE } from "./jira-problem";
 import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "./setup-reader";
-import { instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
+import { instanceHome, readSettingsSync, reloadLocalSettings, settingsPath } from "./server-config";
 import { credentialProfileKey, saveCredentials } from "./credentials";
 
 export type SetupConnectResult = {
@@ -125,13 +125,16 @@ export async function saveInstanceSetup(
   await saveCredentials(credentialProfileKey(targetHome), credentials);
 
   const settingsFile = home ? join(targetHome, "settings.json") : settingsPath();
-  await Bun.write(settingsFile, JSON.stringify(settings, null, 2) + "\n");
+  // Keep the port this app root already bound: setup only saves the Jira account, not where the server listens.
+  const storedPort = settings.port ?? readSettingsSync(targetHome).port;
+  const next = storedPort === undefined ? settings : { ...settings, port: storedPort };
+  await Bun.write(settingsFile, JSON.stringify(next, null, 2) + "\n");
 
   if (!home || targetHome === process.env.LOCALBOARD_HOME) {
     process.env.JIRA_EMAIL = credentials.email;
     process.env.JIRA_TOKEN = credentials.token;
     delete process.env.JIRA_URL;
     delete process.env.JIRA_BOARDS;
-    reloadLocalSettings(settings);
+    reloadLocalSettings(next);
   }
 }

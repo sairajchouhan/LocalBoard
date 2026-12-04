@@ -28,7 +28,7 @@ describe("jiraPath", () => {
   test("a page on another site, this app or a bad URL is no trip", () => {
     expect(jiraPath("https://partner.atlassian.net/browse/PX-3", SITE)).toBeNull();
     expect(jiraPath("https://github.com/acme/widgets/pull/42", SITE)).toBeNull();
-    expect(jiraPath("http://127.0.0.1:3000/issue/OPS-7", SITE)).toBeNull();
+    expect(jiraPath("http://127.0.0.1:4747/issue/OPS-7", SITE)).toBeNull();
     expect(jiraPath("not a url", SITE)).toBeNull();
   });
 });

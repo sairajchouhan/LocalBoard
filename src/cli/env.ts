@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isValidInstanceName, profileDirectories } from "@/server/instance-files";
-import { portNumber } from "@/server/config";
+import { savedInstancePort } from "@/server/config";
 
 type Environment = Record<string, string | undefined>;
 
@@ -105,7 +105,7 @@ export function parseEnvText(text: string): Record<string, string> {
 export function readSavedPort(instanceDir: string): number | undefined {
   try {
     const data = JSON.parse(readFileSync(join(instanceDir, "settings.json"), "utf8")) as { port?: unknown };
-    return portNumber(data.port);
+    return savedInstancePort(data.port);
   } catch {
     return undefined;
   }

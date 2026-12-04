@@ -1,7 +1,7 @@
 /** The Inbox's state and actions: what shortcuts, the sidebar badge and the inbox screen share. The screen itself
  *  (routes/inbox.tsx) loads with its route. Read state goes to Jira; delete and snooze stay in this browser. */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
-import { commentAnchor, parseInboxView, unreadCount, type InboxItem } from "@/shared/inbox-model";
+import { commentAnchor, isRetiredInboxId, parseInboxView, unreadCount, type InboxItem } from "@/shared/inbox-model";
 import { parsePushSettings } from "@/shared/inbox-push";
 import { clearedComments, visitClears } from "@/shared/inbox-visit";
 import { queryClient, statusOf as issueStatusOf, get, set, useStore, issueBoardId, subscribe as onStore, type State } from "@/client/state/store";
@@ -116,7 +116,9 @@ export const inbox = createInboxStore({
           ? parseInboxView(raw)
           : name === "push"
             ? parsePushSettings(raw)
-            : { ...fallback, ...(raw as object) }) as typeof fallback,
+            : name === "local" && raw && typeof raw === "object"
+              ? Object.fromEntries(Object.entries(raw).filter(([head]) => !isRetiredInboxId(head)))
+              : { ...fallback, ...(raw as object) }) as typeof fallback,
       fallback,
     ),
   save: (name, value) => {

@@ -1,9 +1,8 @@
-export type NotificationSource = "Jira" | "Confluence" | "GitHub";
+export type NotificationSource = "Jira" | "Confluence";
 export type NotificationDecision =
   | "desktop submitted"
   | "Inbox only"
-  | "grouped"
-  | "suppressed";
+  | "grouped";
 
 export type NotificationObservation = {
   source: NotificationSource;
@@ -16,7 +15,6 @@ export type NotificationObservation = {
   preview: string;
   url: string;
   kind: string;
-  suppression?: "own action";
 };
 
 export type NotificationActivity = NotificationObservation & {
@@ -30,7 +28,7 @@ export type NotificationActivity = NotificationObservation & {
 export type NotificationCoverage = {
   source: NotificationSource;
   checkedAt: number;
-  status: "connected" | "degraded" | "not connected";
+  status: "connected" | "degraded";
   detail: string;
 };
 

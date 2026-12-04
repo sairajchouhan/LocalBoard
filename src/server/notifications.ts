@@ -346,7 +346,6 @@ const PULSE = `query InboxPulse($ari: String) {
 const g = globalThis as { inboxPulse?: string; inboxChecked?: number; inboxVersion?: number };
 /** Monotonic counter bumped whenever Jira's inbox pulse moves; lets reconnecting tabs detect missed updates. */
 export const inboxVersion = () => g.inboxVersion ?? 0;
-export const bumpInboxVersion = () => { g.inboxVersion = inboxVersion() + 1; };
 /** Called from the mirror's inbox loop: a cheap read, at most every 10 s. True when the feed or any unread group moved,
  *  so the server refreshes its kept first page and tells open tabs to refetch. */
 export async function unseenChanged(): Promise<boolean> {
@@ -364,7 +363,7 @@ export async function unseenChanged(): Promise<boolean> {
   const changed = g.inboxPulse !== undefined && pulse !== g.inboxPulse;
   g.inboxPulse = pulse;
   if (changed) {
-    bumpInboxVersion();
+    g.inboxVersion = inboxVersion() + 1;
     generation++;
     refreshKept();
   }

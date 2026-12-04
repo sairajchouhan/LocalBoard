@@ -24,8 +24,7 @@ import {
   watcherList,
 } from "./issue-projection";
 import { serverConfiguration } from "./server-config";
-import { bumpInboxVersion, unseenChanged } from "./notifications";
-import { createGitHubInbox } from "./github-inbox";
+import { unseenChanged } from "./notifications";
 import { writeLedger } from "./write-ledger";
 import { createNotificationActivity } from "./notification-activity";
 import { droppedBoardMeta, issueStore } from "./issue-store";
@@ -84,15 +83,6 @@ db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
 const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
 export const ledger = writeLedger(db);
 export const notificationActivity = createNotificationActivity(db);
-export const githubInbox = createGitHubInbox({
-  token: gitHubToken,
-  record: notificationActivity.observe,
-  health: (status, detail) => notificationActivity.check("GitHub", status, detail),
-  changed: () => {
-    bumpInboxVersion();
-    notify("inbox");
-  },
-});
 
 const getMeta = (k: string) =>
   db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
@@ -409,7 +399,6 @@ async function loop() {
  *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
 async function watchInbox() {
   for (;;) {
-    void githubInbox.poll();
     telemetry.recordJira("inbox");
     await unseenChanged().then(
       (moved) => {

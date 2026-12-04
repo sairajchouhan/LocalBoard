@@ -11,13 +11,11 @@ import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
 import { groupActivity } from "./atlassian-notification-activity";
-import { mergeGitHubInbox } from "./github-inbox";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
 import { tripLog } from "./trip-log";
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
 export async function startRuntime(getServer: () => Server<undefined>) {
-  mirror.notificationActivity.check("GitHub", "not connected", "Connecting to the GitHub personal Inbox.");
   inbox.setInboxActivityObserver(
     (events) => {
       mirror.notificationActivity.observe(events);
@@ -64,20 +62,15 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     syncStats: mirror.syncStats,
     inbox: {
       activity: mirror.notificationActivity,
-      keptFirstPage: (kind) => {
-        const page = inbox.keptFirstPage(kind);
-        return page && mergeGitHubInbox(page, mirror.githubInbox.rows(), kind);
-      },
+      keptFirstPage: inbox.keptFirstPage,
       feed: inbox.feed,
       firstPage: async (kind) => {
-        const page = await inbox.firstPage(kind).catch((error: unknown) => {
+        return inbox.firstPage(kind).catch((error: unknown) => {
           for (const source of ["Jira", "Confluence"] as const) {
             mirror.notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be read.");
           }
-          if (!mirror.githubInbox.rows().length) throw error;
-          return inbox.keptFirstPage(kind) ?? { items: [], unseen: 0, more: false, unread: [] };
+          throw error;
         });
-        return mergeGitHubInbox(page, mirror.githubInbox.rows(), kind);
       },
       group: inbox.group,
       writing: inbox.writing,

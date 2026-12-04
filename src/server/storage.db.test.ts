@@ -47,6 +47,13 @@ test("notification activity remembers distinct deliveries and their outcomes aft
     const activity = createNotificationActivity(db, () => 1);
     activity.observe([event, grouped]);
     activity.reportSubmission("Jira", "one");
+    db.run(`
+      INSERT INTO notification_activity
+        (source, id, thread, occurred_at, seen_at, title, actor, message, preview, url, kind, decision, reason)
+      SELECT 'GitHub', id, thread, occurred_at, seen_at, title, actor, message, preview, url, kind, decision, reason
+      FROM notification_activity WHERE source = 'Jira' AND id = 'one'
+    `);
+    db.run("INSERT INTO notification_coverage VALUES ('GitHub', 1, 'connected', 'Legacy feed')");
   }
   using db = new Database(path);
   const activity = createNotificationActivity(db, () => 2);
@@ -55,6 +62,7 @@ test("notification activity remembers distinct deliveries and their outcomes aft
   const url = "http://localhost/api/inbox/activity";
   const response = await routes.GET(new Request(url));
   expect(await response.json()).toMatchObject({
+    coverage: [],
     events: [
       { source: "Confluence", id: "one", decision: "Inbox only", repeats: 0, seenAt: 2 },
       { source: "Jira", id: "two", decision: "grouped", repeats: 0, seenAt: 1 },

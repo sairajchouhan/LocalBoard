@@ -17,7 +17,7 @@ import {
   inboxOrder,
   hasFilters,
   isReminder,
-  isGitHubInbox,
+  isRetiredInboxId,
   sameInboxOrder,
   visibleItems,
   type FilterField,
@@ -266,7 +266,11 @@ export function createInboxStore(ports: InboxPorts) {
     initialData: () => {
       const page = read<Partial<Feed>>(`feed-${category}`, {});
       return page.items
-        ? { pages: [page as Feed], pageParams: [""] }
+        ? { pages: [{
+            ...page as Feed,
+            items: page.items.filter(({ id }) => !isRetiredInboxId(id)),
+            unread: page.unread?.filter(({ id }) => !isRetiredInboxId(id)),
+          }], pageParams: [""] }
         : undefined;
     },
     initialDataUpdatedAt: 0,
@@ -535,20 +539,14 @@ export function createInboxStore(ports: InboxPorts) {
     all?: { except: string[] },
   ): Promise<void> {
     const mine = items.filter((i) => isReminder(i.id)),
-      github = items.filter((i) => isGitHubInbox(i.id)),
-      rest = items.filter((i) => !isReminder(i.id) && !isGitHubInbox(i.id)),
-      jira = groups.filter((g) => !isReminder(g) && !isGitHubInbox(g));
-    const byHead = new Map(github.map(({ head, id }) => [head, id]));
-    const readGitHub = (read: boolean) =>
-      putLocal([...byHead.keys()], (old, head) => ({ ...old, read, group: byHead.get(head) }));
+      rest = items.filter((i) => !isReminder(i.id)),
+      jira = groups.filter((g) => !isReminder(g));
     if (label)
       remember(label, () => {
         readReminders(mine, !value);
-        readGitHub(!value);
         void markRead(rest, !value, undefined, jira);
       });
     readReminders(mine, value);
-    readGitHub(value);
     return markRead(rest, value, undefined, jira, all);
   }
   /** Shown at once; on a writable site Jira takes it and the local override goes once the feed agrees, or at once if Jira refuses.
@@ -562,7 +560,7 @@ export function createInboxStore(ports: InboxPorts) {
     all?: { except: string[] },
   ) {
     if (!items.length) return;
-    if (items.some((i) => isReminder(i.id) || isGitHubInbox(i.id))) return markWithReminders(items, value, label, groups, all);
+    if (items.some((i) => isReminder(i.id))) return markWithReminders(items, value, label, groups, all);
     if (label)
       remember(label, () => void markRead(items, !value, undefined, groups));
     const heads = items.map((i) => i.head),
@@ -631,7 +629,7 @@ export function createInboxStore(ports: InboxPorts) {
     if (writable) {
       const pending = read<Pending>("pending", {});
       stale = Object.keys(own).filter(
-        (head) => own[head]!.read !== undefined && !isGitHubInbox(head) && !marking.has(head) && !pending[head],
+        (head) => own[head]!.read !== undefined && !marking.has(head) && !pending[head],
       );
       if (stale.length) dropLocal(stale, "read", "group");
       return;
@@ -727,7 +725,7 @@ export function createInboxStore(ports: InboxPorts) {
       now = get().clock;
     // Deleted rows are gone from Linear's list, so its ⌥U never reaches them: they stay unread in Jira too (R3 G10).
     const except = Object.keys(own).filter(
-      (head) => !isReminder(head) && !isGitHubInbox(head) && (own[head]?.deleted || (!v.showSnoozed && (own[head]?.snoozed ?? 0) > now)),
+      (head) => !isReminder(head) && (own[head]?.deleted || (!v.showSnoozed && (own[head]?.snoozed ?? 0) > now)),
     );
     const skip = new Set([...rows.map((r) => r.head), ...except]);
     for (const u of firstPage()?.unread ?? [])

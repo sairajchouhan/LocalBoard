@@ -73,7 +73,7 @@ export const GROUP_SHOWN = 1 + GROUP_PAGE;
  *  leaves them out by it. */
 const REMINDER = "reminder:";
 export const isReminder = (id: string) => id.startsWith(REMINDER);
-export const isGitHubInbox = (id: string) => id.startsWith("github:");
+export const isRetiredInboxId = (id: string) => id.startsWith("github:");
 /** What a delivered reminder is about: the issue, or one of its documents. */
 export type DueReminder = { key: string; document?: string; at: string; title: string };
 /**
@@ -290,8 +290,7 @@ export function mapFeed(
 }
 
 /** Atlassian product a notification opens in, derived from its URL. */
-export function notificationSource(item: Pick<InboxItem, "id" | "url" | "link">): "Confluence" | "Jira" | "GitHub" {
-  if (isGitHubInbox(item.id)) return "GitHub";
+export function notificationSource(item: Pick<InboxItem, "url" | "link">): "Confluence" | "Jira" {
   return /\/wiki(\/|$)/.test(item.url || item.link) ? "Confluence" : "Jira";
 }
 

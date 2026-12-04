@@ -35,6 +35,10 @@ export function createNotificationActivity(db: Database, now = Date.now) {
       detail TEXT NOT NULL
     )
   `);
+  db.transaction(() => {
+    db.run("DELETE FROM notification_activity WHERE source = 'GitHub'");
+    db.run("DELETE FROM notification_coverage WHERE source = 'GitHub'");
+  })();
   const observe = db.query(`
     INSERT INTO notification_activity
       (source, id, thread, occurred_at, seen_at, title, actor, message, preview, url, kind, decision, reason)
@@ -84,8 +88,8 @@ export function createNotificationActivity(db: Database, now = Date.now) {
       for (const event of events) {
         const { source, id, thread, occurredAt, title, actor, message, preview, url, kind } = event;
         const grouped = groups.get(source, thread) !== null;
-        const decision: NotificationDecision = event.suppression ? "suppressed" : grouped ? "grouped" : "Inbox only";
-        const reason = event.suppression ? "The provider verified this was your own action." : grouped
+        const decision: NotificationDecision = grouped ? "grouped" : "Inbox only";
+        const reason = grouped
           ? "Shown with other activity about this item."
           : "Received from the provider feed.";
         observe.run(source, id, thread, occurredAt, seenAt, title, actor, message, preview, url, kind, decision, reason);
@@ -126,7 +130,7 @@ export function notificationActivityRoutes(activity?: ReturnType<typeof createNo
       if (!activity) return new Response(null, { status: 404 });
       const body: unknown = await req.json().catch(() => null);
       if (!body || typeof body !== "object" || !("source" in body) || !("id" in body) ||
-        (body.source !== "Jira" && body.source !== "Confluence" && body.source !== "GitHub") ||
+        (body.source !== "Jira" && body.source !== "Confluence") ||
         typeof body.id !== "string" || body.id.length > 500) {
         return new Response("Invalid notification", { status: 400 });
       }

@@ -4,6 +4,7 @@ import { Button } from "@/client/components/button";
 import { Dialog, DIALOG } from "@/client/components/dialog";
 import { TextInput } from "@/client/components/field";
 import { ExpandChevrons } from "@/client/components/icons";
+import { readStored } from "@/client/lib/browser-storage";
 import { defaultProfileId, isProfileId, profileId, profilePath } from "@/client/lib/profile";
 import { useCommand } from "./commands";
 
@@ -11,6 +12,19 @@ type Profile = { id: string; label: string };
 type ProfileDirectory = { profiles: Profile[]; addProfileUrl?: string };
 const directoryUrl = "/api/profiles";
 const currentId = profileId ?? defaultProfileId;
+const storedDirectoryKey = "localboard:workspaces";
+
+/** The last workspace list this browser saw, so the menu button paints its name before /api/profiles answers. */
+function storedDirectory(): ProfileDirectory | undefined {
+  return readStored(storedDirectoryKey,
+    (data) => Array.isArray(data) ? { profiles: data.filter(isProfile) } : undefined, undefined);
+}
+
+function storeDirectory(directory: ProfileDirectory) {
+  try {
+    localStorage.setItem(storedDirectoryKey, JSON.stringify(directory.profiles));
+  } catch {}
+}
 
 function isProfile(value: unknown): value is Profile {
   return typeof value === "object" && value !== null &&
@@ -48,6 +62,7 @@ function switchTo(url: string) {
  *  submenu lists each workspace, then Add an account…. ⌥-click, or O then W, opens that list directly. Linear's other rows
  *  (settings, members, desktop download, log out) have no counterpart here. */
 export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; className?: string }) {
+  const [stored] = useState(storedDirectory);
   const [directory, setDirectory] = useState<ProfileDirectory>();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [direct, setDirect] = useState(false);
@@ -56,7 +71,11 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
   useEffect(() => {
     const request = new AbortController();
     void loadProfiles(request.signal).then(
-      (profiles) => { if (!request.signal.aborted) setDirectory(profiles); },
+      (profiles) => {
+        if (request.signal.aborted) return;
+        setDirectory(profiles);
+        if (profiles) storeDirectory(profiles);
+      },
       () => {},
     );
     return () => request.abort();
@@ -72,10 +91,10 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
     return true;
   });
 
-  if (!profileId && !directory)
-    return mark ? <div className={className}>{mark} Localboard</div> : null;
+  if (!mark && !profileId && !directory && !stored) return null;
 
-  const label = directory?.profiles.find((profile) => profile.id === currentId)?.label ?? profileId;
+  const label = (directory ?? stored)?.profiles.find((profile) => profile.id === currentId)?.label ??
+    profileId ?? "Localboard";
   const workspaces: ActionEntry[] = directory ? [
     ...directory.profiles.map((profile) => ({
       name: profile.label,
@@ -108,7 +127,7 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
         }}
       >
         {mark}
-        <span className="min-w-0 truncate">{label ?? "Workspaces"}</span>
+        <span className="min-w-0 truncate">{label}</span>
         <ExpandChevrons expanded={!!anchor} size={14} />
       </Button>
       {anchor && (

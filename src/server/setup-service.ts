@@ -1,4 +1,4 @@
-import { chmod, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AvailableBoard, AvailableBoardsResult } from "@/shared/available-board";
 import { boardFromInput, boardIDs, siteURL, type LocalSettings } from "./config";
@@ -7,7 +7,7 @@ import { listBrowserJiraBoards } from "./jira-boards";
 import { TOKEN_PAGE } from "./jira-problem";
 import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "./setup-reader";
 import { instanceHome, reloadLocalSettings, settingsPath } from "./server-config";
-import { credentialsPath } from "./instance-files";
+import { credentialProfileKey, saveCredentials } from "./credentials";
 
 export type SetupConnectResult = {
   site: string;
@@ -112,8 +112,8 @@ export async function verifySetupBoards(
 }
 
 /**
- * Writes Jira credentials to `<home>/credentials.env` (or existing legacy `.env`, both `0600`) and non-secret settings to
- * `<home>/settings.json`, preserving unrelated lines, then reloads in-memory env & `localSettings`.
+ * Saves the Jira account's email and token through the credential store (Keychain on macOS, `credentials.env` elsewhere)
+ * and non-secret settings to `<home>/settings.json`, then reloads in-memory env & `localSettings`.
  */
 export async function saveInstanceSetup(
   credentials: { email: string; token: string },
@@ -122,20 +122,7 @@ export async function saveInstanceSetup(
 ) {
   const targetHome = home ?? instanceHome();
   await mkdir(targetHome, { recursive: true });
-  const envPath = credentialsPath(targetHome);
-  const previous = await Bun.file(envPath)
-    .text()
-    .catch(() => "");
-  const retained = previous
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*(?:export\s+)?JIRA_(?:EMAIL|TOKEN|URL|BOARDS)\s*=/.test(line))
-    .join("\n")
-    .trimEnd();
-  await Bun.write(
-    envPath,
-    `${retained}${retained ? "\n" : ""}JIRA_EMAIL=${JSON.stringify(credentials.email)}\nJIRA_TOKEN=${JSON.stringify(credentials.token)}\n`,
-  );
-  await chmod(envPath, 0o600);
+  await saveCredentials(credentialProfileKey(targetHome), credentials);
 
   const settingsFile = home ? join(targetHome, "settings.json") : settingsPath();
   await Bun.write(settingsFile, JSON.stringify(settings, null, 2) + "\n");

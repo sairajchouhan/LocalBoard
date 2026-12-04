@@ -137,7 +137,17 @@ describe("verifySetupBoards", () => {
 });
 
 describe("saveInstanceSetup", () => {
-  test("writes 0600 credentials.env for new instances and writes settings.json", async () => {
+  const fileStore = () => {
+    const previous = process.env.LOCALBOARD_CREDENTIAL_STORE;
+    process.env.LOCALBOARD_CREDENTIAL_STORE = "file";
+    return () => {
+      if (previous === undefined) delete process.env.LOCALBOARD_CREDENTIAL_STORE;
+      else process.env.LOCALBOARD_CREDENTIAL_STORE = previous;
+    };
+  };
+
+  test("saves 0600 credentials.env through the file store and writes settings.json", async () => {
+    const restore = fileStore();
     const dir = mkdtempSync(join(tmpdir(), "localboard-setup-test-"));
     try {
       await saveInstanceSetup(
@@ -154,27 +164,28 @@ describe("saveInstanceSetup", () => {
       const settings = await Bun.file(join(dir, "settings.json")).json();
       expect(settings).toEqual({ site: "https://team.atlassian.net", boards: [7], writes: true });
     } finally {
+      restore();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  test("preserves unrelated keys in an existing legacy .env when re-saving", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "localboard-setup-legacy-"));
+  test("replaces the saved pair without keeping the old token", async () => {
+    const restore = fileStore();
+    const dir = mkdtempSync(join(tmpdir(), "localboard-setup-rewrite-"));
     try {
-      await Bun.write(join(dir, ".env"), 'GITHUB_TOKEN="ghp_keep"\nJIRA_TOKEN="old"\n');
+      await Bun.write(join(dir, "credentials.env"), 'JIRA_TOKEN="old"\n');
       await saveInstanceSetup(
         { email: "alex@team.com", token: "new-secret" },
         { site: "https://team.atlassian.net", boards: [7], writes: true },
         dir,
       );
 
-      const envText = await Bun.file(join(dir, ".env")).text();
-      expect(envText).toContain('GITHUB_TOKEN="ghp_keep"');
+      const envText = await Bun.file(join(dir, "credentials.env")).text();
       expect(envText).toContain('JIRA_EMAIL="alex@team.com"');
       expect(envText).toContain('JIRA_TOKEN="new-secret"');
       expect(envText).not.toContain("old");
-      expect(statSync(join(dir, ".env")).mode & 0o777).toBe(0o600);
     } finally {
+      restore();
       rmSync(dir, { recursive: true, force: true });
     }
   });

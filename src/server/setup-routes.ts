@@ -1,7 +1,6 @@
 import { localApiRoutes, localOnly } from "@/shared/local-request";
 import type { LocalSettings } from "./config";
 import { TOKEN_PAGE } from "./jira-problem";
-import type { instanceSetupDefaults } from "./server-config";
 import {
   normalizeSiteInput,
   type connectJiraAccount,
@@ -10,10 +9,18 @@ import {
   type verifySetupBoards,
 } from "./setup-service";
 
+export type SetupDefaults = {
+  site: string;
+  email: string;
+  hasToken: boolean;
+  boards: number[];
+  writes: boolean;
+};
+
 export type SetupRoutesDeps<Index> = {
   index: Index;
   profileId?: string;
-  defaults: () => ReturnType<typeof instanceSetupDefaults>;
+  defaults: () => SetupDefaults;
   envToken: () => string | undefined;
   currentSettings: () => LocalSettings;
   connect: typeof connectJiraAccount;

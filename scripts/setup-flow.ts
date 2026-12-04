@@ -13,7 +13,7 @@ export type SetupIO = {
   /** The API token, typed without echo; Enter keeps `saved`. */
   secret: (saved: string) => Promise<string>;
   log: (line: string) => void;
-  /** Writes the credentials to the instance's .env and the site and boards to its settings.json. */
+  /** Stores the credentials in the credential store and the site and boards in settings.json. */
   save: (credentials: { email: string; token: string }, local: LocalSettings) => Promise<void>;
 };
 type Environment = Record<string, string | undefined>;

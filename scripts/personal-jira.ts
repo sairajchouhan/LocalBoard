@@ -3,13 +3,14 @@
  *    bun scripts/personal-jira.ts serve <port> <cache> <dist>   builds this checkout to <dist> and runs it in production on the
  *                                                               personal sandbox instance, on <port> with its own <cache>
  *  Configure via `instances/personal/` (or `REAL_JIRA_HOME` and optional `REAL_JIRA_SITE` pin).
- *  Credentials are read from the instance's credentials file into this process only: never printed, never exported.
+ *  Credentials are read from the credential store into this process only: never printed, never exported.
  *  Runs under Node (Playwright) and Bun. */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
 import { jiraAuth, siteURL, type JiraAuth } from "../src/server/config";
+import { credentialProfileKey, readCredentials } from "../src/server/credentials";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 export const PERSONAL = process.env.REAL_JIRA_HOME
@@ -22,11 +23,13 @@ function readPersonalSettings(): Record<string, any> {
   return JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, any>;
 }
 
-function readPersonalEnv(): Record<string, string | undefined> {
+/** The site lives in settings.json; a legacy credentials file may still carry JIRA_URL. */
+function readLegacySite(): string {
   const credsPath = existsSync(path.join(PERSONAL, "credentials.env"))
     ? path.join(PERSONAL, "credentials.env")
     : path.join(PERSONAL, ".env");
-  return existsSync(credsPath) ? parseEnv(readFileSync(credsPath, "utf8")) : {};
+  if (!existsSync(credsPath)) return "";
+  return parseEnv(readFileSync(credsPath, "utf8")).JIRA_URL ?? "";
 }
 
 function resolveSandboxSite(): string {
@@ -34,8 +37,8 @@ function resolveSandboxSite(): string {
   try {
     const settings = readPersonalSettings();
     if (settings.site) return siteURL(settings.site);
-    const env = readPersonalEnv();
-    if (env.JIRA_URL) return siteURL(env.JIRA_URL);
+    const url = readLegacySite();
+    if (url) return siteURL(url);
   } catch {}
   return "";
 }
@@ -44,10 +47,13 @@ export const SITE = resolveSandboxSite();
 const RESERVED_PORTS = new Set([3000, 3002, 3003, 6000]);
 
 /** The personal sandbox instance's site and credentials. Throws if `REAL_JIRA_SITE` is pinned and does not match. */
-export function personalAuth(): JiraAuth {
-  const env = readPersonalEnv();
+export async function personalAuth(): Promise<JiraAuth> {
   const settings = readPersonalSettings();
-  const auth = jiraAuth(env, settings);
+  const stored = await readCredentials(credentialProfileKey(PERSONAL));
+  const auth = jiraAuth(
+    { JIRA_URL: SITE, JIRA_EMAIL: stored?.email, JIRA_TOKEN: stored?.token },
+    settings,
+  );
   const pinned = process.env.REAL_JIRA_SITE?.trim() ? siteURL(process.env.REAL_JIRA_SITE.trim()) : SITE;
   if (!pinned || auth.site !== pinned) {
     throw new Error(`refusing: personal instance is on ${new URL(auth.site).hostname}, expected ${pinned || "REAL_JIRA_SITE"}`);
@@ -57,7 +63,7 @@ export function personalAuth(): JiraAuth {
 
 /** One REST call to the personal sandbox Jira, answering its JSON (null for an empty answer). Throws on a non-2xx answer. */
 export async function personalJira<T = any>(apiPath: string, init: RequestInit = {}): Promise<T> {
-  const { site, email, token } = personalAuth();
+  const { site, email, token } = await personalAuth();
   const response = await fetch(site + apiPath, {
     ...init,
     headers: {
@@ -71,9 +77,9 @@ export async function personalJira<T = any>(apiPath: string, init: RequestInit =
   return (text ? JSON.parse(text) : null) as T;
 }
 
-function serve(port: number, cache: string, dist: string) {
+async function serve(port: number, cache: string, dist: string) {
   if (!Number.isSafeInteger(port) || RESERVED_PORTS.has(port)) throw new Error(`port ${port} is reserved`);
-  const { site } = personalAuth();
+  const { site } = await personalAuth();
   // Shell env beats the instance's credentials file, so these pins win: its own port, cache, build, trips log, and write site.
   const { JIRA_URL: _url, JIRA_EMAIL: _email, JIRA_TOKEN: _token, ...shell } = process.env;
   const child = spawn("bun", ["scripts/instance.ts", "start", PERSONAL], {
@@ -96,7 +102,7 @@ if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   try {
     if (command === "get" && args[0]) console.log(JSON.stringify(await personalJira(args[0]), null, 1));
-    else if (command === "serve" && args.length === 3) serve(Number(args[0]), args[1]!, args[2]!);
+    else if (command === "serve" && args.length === 3) await serve(Number(args[0]), args[1]!, args[2]!);
     else throw new Error("usage: bun scripts/personal-jira.ts get <path> | serve <port> <cache> <dist>");
   } catch (error) {
     console.error(`personal-jira: ${error instanceof Error ? error.message : error}`);

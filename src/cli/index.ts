@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import pkg from "../../package.json";
 import { readSavedPort, resolveInstancePaths } from "./env";
 import { portNumber } from "@/server/config";
+import { credentialsLocation } from "@/server/credentials";
 import { isValidInstanceName } from "@/server/instance-files";
 
 export const CLI_VERSION = pkg.version;
@@ -292,7 +293,7 @@ async function main() {
   console.log(`App home:    ${paths.instanceDir}`);
   if (parsed.instance === "default") {
     console.log(`Cache dir:   ${paths.cacheDir}`);
-    console.log(`Credentials: ${paths.credentialsFile}`);
+    console.log(`Credentials: ${credentialsLocation(paths.instanceDir)}`);
   }
   const status = existing.status === "running"
     ? await describeProfile(existing.port, parsed.instance, url)

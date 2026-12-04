@@ -1,7 +1,7 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { credentialsPath, isValidInstanceName } from "@/server/instance-files";
+import { isValidInstanceName, credentialsPath } from "@/server/instance-files";
 import { portNumber } from "@/server/config";
 
 /** Root folder for standalone CLI config (`~/.config/localboard`, or `$XDG_CONFIG_HOME/localboard`). */
@@ -99,17 +99,6 @@ export function parseEnvText(text: string): Record<string, string> {
     parsed[key!] = value;
   }
   return parsed;
-}
-
-/** Loads `<instanceDir>/credentials.env` (or legacy `.env`) into `env` without overwriting explicit shell vars. */
-export function loadCredentialsEnv(instanceDir: string, env: Record<string, string | undefined> = process.env): string | null {
-  const target = credentialsPath(instanceDir);
-  if (!existsSync(target)) return null;
-  const entries = parseEnvText(readFileSync(target, "utf8"));
-  for (const [key, value] of Object.entries(entries)) {
-    if (env[key] === undefined) env[key] = value;
-  }
-  return target;
 }
 
 /** Reads the saved `port` from `<instanceDir>/settings.json`, if present. */

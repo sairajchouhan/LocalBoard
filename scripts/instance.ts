@@ -1,13 +1,13 @@
 /** Runs one copy of localboard: `bun scripts/instance.ts <start|dev|setup> <name|path> [setup args]`.
- *  An instance is a folder holding everything one Jira site and account needs: `.env` (credentials), `settings.json`
- *  (site, boards, the edits switch) and `cache.db`. A name is `instances/<name>`; anything with a `/` is a folder path.
+ *  An instance is a folder holding everything one Jira site and account needs: `settings.json` (site, boards, the edits
+ *  switch), `user.db` and `cache.db`; its Jira token lives in the Keychain on macOS (or `credentials.env` elsewhere).
+ *  A name is `instances/<name>`; anything with a `/` is a folder path.
  *  `start` builds the instance to `dist/<folder name>` and runs it in production; `dev` runs it with hot reload; `setup`
- *  makes the folder and connects it to Jira. Only the instance's `.env` is loaded (bunfig.toml turns off bun's own
- *  `.env` loading), and the shell's env still beats it, so `PORT=3031 bun start personal` moves the port. `LOCALBOARD_DIST`
- *  moves the build, so a second copy of an instance doesn't overwrite the one already running. */
+ *  makes the folder and connects it to Jira. The shell's env still lands on top, so `PORT=3031 bun start personal` moves
+ *  the port. `LOCALBOARD_DIST` moves the build, so a second copy of an instance doesn't overwrite the one already running. */
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { credentialsPath, repoInstanceHome } from "../src/server/instance-files";
+import { repoInstanceHome } from "../src/server/instance-files";
 
 const COMMANDS = ["start", "dev", "setup"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -48,7 +48,6 @@ try {
 if (command === "setup") mkdirSync(home, { recursive: true });
 else if (!isFolder(home)) fail(`There is no instance at ${path.relative(root, home) || home}.`);
 
-const envFile = `--env-file=${credentialsPath(home)}`;
 const env = { ...process.env, LOCALBOARD_HOME: home };
 const out = process.env.LOCALBOARD_DIST || path.join("dist", path.basename(home));
 
@@ -63,8 +62,8 @@ async function run(args: string[], extra: Record<string, string> = {}) {
 const code =
   command === "start"
     ? (await run([process.execPath, "scripts/build-server.ts", "src/server/index.ts", out])) ||
-      (await run([process.execPath, envFile, path.join(out, "index.js")], { NODE_ENV: "production" }))
+      (await run([process.execPath, path.join(out, "index.js")], { NODE_ENV: "production" }))
     : command === "dev"
-      ? await run([process.execPath, envFile, "--hot", "src/server/index.ts"])
-      : await run([process.execPath, envFile, "scripts/setup.ts", ...rest]);
+      ? await run([process.execPath, "--hot", "src/server/index.ts"])
+      : await run([process.execPath, "scripts/setup.ts", ...rest]);
 process.exit(code);

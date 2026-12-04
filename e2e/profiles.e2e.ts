@@ -11,7 +11,13 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
   const children: ReturnType<typeof spawn>[] = [];
   const start = async () => {
     const child = spawn("bun", [join(bundle, "profile-server.js")], {
-      env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, NODE_ENV: "production" },
+      env: {
+        PATH: process.env.PATH,
+        HOME: home,
+        LOCALBOARD_HOME: home,
+        LOCALBOARD_CREDENTIAL_STORE: "file",
+        NODE_ENV: "production",
+      },
       stdio: ["pipe", "pipe", "inherit"],
     });
     children.push(child);

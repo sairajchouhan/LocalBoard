@@ -1,9 +1,10 @@
 import { serve, type Server, type Serve } from "bun";
 import { mkdir, readdir } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import index from "@/client/index.html";
 import { localOnly } from "@/shared/local-request";
 import { configuredPort, instanceHome, loadLocalSettingsFromDisk } from "./server-config";
+import { profileDirectories } from "./instance-files";
 import { openServerProfile, type ServerProfile } from "./server-profile";
 import { connectJiraAccount, searchSetupBoards, verifySetupBoards } from "./setup-service";
 import { createSetupRoutes } from "./setup-routes";
@@ -15,6 +16,8 @@ const missingApi = localOnly(() => new Response("Unknown Localboard API or profi
 export async function startServer(options: { port?: number } = {}): Promise<Server<undefined>> {
   const home = instanceHome();
   loadLocalSettingsFromDisk();
+  // The default profile's cache may point elsewhere (the CLI's platform cache root); named profiles live beside it.
+  const cacheRoot = process.env.JIRA_CACHE ? dirname(resolve(process.env.JIRA_CACHE)) : home;
   const profileRoot = join(home, "profiles");
   const serverId = String(Bun.hash(resolve(home)));
   const profileEnv = {
@@ -106,21 +109,30 @@ export async function startServer(options: { port?: number } = {}): Promise<Serv
       throw error;
     }
     await Bun.write(join(directory, "settings.json"), JSON.stringify({ name }) + "\n");
-    const profile = openServerProfile(id, directory, profileEnv);
+    const cache = join(cacheRoot, "profiles", id);
+    const profile = await openServerProfile(id, directory, cache, profileEnv);
     await install(profile);
     profiles.set(id, profile);
     server.reload({ routes: routes() });
     return Response.json({ id }, { status: 201 });
   }
 
-  profiles.set("default", openServerProfile("default", home, process.env));
+  const defaultDirs = profileDirectories(home, cacheRoot, "default");
+  profiles.set(
+    "default",
+    await openServerProfile("default", defaultDirs.dataDir, defaultDirs.cacheDir, process.env),
+  );
   const directories = await readdir(profileRoot, { withFileTypes: true }).catch((error) => {
     if (error.code === "ENOENT") return [];
     throw error;
   });
   for (const directory of directories) {
     if (directory.isDirectory() && directory.name !== "default" && validProfileId.test(directory.name)) {
-      profiles.set(directory.name, openServerProfile(directory.name, join(profileRoot, directory.name), profileEnv));
+      const dirs = profileDirectories(home, cacheRoot, directory.name);
+      profiles.set(
+        directory.name,
+        await openServerProfile(directory.name, dirs.dataDir, dirs.cacheDir, profileEnv),
+      );
     }
   }
   await Promise.all([...profiles.values()].map(install));

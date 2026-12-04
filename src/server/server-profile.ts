@@ -1,19 +1,27 @@
 import { join } from "node:path";
-import { loadCredentialsEnv } from "@/cli/env";
 import { configuration, withAddedBoard } from "./config";
+import { credentialProfileKey, readCredentials } from "./credentials";
 import { canWrite } from "./jira";
 import { readSettingsSync } from "./server-config";
 import { saveInstanceSetup } from "./setup-service";
 import { siteWorkspaceName } from "@/shared/workspace-name";
 
-export function openServerProfile(id: string, home: string, env: NodeJS.ProcessEnv = {}) {
+export async function openServerProfile(
+  id: string,
+  home: string,
+  cacheDir: string,
+  env: NodeJS.ProcessEnv = {},
+) {
   const settingsPath = join(home, "settings.json");
-  const cacheFile = env.JIRA_CACHE || join(home, "cache.db");
-  const userFile = env.LOCALBOARD_USER_DB || join(home, "user.db");
-  const tripsFile = env.JIRA_TRIPS || join(home, "trips.jsonl");
+  const cacheFile = env.JIRA_CACHE || join(cacheDir, "cache.db");
+  const userFile = join(home, "user.db");
+  const tripsFile = env.JIRA_TRIPS || join(cacheDir, "trips.jsonl");
   let settings = readSettingsSync(home);
-  const credentials = { ...env };
-  loadCredentialsEnv(home, credentials);
+  const stored = await readCredentials(credentialProfileKey(home));
+  const credentials: Record<string, string | undefined> = {
+    ...env,
+    ...(stored ? { JIRA_EMAIL: stored.email, JIRA_TOKEN: stored.token } : {}),
+  };
   const getConfiguration = () => configuration(credentials, settings);
 
   return {
@@ -60,4 +68,4 @@ export function openServerProfile(id: string, home: string, env: NodeJS.ProcessE
   };
 }
 
-export type ServerProfile = ReturnType<typeof openServerProfile>;
+export type ServerProfile = Awaited<ReturnType<typeof openServerProfile>>;

@@ -22,3 +22,10 @@ export function credentialsPath(home: string): string {
   const legacy = join(home, ".env");
   return existsSync(legacy) ? legacy : preferred;
 }
+
+/** A profile's durable folder (settings, user.db) and rebuildable cache folder. `default` is the app root itself. */
+export function profileDirectories(dataRoot: string, cacheRoot: string, id: string) {
+  return id === "default"
+    ? { dataDir: dataRoot, cacheDir: cacheRoot }
+    : { dataDir: join(dataRoot, "profiles", id), cacheDir: join(cacheRoot, "profiles", id) };
+}

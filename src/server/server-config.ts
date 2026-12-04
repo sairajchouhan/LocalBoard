@@ -50,19 +50,8 @@ export function isConfigured(): boolean {
 export function configuredPort(): number {
   return instancePort(process.env.PORT, localSettings.port) ?? DEFAULT_INSTANCE_PORT;
 }
-/** Non-secret defaults shown to the browser setup wizard (never includes the API token). */
-export function instanceSetupDefaults() {
-  return {
-    site: process.env.JIRA_URL || localSettings.site || "",
-    email: process.env.JIRA_EMAIL || "",
-    hasToken: Boolean(process.env.JIRA_TOKEN?.trim()),
-    boards: localSettings.boards ?? [],
-    writes: localSettings.writes !== false,
-  };
-}
 /** The mirror's SQLite file: the instance's own cache.db, unless JIRA_CACHE names another. */
 export const cachePath = () => process.env.JIRA_CACHE || join(instanceHome(), "cache.db");
-export const userDatabasePath = () => process.env.LOCALBOARD_USER_DB || join(instanceHome(), "user.db");
 /** Where the trips to Jira this instance's browsers send are kept (shared/jira-trips.ts): the instance's trips.jsonl, unless
  *  JIRA_TRIPS names another file. */
 export const tripsPath = () => process.env.JIRA_TRIPS || join(instanceHome(), "trips.jsonl");

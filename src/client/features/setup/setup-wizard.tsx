@@ -261,7 +261,7 @@ export function SetupWizard({
                   className="w-full"
                 />
                 <Text as="p" variant="mini" color="muted">
-                  Stored locally in credentials.env with owner-only (0600) permissions. Sent only to your Jira site.
+                  Stored locally in the macOS Keychain (or a 0600 credentials file on other systems). Sent only to your Jira site.
                 </Text>
               </div>
 

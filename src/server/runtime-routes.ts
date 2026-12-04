@@ -19,27 +19,65 @@ import { notificationActivityRoutes, notificationCatchUpRoutes, type createNotif
 const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
 
-/** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications. */
+/** Minimal notification-only Service Worker (no fetch interception) so Chrome delivers persistent OS notifications.
+ *  One origin serves every profile, so a click must find a window showing the profile that raised the notification, or
+ *  open that profile's Inbox when none is open. */
 export const NOTIFICATION_SW = `self.addEventListener("install", () => { self.skipWaiting(); });
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
+const profileOf = (url) => {
+  try {
+    const match = /^\\/p\\/([a-z0-9][a-z0-9-]{0,59})(?:\\/|$)/.exec(new URL(url).pathname);
+    return match ? match[1] : "default";
+  } catch {
+    return "default";
+  }
+};
+// A cold click carries its exact target in the Inbox URL it opens: the page reads it there instead of asking this
+// worker for memory. A worker that sleeps or restarts loses nothing, and each click has its own target.
+const carriesPush = (url) => {
+  try {
+    const parsed = new URL(url);
+    return new URLSearchParams(parsed.hash.replace(/^#/, "")).has("push");
+  } catch {
+    return false;
+  }
+};
+const pushTarget = (item) => {
+  const target = { id: item.id, key: item.key };
+  if (typeof item.head === "string" && item.head) target.head = item.head;
+  if (typeof item.commentId === "string" && item.commentId) target.commentId = item.commentId;
+  if (typeof item.document === "string" && item.document) target.document = item.document;
+  if (item.unread === true) target.unread = true;
+  return target;
+};
+const inboxUrl = (path, item) =>
+  path + "/inbox#push=" + encodeURIComponent(JSON.stringify(pushTarget(item)));
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const { item, target } = event.notification.data || {};
-  if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
-    event.waitUntil(self.clients.openWindow(target));
-    return;
-  }
-  event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      const target = list.find((c) => c.focused) || list[0];
-      if (target) {
-        if (item) target.postMessage({ type: "open-push", item });
-        return target.focus();
-      }
-      const fallback = item?.link || item?.url;
-      return self.clients.openWindow(typeof fallback === "string" && /^https?:\\/\\//i.test(fallback) ? fallback : "/");
-    }),
-  );
+  const data = event.notification.data || {};
+  const { item, target } = data;
+  const profile = typeof data.profile === "string" ? data.profile : "default";
+  const path = typeof data.path === "string" && /^(\\/p\\/[a-z0-9][a-z0-9-]{0,59})?$/.test(data.path) ? data.path : "";
+  const open = async () => {
+    if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
+      return self.clients.openWindow(target);
+    }
+    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const mine = list.filter((client) => profileOf(client.url) === profile);
+    // A window this worker just opened for another click still carries its target: do not post to it until it has
+    // opened that target, or a rapid second click lands on a page that cannot listen yet and is lost.
+    const ready = mine.filter((client) => !carriesPush(client.url));
+    const shown = ready.find((client) => client.focused) || ready[0];
+    if (shown) {
+      if (item) shown.postMessage({ type: "open-push", item, profile });
+      return shown.focus();
+    }
+    if (item && typeof item.id === "string" && item.id && typeof item.key === "string") {
+      return self.clients.openWindow(inboxUrl(path, item));
+    }
+    return self.clients.openWindow(path + "/inbox");
+  };
+  event.waitUntil(open());
 });
 `;
 

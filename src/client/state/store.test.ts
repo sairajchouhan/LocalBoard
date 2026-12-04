@@ -581,7 +581,8 @@ test("a due reminder lands in the inbox unread and fires one desktop notificatio
     expect(row).toMatchObject({ kind: "reminder", unread: true, title: "Call the vendor", time: at, message: "You asked to be reminded about this issue" });
     expect(get().issues.get(key)?.reminder).toEqual({ at, delivered: true });
     expect(browser.shown.map(({ click: _, ...note }) => note)).toEqual([
-      { title: `${key} Call the vendor`, body: "You asked to be reminded about this issue", tag: row.id },
+      // The tag is scoped to the workspace's namespace so two Jira sites can't replace each other's notification.
+      { title: `${key} Call the vendor`, body: "You asked to be reminded about this issue", tag: `${get().namespace}:${row.id}` },
     ]);
     // Granted before, so setting the reminder had nothing to ask.
     expect(browser.asked()).toBe(0);

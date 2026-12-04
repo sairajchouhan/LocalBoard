@@ -568,7 +568,7 @@ function DesktopNotificationOptions({ close }: { close: () => void }) {
         />
         {enabled && (
           <div className="flex items-center justify-between py-1">
-            <span className="text-[12px] text-fg-3">Verify browser &amp; OS banners</span>
+            <span className="text-[12px] text-fg-3">Verify OS banners</span>
             <Button
               variant="secondary"
               size="small"
@@ -1172,7 +1172,7 @@ export function InboxScreen() {
           key={firstKey(open.key)}
           issue={open}
           notificationActions={<InboxIssueActions />}
-          notificationBanner={<InboxMirroredBanner row={selectedRow} />}
+          notificationBanner={<InboxMirroredBanner row={selectedRow} issue={open} />}
         />
       ) : (
         <InboxPane />

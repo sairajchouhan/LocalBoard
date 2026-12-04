@@ -25,7 +25,15 @@
     "no-underscore-dangle": [
       "warn",
       {
-        "allow": ["__TSR_key", "__TSR_index", "_instance", "__typename"]
+        "allow": [
+          "__TSR_key",
+          "__TSR_index",
+          "_instance",
+          "__typename",
+          "__LOCALBOARD_DESKTOP__",
+          "__TAURI_INTERNALS__",
+          "__localboardOpenPush"
+        ]
       }
     ],
     "no-unused-vars": [

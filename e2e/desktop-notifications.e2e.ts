@@ -173,15 +173,17 @@ test("desktop notifications fire via Service Worker when focused on a board (Cas
 
   await expect
     .poll(() => swNotifications(page), { timeout: 30_000 })
-    .toContainEqual({
-      title: "TEST-7 Notification pipeline",
-      body: "Priya mentioned you in a comment: Can you verify this ships cleanly?",
-      tag: "fixture-7-0",
-      key: "TEST-7",
-      scriptURL: `${fixtureUrl}/sw.js`,
-      swState: "activated",
-      error: null,
-    });
+    .toContainEqual(
+      expect.objectContaining({
+        title: "TEST-7 Notification pipeline",
+        body: "Priya mentioned you in a comment: Can you verify this ships cleanly?",
+        tag: expect.stringMatching(/:fixture-7-0$/),
+        key: "TEST-7",
+        scriptURL: `${fixtureUrl}/sw.js`,
+        swState: "activated",
+        error: null,
+      }),
+    );
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 6");
   await inboxLink(page).click();
   await page.getByRole("button", { name: "Notification actions" }).click();
@@ -230,15 +232,17 @@ test("desktop notifications still fire via Service Worker when the tab is hidden
 
   await expect
     .poll(() => swNotifications(page), { timeout: 30_000 })
-    .toContainEqual({
-      title: "TEST-8 Background tab alert",
-      body: "Alex mentioned you in a comment: Ping while you are in another tab",
-      tag: "fixture-8-0",
-      key: "TEST-8",
-      scriptURL: `${fixtureUrl}/sw.js`,
-      swState: "activated",
-      error: null,
-    });
+    .toContainEqual(
+      expect.objectContaining({
+        title: "TEST-8 Background tab alert",
+        body: "Alex mentioned you in a comment: Ping while you are in another tab",
+        tag: expect.stringMatching(/:fixture-8-0$/),
+        key: "TEST-8",
+        scriptURL: `${fixtureUrl}/sw.js`,
+        swState: "activated",
+        error: null,
+      }),
+    );
 
   await backgroundTab.close();
 });
@@ -273,7 +277,11 @@ test("desktop notifications also fire when the focused tab shows Inbox", async (
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 6");
 
   await expect.poll(() => swNotifications(page)).toEqual([
-    expect.objectContaining({ tag: "fixture-10-0", body: "Sam mentioned you in a comment: Please check the spec", error: null }),
+    expect.objectContaining({
+      tag: expect.stringMatching(/:fixture-10-0$/),
+      body: "Sam mentioned you in a comment: Please check the spec",
+      error: null,
+    }),
   ]);
 });
 

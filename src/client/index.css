@@ -3414,6 +3414,12 @@ pre.code-block .cb-ex-col button {
     scrollbar-gutter: stable;
   }
 }
+/* The notification card above an inbox issue is one line of chips: it may only clip as more arrive (a card that grew as
+   the read landed would move the issue under it), so chips past the pane's width fade out instead of wrapping. */
+.inbox-context-chips {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
 /* The sidebar (Ij with `gutter: isSafari ? auto : stable`): a stable gutter, its end padding less the scrollbar's room
    (`contentPadding(isSafari ? sidebarPadding : max(0, sidebarPadding - scrollbarWidth))`). Safari keeps the auto gutter and the
    full padding; `hanging-punctuation` is Safari's alone. */

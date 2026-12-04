@@ -1,7 +1,11 @@
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::{
     Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -20,6 +24,49 @@ impl SidecarState {
     }
 }
 
+/// The click payload of each native notification still on screen. WKWebView always denies the Web Notification API,
+/// so the page hands notifications to Rust instead; what a click should open waits here until the user acts on it.
+#[derive(Default)]
+struct NotificationState {
+    payloads: Mutex<HashMap<i32, Value>>,
+    next_id: AtomicI32,
+}
+
+/// Notifications the user never clicked are dropped once this many wait, so a long-running window cannot grow forever.
+const MAX_PENDING_NOTIFICATIONS: usize = 200;
+
+/// Shows a native macOS notification for the page. `payload` is what a click opens: `{ item }` for an issue in the
+/// app, or `{ target }` for a Jira link the app does not mirror.
+#[tauri::command]
+fn desktop_notify(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, NotificationState>,
+    title: String,
+    body: String,
+    payload: Option<Value>,
+) -> Result<(), String> {
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed);
+    if let Some(payload) = payload {
+        let mut payloads = state
+            .payloads
+            .lock()
+            .map_err(|_| "notification state is unavailable".to_string())?;
+        if payloads.len() >= MAX_PENDING_NOTIFICATIONS {
+            if let Some(oldest) = payloads.keys().min().copied() {
+                payloads.remove(&oldest);
+            }
+        }
+        payloads.insert(id, payload);
+    }
+    app.notification()
+        .builder()
+        .id(id)
+        .title(title)
+        .body(body)
+        .show()
+        .map_err(|error| error.to_string())
+}
+
 fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
     match url.scheme() {
         "tauri" | "about" | "blob" | "data" => true,
@@ -31,6 +78,27 @@ fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a notification click's `target` may be opened in the user's browser: only absolute http(s) links. Anything
+/// else (an empty string, `javascript:`, a bare path) never leaves the app, matching the Service Worker's guard.
+fn is_external_http_url(raw: &str) -> bool {
+    match Url::parse(raw) {
+        Ok(url) => matches!(url.scheme(), "http" | "https"),
+        Err(_) => false,
+    }
+}
+
+/// A notification payload as a JSON string literal safe to embed in a `JSON.parse(...)` expression, so a Jira-supplied
+/// title or comment cannot break out of the JavaScript the native click handler evaluates.
+fn embed_js_json(value: &Value) -> String {
+    let json = serde_json::to_string(value).unwrap_or_else(|_| "null".to_string());
+    json.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
 }
 
 const DESKTOP_INIT_SCRIPT: &str = r#"
@@ -72,11 +140,58 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_window_state::Builder::default().build())
+        .invoke_handler(tauri::generate_handler![desktop_notify])
         .setup(|app| {
             let server_origin: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
             app.manage(SidecarState {
                 child: Mutex::new(None),
+            });
+            app.manage(NotificationState::default());
+
+            // A click on a native notification opens the issue at its comment in the app, or the Jira page when the
+            // app does not mirror that issue, exactly as a click on the browser notification does.
+            let notification_handle = app.handle().clone();
+            let _ = app.notification().on_action(move |performed| {
+                if performed.action_id() != "tap" {
+                    return;
+                }
+                let Some(notification) = performed.notification() else {
+                    return;
+                };
+                let payload = notification_handle
+                    .state::<NotificationState>()
+                    .payloads
+                    .lock()
+                    .ok()
+                    .and_then(|mut payloads| payloads.remove(&notification.id()));
+                // A click with no payload (e.g. a test or confirmation banner) still brings the app forward.
+                let Some(payload) = payload else {
+                    if let Some(window) = notification_handle.get_webview_window("main") {
+                        let _ = window.show();
+                        let _ = window.set_focus();
+                    }
+                    return;
+                };
+                // Only an absolute http(s) link ever leaves the app; anything else is ignored.
+                if let Some(target) = payload.get("target").and_then(Value::as_str) {
+                    if is_external_http_url(target) {
+                        let _ = notification_handle.opener().open_url(target, None::<&str>);
+                    }
+                    return;
+                }
+                // An in-app item: show and focus the window, then let the page open the exact issue/comment.
+                if let Some(window) = notification_handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                    if payload.get("item").is_some() {
+                        let arg = embed_js_json(&payload);
+                        let _ = window.eval(format!(
+                            "window.__localboardOpenPush && window.__localboardOpenPush(JSON.parse(\"{arg}\"))"
+                        ));
+                    }
+                }
             });
 
             let nav_handle = app.handle().clone();
@@ -218,4 +333,59 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{embed_js_json, is_external_http_url, is_local_app_url};
+    use serde_json::json;
+    use tauri::Url;
+
+    #[test]
+    fn only_the_reported_server_origin_is_the_app() {
+        let allowed = Some("http://127.0.0.1:4747".to_string());
+        let local = |raw: &str| is_local_app_url(&Url::parse(raw).unwrap(), &allowed);
+
+        assert!(local("http://127.0.0.1:4747/board/1/all"));
+        // Another loopback port, or another loopback host, is not the Localboard server.
+        assert!(!local("http://127.0.0.1:4748/"));
+        assert!(!local("http://localhost:4747/"));
+        assert!(!local("https://example.atlassian.net/browse/TEST-1"));
+        // The app's own pages never leave it.
+        assert!(local("tauri://localhost/index.html"));
+        assert!(local("about:blank"));
+        assert!(is_local_app_url(
+            &Url::parse("data:text/html,hi").unwrap(),
+            &None
+        ));
+        // Before the sidecar reports its origin, no remote page is the app.
+        assert!(!is_local_app_url(
+            &Url::parse("http://127.0.0.1:4747/").unwrap(),
+            &None
+        ));
+    }
+
+    #[test]
+    fn only_absolute_http_links_leave_the_app() {
+        assert!(is_external_http_url("https://example.atlassian.net/browse/TEST-1"));
+        assert!(is_external_http_url("http://127.0.0.1:4747/inbox"));
+        assert!(!is_external_http_url("javascript:alert(1)"));
+        assert!(!is_external_http_url("file:///etc/passwd"));
+        assert!(!is_external_http_url("mailto:someone@example.com"));
+        assert!(!is_external_http_url(""));
+        assert!(!is_external_http_url("/inbox"));
+    }
+
+    #[test]
+    fn a_payload_embeds_as_an_unbreakable_json_string_literal() {
+        let payload = json!({ "item": { "title": "say \"hi\"", "key": "TEST-1" } });
+        let embedded = embed_js_json(&payload);
+        // Wrapping the escaped JSON in quotes forms a valid string literal that round-trips to the original JSON text.
+        let round_tripped: String = serde_json::from_str(&format!("\"{embedded}\""))
+            .expect("escaped payload must be a valid JSON string literal");
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&round_tripped).unwrap(),
+            payload,
+        );
+    }
 }

@@ -112,6 +112,48 @@ export function newPushes(items: InboxItem[], ctx: Context): Push[] {
 export const noteIds = (items: InboxItem[]) =>
   items.flatMap((item) => [item.head, ...(item.group?.notes.map((n) => n.id) ?? [])]);
 
+/** The query parameter a clicked notification's exact target travels in when no window shows its profile. The
+ *  notification worker writes it into the Inbox URL itself, so the hand-off survives the worker sleeping or restarting,
+ *  and each click carries its own target instead of overwriting a shared one. */
+export const PUSH_TARGET_PARAM = "push";
+
+/** The smallest exact target a click needs: the issue and its comment/page anchor, plus the row to select while that
+ *  issue is not mirrored. Deliberately not the notification's text, so the URL stays short and carries no extra copy. */
+export type PushTarget = Pick<InboxItem, "id" | "key"> &
+  Partial<Pick<InboxItem, "head" | "document" | "commentId" | "unread">>;
+
+export const pushTargetOf = (
+  item: Pick<InboxItem, "id" | "key" | "head" | "document" | "commentId" | "unread">,
+): PushTarget => ({
+  id: item.id,
+  key: item.key,
+  ...(item.head ? { head: item.head } : {}),
+  ...(item.document ? { document: item.document } : {}),
+  ...(item.commentId ? { commentId: item.commentId } : {}),
+  ...(item.unread ? { unread: true } : {}),
+});
+
+/** Reads a URL-carried push target, refusing anything without the row id and issue key `openPush` needs. */
+export function parsePushTarget(raw: unknown): PushTarget | undefined {
+  if (typeof raw !== "string" || !raw) return undefined;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+    const v = parsed as Record<string, unknown>;
+    if (typeof v.id !== "string" || !v.id || typeof v.key !== "string") return undefined;
+    return {
+      id: v.id,
+      key: v.key,
+      ...(typeof v.head === "string" && v.head ? { head: v.head } : {}),
+      ...(typeof v.document === "string" && v.document ? { document: v.document } : {}),
+      ...(typeof v.commentId === "string" && v.commentId ? { commentId: v.commentId } : {}),
+      ...(v.unread === true ? { unread: true } : {}),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The desktop notification: the issue as its title, Linear's sentence as its body. */
 export const pushContent = ({ item, note }: Push) => ({
   title: [item.key, item.title].filter(Boolean).join(" "),

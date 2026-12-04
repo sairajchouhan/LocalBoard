@@ -14,6 +14,7 @@ const webkitSpecs = [
   "edit.e2e.ts",
   "inbox-notifications.e2e.ts",
   "inbox-rich-content.e2e.ts",
+  "inbox-layout-shift.e2e.ts",
   "setup-wizard.e2e.ts",
   "profiles.e2e.ts",
 ];

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildConfluenceAiRuns, findSiblingPageBundles, isThirdPartyAssignment } from "./inbox-context";
-import { summarizeJiraGroup } from "./inbox-jira-context";
+import { summarizeJiraGroup, mergeJiraContexts } from "./inbox-jira-context";
 import type { InboxItem, InboxNote } from "./inbox-model";
 import type { HistoryEntry } from "./jira-history";
 
@@ -184,5 +184,113 @@ describe("inbox-context & inbox-jira-context", () => {
     });
     expect(edited.commentDiff?.words.some((w) => w.kind === "del")).toBe(true);
     expect(edited.commentDiff?.words.some((w) => w.kind === "add")).toBe(true);
+  });
+
+  test("a mirrored card keeps the row's blocks when the read lands, and fills in only its details", () => {
+    const notes: InboxNote[] = [
+      {
+        id: "n1",
+        actor: { name: "Kirtesh" },
+        kind: "mentioned",
+        message: "Kirtesh mentioned you in a comment",
+        preview: "Can you check the deploy?",
+        time: "2026-12-03T06:22:02Z",
+        status: "",
+        link: "",
+        commentId: "c1",
+        unread: true,
+      },
+    ];
+    const item = baseItem({
+      key: "VB-2871",
+      kind: "mentioned",
+      message: notes[0]!.message,
+      preview: notes[0]!.preview,
+      time: notes[0]!.time,
+      status: "",
+    });
+    // What the pane paints with the issue: the mention, and the status the mirror already knows.
+    const base = summarizeJiraGroup({
+      item,
+      notes,
+      history: [],
+      issue: { key: "VB-2871", status: "In Progress", statusCategory: "indeterminate", prs: [] },
+    });
+    // What the read adds: both pull requests, the changelog's field changes, a settled status, and an attachment burst
+    // the history holds but the row's notes do not.
+    const enriched = summarizeJiraGroup({
+      item,
+      notes,
+      history: [
+        {
+          id: "h1",
+          at: "2026-12-03T06:21:00Z",
+          actor: { id: "u1", name: "Kirtesh" },
+          items: [
+            { field: "Attachment", fieldId: "attachment", from: null, fromText: null, to: "1", toText: "a.png" },
+            { field: "Attachment", fieldId: "attachment", from: null, fromText: null, to: "2", toText: "b.png" },
+            { field: "priority", fieldId: "priority", from: "3", fromText: "Medium", to: "2", toText: "High" },
+          ],
+        },
+      ],
+      issue: {
+        key: "VB-2871",
+        status: "Ready to Deploy",
+        statusCategory: "done",
+        resolution: "Fixed",
+        prs: [{ number: "#694", status: "merged" }],
+      },
+    });
+    expect(enriched.milestone).toBeDefined();
+    expect(enriched.fieldDiffs.length).toBeGreaterThan(0);
+
+    const merged = mergeJiraContexts(base, enriched);
+    expect(merged.mention?.comment).toBe("Can you check the deploy?");
+    // The block stays the row's; only its state line upgrades ("Awaiting reply" → "Issue settled") with the live issue.
+    expect(merged.mention?.issueSettled).toBe(true);
+    // The read's attachment-only milestone would be a block that appeared after the issue painted: it stays a field change.
+    expect(merged.milestone).toBeUndefined();
+    // Details that sit inside the row's own lines still upgrade.
+    expect(merged.prs).toEqual(enriched.prs);
+    expect(merged.fieldDiffs).toEqual(enriched.fieldDiffs);
+    expect(merged.stateBadge?.label).toBe("Ready to Deploy");
+    expect(merged.attachmentsAdded).toBe(2);
+  });
+
+  test("a status move keeps its milestone and upgrades its wording from the read", () => {
+    const notes: InboxNote[] = [
+      {
+        id: "s1",
+        actor: { name: "Sahil" },
+        kind: "status",
+        message: "Sahil changed a bug from Doing to Done",
+        preview: "",
+        time: "2026-11-26T11:47:18Z",
+        status: "Doing",
+        link: "",
+        commentId: "",
+        unread: true,
+      },
+    ];
+    const item = baseItem({ key: "DRFT-1021", kind: "status", message: notes[0]!.message, time: notes[0]!.time, status: "Doing" });
+    const base = summarizeJiraGroup({ item, notes, history: [], issue: { key: "DRFT-1021", status: "Doing" } });
+    const enriched = summarizeJiraGroup({
+      item,
+      notes,
+      history: [],
+      issue: {
+        key: "DRFT-1021",
+        status: "Ready to Deploy",
+        statusCategory: "done",
+        resolution: "Fixed",
+        prs: [{ number: "#3046", status: "merged" }],
+      },
+    });
+    const merged = mergeJiraContexts(base, enriched);
+    expect(merged.milestone?.fromStatus).toBe("Doing");
+    expect(merged.milestone?.toStatus).toBe("Done");
+    expect(merged.milestone?.resolution).toBe("Fixed");
+    expect(merged.stateBadge?.label).toBe("Ready to Deploy · PR merged");
+    expect(merged.actionHint).toBe("Settled — no action needed.");
   });
 });

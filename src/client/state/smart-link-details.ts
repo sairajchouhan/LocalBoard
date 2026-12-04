@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { QueryObserver } from "@tanstack/query-core";
 import { queryClient } from "./store";
@@ -12,7 +13,7 @@ export const cachedSmartLinkDetails = (url: string) =>
 const detailsQuery = (url: string, enabled: boolean) => ({
   queryKey: detailsKey(url),
   queryFn: async (): Promise<SmartLinkDetails | null> => {
-    const response = await fetch(`/api/smart-link?url=${encodeURIComponent(url)}`);
+    const response = await fetchApi(`/api/smart-link?url=${encodeURIComponent(url)}`);
     return response.ok ? response.json() : null;
   },
   enabled,

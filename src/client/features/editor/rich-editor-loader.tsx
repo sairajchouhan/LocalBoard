@@ -1,3 +1,4 @@
+import { routePath } from "@/client/lib/profile";
 import { createElement, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { normalizeDocument } from "@/shared/document";
 import { Adf, withTaskToggled } from "./adf";
@@ -28,7 +29,7 @@ const subscribe = (listener: () => void) => (listeners.add(listener), () => void
 // Kept out of the board's startup payload (BJ-110). A first screen with an issue (or the inbox's) needs it at once
 // (Linear's `loadAtStartupForPath`); elsewhere the first pointer over an issue or the first key press fetches it, unless
 // the idle walk got there first.
-if (typeof window !== "undefined" && (/^\/(issue|inbox)\b/.test(location.pathname) || /[?&]issue=/.test(location.search))) void loadEditor();
+if (typeof window !== "undefined" && (/^\/(issue|inbox)\b/.test(routePath(location.pathname)) || /[?&]issue=/.test(location.search))) void loadEditor();
 else if (typeof window !== "undefined") {
   const intents = ["pointerover", "keydown"] as const;
   const intent = (event: Event) => {

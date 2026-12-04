@@ -1,5 +1,5 @@
 import { localSettings, serverAuth } from "./server-config";
-import type { LocalSettings } from "./config";
+import type { JiraAuth, LocalSettings } from "./config";
 
 /** Whether edits go to Jira. The switch is setup's: `writes: true` saved with the site it configured
  *  (the instance's settings.json), read only by the production server (`bun start`), so `bun run dev` or a bare build never
@@ -33,40 +33,45 @@ export class JiraTimeout extends Error {
 
 /** Jira REST call. Waits and retries on 429 (rate limit), throws on any other non-2xx, and gives up a request that stalls
  *  past its timeout with a `JiraTimeout` (each attempt gets its own; a caller's `signal` still aborts it). */
-export async function jira<T = any>(path: string, init: RequestInit = {}): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
-  const { site, email, token } = serverAuth();
-  if (!isRead(method, path) && !canWrite(site))
-    throw new Error(`Jira writes are disabled for ${site}.`);
-  if (!path.startsWith("/") || path.startsWith("//"))
-    throw new Error("Jira paths must be relative to the configured site.");
-  const form = init.body instanceof FormData;
-  const ms = form ? jiraTimeouts.upload : jiraTimeouts.request;
-  for (let attempt = 0; ; attempt++) {
-    const timeout = AbortSignal.timeout(ms);
-    try {
-      const res = await fetch(site + path, {
-        ...init,
-        signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
-        headers: {
-          Authorization: "Basic " + btoa(`${email}:${token}`),
-          Accept: "application/json",
-          ...(form ? { "X-Atlassian-Token": "no-check" } : { "Content-Type": "application/json" }),
-          ...init.headers,
-        },
-      });
-      if (res.status === 429 && attempt < 5) {
-        await Bun.sleep(Number(res.headers.get("Retry-After") ?? 2 ** attempt) * 1000);
-        continue;
+export const jira = createJiraClient(serverAuth, (site) => canWrite(site));
+export type JiraRequest = typeof jira;
+
+export function createJiraClient(auth: () => JiraAuth, writable: (site: string) => boolean) {
+  return async function jira<T = any>(path: string, init: RequestInit = {}): Promise<T> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const { site, email, token } = auth();
+    if (!isRead(method, path) && !writable(site))
+      throw new Error(`Jira writes are disabled for ${site}.`);
+    if (!path.startsWith("/") || path.startsWith("//"))
+      throw new Error("Jira paths must be relative to the configured site.");
+    const form = init.body instanceof FormData;
+    const ms = form ? jiraTimeouts.upload : jiraTimeouts.request;
+    for (let attempt = 0; ; attempt++) {
+      const timeout = AbortSignal.timeout(ms);
+      try {
+        const res = await fetch(site + path, {
+          ...init,
+          signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+          headers: {
+            Authorization: "Basic " + btoa(`${email}:${token}`),
+            Accept: "application/json",
+            ...(form ? { "X-Atlassian-Token": "no-check" } : { "Content-Type": "application/json" }),
+            ...init.headers,
+          },
+        });
+        if (res.status === 429 && attempt < 5) {
+          await Bun.sleep(Number(res.headers.get("Retry-After") ?? 2 ** attempt) * 1000);
+          continue;
+        }
+        if (!res.ok) throw new JiraError(method, path, res.status, await res.text());
+        const text = res.status === 204 ? "" : await res.text();
+        return (text ? JSON.parse(text) : undefined) as T;
+      } catch (e) {
+        if (timeout.aborted && !init.signal?.aborted) throw new JiraTimeout(method, path, ms);
+        throw e;
       }
-      if (!res.ok) throw new JiraError(method, path, res.status, await res.text());
-      const text = res.status === 204 ? "" : await res.text();
-      return (text ? JSON.parse(text) : undefined) as T;
-    } catch (e) {
-      if (timeout.aborted && !init.signal?.aborted) throw new JiraTimeout(method, path, ms);
-      throw e;
     }
-  }
+  };
 }
 
 /** Jira answers some refusals with a bare code; say what it means (R2-comments-D4). */

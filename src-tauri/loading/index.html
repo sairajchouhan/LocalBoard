@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Localboard</title>
+    <style>
+      :root {
+        color-scheme: dark light;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #0b0c0e;
+        color: #8a8f98;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
+        display: grid;
+        place-items: center;
+        -webkit-user-select: none;
+        user-select: none;
+      }
+      @media (prefers-color-scheme: light) {
+        html,
+        body {
+          background: #f7f8f9;
+          color: #6b6f76;
+        }
+      }
+      .wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+      }
+      .status {
+        font-size: 13px;
+        letter-spacing: -0.01em;
+      }
+      .error {
+        max-width: 420px;
+        text-align: center;
+        color: #f87171;
+        font-size: 12px;
+        line-height: 1.5;
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <svg width="36" height="36" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg">
+        <path fill="currentColor" opacity="0.85" d="M8 1A7 7 0 1 0 15 8H8Z" />
+        <rect fill="#5B60E0" x="10" y="1" width="5" height="5" rx="1.25" />
+      </svg>
+      <div id="status" class="status">Starting Localboard…</div>
+      <div id="error" class="error"></div>
+    </div>
+    <script>
+      window.__localboardError = function (msg) {
+        document.getElementById("status").textContent = "Could not start Localboard";
+        var el = document.getElementById("error");
+        el.textContent = msg;
+        el.style.display = "block";
+      };
+    </script>
+  </body>
+</html>

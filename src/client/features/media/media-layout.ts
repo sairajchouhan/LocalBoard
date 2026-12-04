@@ -1,5 +1,9 @@
+import { apiURL, isApiURL } from "@/client/lib/profile";
+
 export function downloadURL(url: string): string {
-  return url.startsWith("/api/") ? `${url}${url.includes("?") ? "&" : "?"}download=1` : url;
+  if (!isApiURL(url)) return url;
+  const scoped = apiURL(url);
+  return `${scoped}${scoped.includes("?") ? "&" : "?"}download=1`;
 }
 
 import type { CSSProperties } from "react";
@@ -94,7 +98,7 @@ export function safeExternalImage(value: unknown): string | undefined {
   } catch {}
 }
 export function attachmentLink(file: { id: string; url: string }, base: string): string {
-  const url = new URL(file.url.startsWith("blob:") ? base : file.url, base);
+  const url = new URL(file.url.startsWith("blob:") ? base : apiURL(file.url), base);
   if (file.url.startsWith("blob:")) url.hash = `attachment-${file.id}`;
   return url.href;
 }

@@ -23,6 +23,8 @@ import { dismissRecoveryNotice, downloadLocalBackup } from "@/client/state/local
 import { undoEdit, redoEdit } from "@/client/state/undo-actions";
 import { navigate, ui, openSavedView } from "./app-navigation";
 import { ActionMenu, ContextMenu } from "@/client/components/action-menu";
+import { ProfileSwitcher } from "./profile-switcher";
+import { profileKey } from "@/client/lib/profile";
 import {
   SIDEBAR_PREFS,
   VISIBILITY,
@@ -50,7 +52,7 @@ import { SpaceIcon } from "@/client/components/space-icon";
 import { GridLoader } from "@/client/components/loader";
 
 /** Linear's sidebar preferences (BJ-76): collapsed sections, and when Inbox and My issues show (Customize sidebar). */
-const SIDEBAR_KEY = "localboard:sidebar:v1";
+const SIDEBAR_KEY = profileKey("localboard:sidebar:v1");
 
 // --- chrome ---
 
@@ -160,9 +162,8 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         data-sidebar-peek={peek || undefined}
         className={`sidebar-scroller flex w-[244px] shrink-0 flex-col gap-px overflow-y-auto p-2 font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
       >
-        <div className="mb-1 flex h-11 items-center gap-2 px-2 text-fg">
-          <NotchMark />
-          Localboard
+        <div data-tauri-drag-region className="mb-1 flex h-11 items-center text-fg">
+          <ProfileSwitcher mark={<NotchMark />} className="max-w-full gap-2 px-2" />
         </div>
         {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
           <ContextMenu

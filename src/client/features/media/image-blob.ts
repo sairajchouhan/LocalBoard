@@ -1,10 +1,11 @@
+import { fetchApi, isApiURL } from "@/client/lib/profile";
 import { type ImageCrop } from "@/shared/issue-model";
 import { copyImageAsync } from "@/client/lib/clipboard";
 
 /** An image's bytes, read the way its URL allows: our own API with the session cookie, anything else anonymously. */
 async function read(url: string, signal?: AbortSignal) {
-  const response = await fetch(url, {
-    credentials: url.startsWith("/api/") ? "same-origin" : "omit",
+  const response = await fetchApi(url, {
+    credentials: isApiURL(url) ? "same-origin" : "omit",
     referrerPolicy: "no-referrer",
     signal,
   });

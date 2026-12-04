@@ -1,3 +1,4 @@
+import { apiURL } from "@/client/lib/profile";
 import { type ImageCrop } from "@/shared/issue-model";
 import { Button, IconButton } from "@/client/components/button";
 import { useEffect, useRef, useState } from "react";
@@ -160,7 +161,7 @@ export function ImageCropEditor({
         }}
       >
         <img
-          src={file.url}
+          src={apiURL(file.url)}
           alt={file.name}
           draggable={false}
           referrerPolicy="no-referrer"

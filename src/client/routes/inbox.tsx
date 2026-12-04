@@ -1,3 +1,4 @@
+import { appPath } from "@/client/lib/profile";
 import { compareText } from "@/shared/compare";
 import { NotificationActivityScreen } from "@/client/features/inbox/notification-activity";
 import { type Issue } from "@/shared/issue-model";
@@ -657,7 +658,7 @@ function Menus({ base }: { base: InboxItem[] }) {
           },
           {
             name: "Notification activity",
-            run: () => window.location.assign("/inbox?activity=1"),
+            run: () => window.location.assign(appPath("/inbox?activity=1")),
           },
           // Jira's own notification settings: localboard has none of its own.
           {

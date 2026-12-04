@@ -18,6 +18,12 @@ export function defaultCacheRoot(homeDir: string = homedir(), env: Record<string
   return join(homeDir, ".cache", "localboard");
 }
 
+export function defaultDataRoot(homeDir: string = homedir(), env: Record<string, string | undefined> = process.env): string {
+  return env.XDG_DATA_HOME?.trim()
+    ? join(resolve(env.XDG_DATA_HOME.trim()), "localboard")
+    : join(homeDir, ".local", "share", "localboard");
+}
+
 export type InstancePaths = {
   instance: string;
   configRoot: string;
@@ -27,6 +33,7 @@ export type InstancePaths = {
   credentialsFile: string;
   settingsFile: string;
   cacheFile: string;
+  userFile: string;
   tripsFile: string;
 };
 
@@ -51,6 +58,7 @@ export function resolveInstancePaths(options: {
   const credentialsFile = credentialsPath(instanceDir);
   const settingsFile = join(instanceDir, "settings.json");
   const cacheFile = env.JIRA_CACHE?.trim() ? resolve(env.JIRA_CACHE.trim()) : join(cacheDir, "cache.db");
+  const userFile = join(explicitHome ? instanceDir : join(defaultDataRoot(homedir(), env), "instances", instance), "user.db");
   const tripsFile = env.JIRA_TRIPS?.trim() ? resolve(env.JIRA_TRIPS.trim()) : join(cacheDir, "trips.jsonl");
   return {
     instance,
@@ -61,6 +69,7 @@ export function resolveInstancePaths(options: {
     credentialsFile,
     settingsFile,
     cacheFile,
+    userFile,
     tripsFile,
   };
 }

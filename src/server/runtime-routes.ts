@@ -108,6 +108,7 @@ export type RuntimeRoutesDeps<Index> = {
   views: {
     handle: (req: Request, namespace: string, id?: string) => Response | Promise<Response>;
   };
+  userData?: { handle: (req: Request, namespace: string) => Promise<Response> };
   boards: {
     list: () => Board[];
     add: (input: string) => Promise<unknown>;
@@ -187,6 +188,9 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     "/*": deps.index,
     "/api/views": localOnly(async (req: Request) =>
       deps.views.handle(req, (await deps.clientInfo()).namespace),
+    ),
+    "/api/user-state": localOnly(async (req: Request) =>
+      deps.userData ? deps.userData.handle(req, (await deps.clientInfo()).namespace) : new Response(null, { status: 404 }),
     ),
     "/api/views/:id": localOnly(async (req: BunRequest<"/api/views/:id">) =>
       deps.views.handle(req, (await deps.clientInfo()).namespace, req.params.id),

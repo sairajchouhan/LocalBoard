@@ -225,8 +225,15 @@ const boardHomeRoute = createRoute({
 const teamRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/team/$board/$scope",
-  beforeLoad: ({ location }) => {
-    throw redirect({ href: location.href.replace(/^\/team\//, "/board/"), state: location.state, replace: true });
+  beforeLoad: ({ params, location }) => {
+    throw redirect({
+      to: "/board/$board/$scope",
+      params,
+      search: location.search as never,
+      hash: location.hash,
+      state: location.state,
+      replace: true,
+    });
   },
 });
 /** A view's address segment, `<slug>-<id>`; an old one redirects to it (BJ-155). */
@@ -235,7 +242,11 @@ function savedView(segment: string, context: RouteContext, location: ParsedLocat
   const view = context.view(segment);
   if (!view) throw missing("View");
   if (segmentOf(view) !== segment)
-    throw redirect({ href: `/view/${encodeURIComponent(segmentOf(view))}${suffix}${location.searchStr}`, replace: true });
+    throw redirect({
+      to: `/view/${encodeURIComponent(segmentOf(view))}${suffix}`,
+      search: location.search,
+      replace: true,
+    } as never);
   return view;
 }
 const viewRoute = createRoute({
@@ -338,7 +349,14 @@ const epicsRoute = createRoute({
 /** An issue page: a renamed key redirects to the current one, an unknown key is kept or not found. */
 function issuePage(key: string, context: RouteContext, location: ParsedLocation) {
   const current = context.currentKey(key);
-  if (current !== key) throw redirect({ href: location.href.replace(`/issue/${encodeURIComponent(key)}`, `/issue/${encodeURIComponent(current)}`), state: location.state, replace: true });
+  if (current !== key)
+    throw redirect({
+      to: location.pathname.replace(`/issue/${key}`, `/issue/${current}`),
+      search: location.search,
+      hash: location.hash,
+      state: location.state,
+      replace: true,
+    } as never);
   return whenKept(current, key, context);
 }
 const issueLoader = (context: RouteContext, key: string, preload: boolean) => {
@@ -391,11 +409,12 @@ export const routeTree = rootRoute.addChildren([
   documentRoute,
 ]);
 
-export function createAppRouter(history: RouterHistory, context: RouteContext) {
+export function createAppRouter(history: RouterHistory, context: RouteContext, basepath = "/") {
   return createRouter({
     routeTree,
     history,
     context,
+    basepath,
     // A client-only app: without a DOM (tests) the router would otherwise act as a server and never navigate.
     isServer: false,
     origin: typeof location === "undefined" ? "http://localhost" : location.origin,
@@ -531,5 +550,5 @@ function RouteError({ error, reset }: ErrorComponentProps) {
 
 /** Public URL for a typed route, including the router's base path. */
 export function routeURL(router: AppRouter, target: Omit<ReturnType<typeof locationOf>, "search"> & { search?: Record<string, unknown> }, origin: string, hash?: string) {
-  return new URL(router.buildLocation({ ...target, hash } as never).href, origin).href;
+  return new URL(router.buildLocation({ ...target, hash } as never).publicHref, origin).href;
 }

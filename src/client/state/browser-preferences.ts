@@ -15,6 +15,8 @@ import {
 } from "@/shared/home-view";
 import type { View } from "./store";
 import { decodeStored, readStorage } from "@/client/lib/browser-storage";
+import { queueSharedPreference, scopeSharedPreferences } from "./shared-preferences";
+import { isolatedProfile } from "@/client/lib/profile";
 
 /** Whether the sidebar is hidden ("hidden" or "shown"), unscoped: index.html's head script reads it before first paint. */
 export const SIDEBAR_STATE_KEY = "localboard:sidebar";
@@ -39,6 +41,8 @@ function readJson<T>(key: string, fallback: T, parse: (value: unknown) => T): T 
 /** Keys preferences by site and account from now on. The first account in this browser takes over the unscoped ones. */
 export function scopePreferences(scope: string) {
   namespace = scope;
+  scopeSharedPreferences(scope);
+  if (isolatedProfile) return;
   try {
     const owner = localStorage.getItem(OWNER);
     if (!owner) localStorage.setItem(OWNER, scope);
@@ -97,6 +101,7 @@ export const savedDefaults = (): Record<number, Display> =>
   );
 /** Throws when the browser refuses to store them. */
 export function saveDefaults(defaults: Record<number, Display>) {
+  queueSharedPreference(scoped(DEFAULTS), defaults);
   localStorage.setItem(scoped(DEFAULTS), JSON.stringify(defaults));
 }
 /** Boards are favourited once, not per tab; older `board:<id>:<tab>` entries collapse into `board:<id>`. */
@@ -159,7 +164,7 @@ export function persistPreferences(patch: {
   preferences?: Record<number, Preferences>;
   pageFilters?: PageFilters;
   favorites?: string[];
-}): string | undefined {
+}, share = true): string | undefined {
   let failed: string | undefined;
   try {
     if (patch.board) localStorage.setItem(scoped("board"), String(patch.board));
@@ -171,6 +176,7 @@ export function persistPreferences(patch: {
   }
   if (patch.preferences)
     try {
+      if (share) queueSharedPreference(scoped(VIEWS), patch.preferences);
       localStorage.setItem(scoped(VIEWS), JSON.stringify(patch.preferences));
     } catch {
       failed = "Could not save view preferences in this browser";
@@ -183,6 +189,7 @@ export function persistPreferences(patch: {
     }
   if (patch.favorites)
     try {
+      if (share) queueSharedPreference(scoped(FAVORITES), patch.favorites);
       localStorage.setItem(scoped(FAVORITES), JSON.stringify(patch.favorites));
     } catch {
       failed = "Could not save favorites in this browser";

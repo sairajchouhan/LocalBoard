@@ -1,36 +1,50 @@
-import { expect, jest, mock, setSystemTime, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { createJiraWrites, SETTLE_WAIT, uploadFailure } from "./jira-writes";
+import { JiraError } from "./jira";
+import { writeLedger, type WriteLedger } from "./write-ledger";
+import { DESCRIPTION_CONFLICT, type Op } from "@/shared/jira-ops";
 
-// Jira's remote links for the issue, and the calls the write made.
-let links: any[] = [];
-const calls: string[] = [];
 // Jira and the mirror take a turn each, and count how many calls are in flight at once.
-let answer: (path: string, init?: RequestInit) => any = () => ({});
 const turn = async <T>(value: () => T) => {
   await Bun.sleep(1);
   return value();
 };
-// Jira's copy of the issue, read after the write.
-let refreshing = (..._args: unknown[]): Promise<any> => turn(() => undefined);
-// Where the mirror last saw each issue in its workflow.
-let places: Record<string, { project: string; type: string; status: string }> = {};
-import { Database } from "bun:sqlite";
-import { writeLedger } from "./write-ledger";
-const ledger = writeLedger(new Database(":memory:"));
-mock.module("./jira", () => ({
-  JiraError: class extends Error {},
-  jira: async (path: string, init?: RequestInit) => {
-    calls.push(`${init?.method ?? "GET"} ${path}`);
-    return turn(() => (path.endsWith("/remotelink") && !init?.method ? links : answer(path, init)));
-  },
-}));
-mock.module("./mirror", () => ({
-  ESTIMATES: [],
-  refresh: (...args: unknown[]) => refreshing(...args),
-  workflowPlace: (key: string) => places[key],
-  ledger,
-}));
-const { applyOps, SETTLE_WAIT } = await import("./jira-writes");
-import { DESCRIPTION_CONFLICT, type Op } from "@/shared/jira-ops";
+const calls: string[] = [];
+const moved = new Set<string>();
+const linked: any[] = [];
+let links: any[];
+let answer: (path: string, init?: RequestInit) => any;
+let refreshing: (...args: unknown[]) => Promise<any>;
+let places: Record<string, { project: string; type: string; status: string }>;
+let db: Database;
+let ledger: WriteLedger;
+let applyOps: ReturnType<typeof createJiraWrites>["applyOps"];
+let uploadAttachment: ReturnType<typeof createJiraWrites>["uploadAttachment"];
+
+beforeEach(() => {
+  calls.length = 0;
+  moved.clear();
+  linked.length = 0;
+  links = [];
+  answer = () => ({});
+  refreshing = () => turn(() => undefined);
+  places = {};
+  db = new Database(":memory:");
+  ledger = writeLedger(db);
+  ({ applyOps, uploadAttachment } = createJiraWrites({
+    jira: async (path, init) => {
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      return turn(() => (path.endsWith("/remotelink") && !init?.method ? links : answer(path, init)));
+    },
+    estimates: () => [],
+    refresh: (...args) => refreshing(...args),
+    workflowPlace: (key) => places[key],
+    ledger,
+  }));
+});
+
+afterEach(() => db.close());
 
 test("R1-D1: a web link Jira already has, added in Jira's UI under another globalId, is not posted again", async () => {
   links = [{ id: 7, globalId: "jira-ui-1", object: { url: "https://a.test/", title: "A" } }];
@@ -49,8 +63,6 @@ test("R1-D1: a web link Jira already has, added in Jira's UI under another globa
 });
 
 // Jira for creates: issues it made, their status, and the links posted between them.
-const moved = new Set<string>(),
-  linked: any[] = [];
 const jiraAnswers = (path: string, init?: RequestInit) => {
   if (path === "/rest/api/3/issue" && init?.method === "POST")
     return { key: `K-${calls.filter((c) => c === "POST /rest/api/3/issue").length + 10}` };
@@ -104,6 +116,48 @@ test("R2-create-D1: one submit makes one Jira issue, however often or however co
   expect(calls.filter((c) => c === "POST /rest/api/3/issue")).toHaveLength(2);
 });
 
+test("two profiles can create independently with the same client ID", async () => {
+  using secondDb = new Database(":memory:");
+  const firstCreate = Promise.withResolvers<void>();
+  const firstAnswer = Promise.withResolvers<{ key: string }>();
+  answer = (path, init) => {
+    if (path === "/rest/api/3/issue" && init?.method === "POST") {
+      firstCreate.resolve();
+      return firstAnswer.promise;
+    }
+    return {};
+  };
+  let secondCreates = 0;
+  const second = createJiraWrites({
+    jira: async (path, init): Promise<any> => {
+      if (path !== "/rest/api/3/issue" || init?.method !== "POST") return {};
+      secondCreates++;
+      expect(JSON.parse(String(init.body)).fields.customfield_302).toBe(2);
+      return { key: "K-12" };
+    },
+    ledger: writeLedger(secondDb),
+    estimates: () => ["customfield_302"],
+    refresh: async () => null,
+    workflowPlace: () => undefined,
+  });
+  const create = {
+    op: "create",
+    client: "shared-id",
+    fields: { summary: "One", project: "K", type: "Task" },
+  } satisfies Op;
+  const first = applyOps("K-NEW", [create]);
+  await firstCreate.promise;
+  try {
+    const estimate = { ...create, fields: { ...create.fields, estimate: 2 } };
+    expect((await second.applyOps("K-NEW", [estimate])).key).toBe("K-12");
+    expect((await second.applyOps("K-NEW", [estimate])).key).toBe("K-12");
+    expect(secondCreates).toBe(1);
+  } finally {
+    firstAnswer.resolve({ key: "K-11" });
+    expect((await first).key).toBe("K-11");
+  }
+});
+
 test("sync D1: a comment whose first send reached Jira is not posted again by a replay, however soon it comes", async () => {
   const { opsFor } = await import("@/shared/jira-ops");
   let posted = 0;
@@ -131,10 +185,9 @@ test("sync D1: a comment whose first send reached Jira is not posted again by a 
   expect(posted).toBe(1);
   expect([one, two, three].map((r) => r.created["local-7"])).toEqual(["10120", "10120", "10120"]);
   // A comment Jira has since lost is posted again.
-  const { JiraError } = await import("./jira");
   answer = (path, init) => {
     if (path === "/rest/api/3/issue/K-1/comment/10120")
-      throw Object.assign(new JiraError("GET", path, 404, "gone"), { status: 404 });
+      throw new JiraError("GET", path, 404, "gone");
     return path === "/rest/api/3/issue/K-1/comment" && init?.method === "POST"
       ? { id: String(10120 + posted++) }
       : {};
@@ -143,7 +196,6 @@ test("sync D1: a comment whose first send reached Jira is not posted again by a 
 });
 
 test("sync review 1: a create, comment or upload Jira took but whose answer was lost is found in Jira by its tag, not sent again", async () => {
-  const { uploadAttachment } = await import("./jira-writes");
   // Jira keeps what it was sent; the answer to each first send never arrives (the server exited, the socket dropped).
   const issues: any[] = [],
     comments: any[] = [],
@@ -278,7 +330,6 @@ test("BJ-352: a refused write whose read of Jira's copy fails names the issue fo
 });
 
 test("a status change answers once Jira has the transition, which goes alone from a status Jira listed transitions for before", async () => {
-  const { JiraError } = await import("./jira");
   places = Object.fromEntries(
     ["K-30", "K-31", "K-32", "K-33", "K-34", "K-35"].map((key) => [key, { project: "10", type: "7", status: "1" }]),
   );
@@ -286,7 +337,7 @@ test("a status change answers once Jira has the transition, which goes alone fro
   answer = (path, init) => {
     if (path === "/rest/api/3/issue/K-33/transitions" && init?.method === "POST" && !refused) {
       refused = true;
-      throw Object.assign(new JiraError("POST", path, 400, "{}"), { status: 400, reason: "not valid" });
+      throw new JiraError("POST", path, 400, '{"errorMessages":["not valid"]}');
     }
     if (path.endsWith("/transitions") && !init?.method)
       return { transitions: [{ id: "31", to: { id: "3" } }, { id: "11", to: { id: "1" } }] };
@@ -409,7 +460,6 @@ const doc = (text: string) => ({
 });
 
 test("sync review 2-1: a lost upload is matched only to a new file no other upload owns, and marked found", async () => {
-  const { uploadAttachment } = await import("./jira-writes");
   const file = new File(["abc"], "b.png");
   const mine = (id: string, created: string) => ({
     id,
@@ -447,7 +497,6 @@ test("sync review 2-1: a lost upload is matched only to a new file no other uplo
 });
 
 test("an upload answers with Jira's attachment and the issue's id from the read before the send: no read after it (BJ-233)", async () => {
-  const { uploadAttachment } = await import("./jira-writes");
   answer = (path) => {
     if (path === "/rest/api/3/issue/K-3/attachments")
       return [{ id: 950, filename: "c.txt", mimeType: "text/plain", size: 4 }];
@@ -470,10 +519,8 @@ test("an upload answers with Jira's attachment and the issue's id from the read 
 });
 
 test("an upload Jira may have taken (no answer in time, a server error, a cut connection) answers retry; one Jira refused says why", async () => {
-  const { uploadAttachment, uploadFailure } = await import("./jira-writes");
-  const { JiraError } = await import("./jira");
   const jiraSays = (status: number, reason: string) =>
-    Object.assign(new JiraError("POST", "/rest/api/3/issue/K-5/attachments", status, ""), { status, reason });
+    new JiraError("POST", "/rest/api/3/issue/K-5/attachments", status, JSON.stringify({ errorMessages: [reason] }));
   const failed = async (error: unknown, client: string) => {
     answer = (path) => {
       if (path === "/rest/api/3/issue/K-5/attachments") throw error;
@@ -555,7 +602,7 @@ test("sync review 2-4: a replayed create sends only the fields edited here and u
       puts.push(JSON.parse(String(init.body)));
       if (refuse) {
         const { JiraError } = require("./jira");
-        throw Object.assign(new JiraError("PUT", path, 400, "{}"), { status: 400, reason: "no" });
+        throw new JiraError("PUT", path, 400, '{"errorMessages":["no"]}');
       }
       return {};
     }
@@ -639,12 +686,8 @@ test("sync review 2-6: reconciliation reads every page of comments and of search
 });
 
 test("sync review 3-1: a create or comment whose answer is lost, or whose reconciling read fails, is sent again, not refused", async () => {
-  const { JiraError } = await import("./jira");
   const gateway = (path: string) =>
-    Object.assign(new JiraError("POST", path, 502, "Bad gateway"), {
-      status: 502,
-      reason: "Bad gateway",
-    });
+    new JiraError("POST", path, 502, "Bad gateway");
   let issues = 0,
     comments = 0,
     searchDown = false;

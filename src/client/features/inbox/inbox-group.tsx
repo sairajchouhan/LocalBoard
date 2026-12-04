@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 /**
  * A row's earlier notifications: Jira's bell folds a group behind "+3 updates from Priya Chopra and others" and expands it
  * to the head and five more, then five at a time. Shown in Linear's look for a folded run of activity (`ActivityHistoryCollapse`): one muted line with the
@@ -32,7 +33,7 @@ function groupQuery(row: InboxItem) {
   return {
     queryKey: ["inbox-group", row.id, row.head],
     queryFn: async ({ pageParam }: { pageParam: string }) => {
-      const res = await fetch(
+      const res = await fetchApi(
         `/api/inbox/group?id=${encodeURIComponent(row.id)}${pageParam ? `&after=${encodeURIComponent(pageParam)}` : ""}`,
       );
       if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? "Could not read Jira notifications.");

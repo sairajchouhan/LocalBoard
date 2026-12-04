@@ -1,6 +1,7 @@
 import { effectiveSettings, get, set, useStore } from "@/client/state/store";
 import { rememberViewDetails, savedViewsKey } from "@/client/state/browser-preferences";
 import { migrateLegacyViews, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
+import { fetchApi } from "@/client/lib/profile";
 export const useActiveView = () =>
   useStore((s) => s.savedViews.find((v) => v.id === s.activeViewId) ?? null);
 export const activeView = () =>
@@ -28,7 +29,7 @@ export const savedViewData = savedViewClient(
     getItem: (key) => localStorage.getItem(key),
     setItem: (key, value) => localStorage.setItem(key, value),
   },
-  (input, init) => fetch(input, init),
+  fetchApi,
 );
 
 export function createViewDraft(
@@ -71,7 +72,7 @@ export function savedViewClient(
   state: ViewState,
   legacyKey: () => string,
   storage: Pick<Storage, "getItem" | "setItem">,
-  request: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
+  request: (input: string, init?: RequestInit) => Promise<Response>,
 ) {
   async function viewRequest<T>(path = "", method = "GET", body?: unknown): Promise<T> {
     const response = await request(`/api/views${path}`, {

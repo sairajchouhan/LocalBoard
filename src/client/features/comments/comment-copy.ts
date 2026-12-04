@@ -1,3 +1,4 @@
+import { apiURL, fetchApi } from "@/client/lib/profile";
 import { normalizeDocument, type AdfDocument, type AdfNode } from "@/shared/document";
 import type { Attachment } from "@/shared/attachment-media";
 
@@ -29,14 +30,14 @@ export async function copyCommentDocument(
       mapped.set(id, local);
       continue;
     }
-    const resolved = await fetch(
+    const resolved = await fetchApi(
       `/api/issues/${encodeURIComponent(source)}/media/${encodeURIComponent(id)}`,
     );
     if (!resolved.ok) throw new Error("Could not resolve a comment attachment");
     const file = (await resolved.json()) as Attachment;
-    if (!file.url?.startsWith(`/api/issues/${encodeURIComponent(source)}/attachments/`))
+    if (!file.url || !apiURL(file.url).startsWith(apiURL(`/api/issues/${encodeURIComponent(source)}/attachments/`)))
       throw new Error("Invalid attachment source");
-    const response = await fetch(file.url);
+    const response = await fetchApi(file.url);
     if (!response.ok) throw new Error("Could not copy the comment attachment");
     pending.push({ id, file: new File([await response.blob()], file.name, { type: file.type }) });
   }

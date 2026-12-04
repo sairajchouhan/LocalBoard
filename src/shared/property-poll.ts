@@ -30,4 +30,4 @@ export type SseDeltaPayload = Extract<PropertyPoll, { kind: "delta" | "unchanged
 };
 
 /** Wire payload delivered over `/api/events`. */
-export type ServerEvent = "changed" | "inbox" | "boards" | "views" | { event: "delta"; data: string };
+export type ServerEvent = "changed" | "inbox" | "boards" | "views" | "user-state" | { event: "delta"; data: string };

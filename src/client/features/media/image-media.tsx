@@ -1,3 +1,4 @@
+import { apiURL } from "@/client/lib/profile";
 import { IconButton } from "@/client/components/button";
 import { Toolbar } from "@/client/components/toolbar";
 import { notifyMedia } from "./media-toast";
@@ -129,7 +130,7 @@ export function ImageMedia({
       <img
         data-attachment-id={file.id}
         alt={file.name}
-        src={displayURL}
+        src={apiURL(displayURL)}
         loading="lazy"
         referrerPolicy="no-referrer"
         className="media-visual block w-full rounded-md"
@@ -211,7 +212,7 @@ export function ImageMedia({
             actions.mediaEdit(issueKey, id, {
               ...edit,
               comments,
-              ...(file.url.startsWith("blob:") ? {} : { src: file.url }),
+              ...(file.url.startsWith("blob:") ? {} : { src: apiURL(file.url) }),
             })
           }
           close={() => {

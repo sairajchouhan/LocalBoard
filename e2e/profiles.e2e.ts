@@ -1,0 +1,93 @@
+import { expect, test } from "@playwright/test";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+test("one installed runtime isolates Jira profiles and survives a restart", async ({ page, request, browser }) => {
+  test.setTimeout(90_000);
+  const bundle = mkdtempSync(".e2e-profiles-");
+  const home = mkdtempSync(join(tmpdir(), "localboard-profiles-"));
+  const children: ReturnType<typeof spawn>[] = [];
+  const start = async () => {
+    const child = spawn("bun", [join(bundle, "profile-server.js")], {
+      env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, NODE_ENV: "production" },
+      stdio: ["pipe", "pipe", "inherit"],
+    });
+    children.push(child);
+    let output = "";
+    const origin = await new Promise<string>((resolve, reject) => {
+      child.stdout?.on("data", (chunk: Buffer) => {
+        output += chunk.toString();
+        const url = output.match(/localboard on (http:\/\/127\.0\.0\.1:\d+)/)?.[1];
+        if (url) resolve(url);
+      });
+      child.once("error", reject);
+      child.once("exit", (code) => reject(new Error(`Localboard exited before startup (${code})`)));
+    });
+    return { origin, child, writes: () => [...output.matchAll(/FIXTURE_WRITE (\w+)/g)].map((match) => match[1]) };
+  };
+  const stop = (child: ReturnType<typeof spawn>) => new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    child.once("exit", () => resolve());
+    child.kill();
+  });
+  try {
+    execFileSync("bun", ["scripts/build-server.ts", "e2e/profile-server.ts", bundle], { stdio: "inherit" });
+    const { origin, child, writes } = await start();
+    await page.goto(origin);
+    await expect(page.getByRole("heading", { name: "Localboard" })).toBeVisible();
+
+    const setup = async (prefix: string, name: string, writes: boolean) => {
+      const response = await request.post(`${origin}${prefix}/setup/complete`, {
+        data: {
+          site: `https://${name}.example.test`, email: `${name}@example.test`,
+          token: `fixture-${name}`, boards: [1], writes,
+        },
+      });
+      expect(response.ok(), await response.text()).toBeTruthy();
+    };
+    await setup("/api", "work", false);
+    const created = await request.post(`${origin}/api/profiles`, { data: { name: "Personal" } });
+    expect(created.status()).toBe(201);
+    const { id } = await created.json();
+    const personalApi = `/api/p/${id}`;
+    await setup(personalApi, "personal", true);
+    const client = async (prefix: string) => (await request.get(`${origin}${prefix}/client`)).json();
+    expect(await client("/api")).toMatchObject({ profileId: "default", user: { name: "Work" }, writable: false });
+    expect(await client(personalApi)).toMatchObject({ profileId: id, user: { name: "Personal" }, writable: true });
+    expect((await request.get(`${origin}/api/p/missing/client`)).status()).toBe(404);
+
+    await page.goto(origin);
+    await expect(page.getByText("Work issue", { exact: true })).toBeVisible();
+    const independent = await browser.newPage();
+    try {
+      await independent.goto(origin);
+      await expect(independent.getByText("Work issue", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: /switch profile/i }).click();
+      await page.getByText("Personal", { exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/p/${id}(?:/|$)`));
+      await expect(page.getByText("Personal issue", { exact: true })).toBeVisible();
+      await expect(independent.getByText("Work issue", { exact: true })).toBeVisible();
+    } finally {
+      await independent.close();
+    }
+
+    const edit = { ops: [{ op: "fields", fields: { summary: "Personal edit" } }], settle: false };
+    expect((await request.post(`${origin}/api/issues/TEST-1/ops`, { data: edit })).status()).toBe(403);
+    const accepted = await request.post(`${origin}${personalApi}/issues/TEST-1/ops`, { data: edit });
+    expect(accepted.ok(), await accepted.text()).toBeTruthy();
+    await expect.poll(writes).toEqual(["Personal"]);
+
+    await stop(child);
+    const restarted = await start();
+    const saved = await request.get(`${restarted.origin}/api/profiles`);
+    expect(await saved.json()).toMatchObject({ profiles: [{ id: "default" }, { id }] });
+    const after = await request.get(`${restarted.origin}${personalApi}/client`);
+    expect(await after.json()).toMatchObject({ profileId: id, user: { name: "Personal" } });
+  } finally {
+    await Promise.all(children.map(stop));
+    rmSync(bundle, { force: true, recursive: true });
+    rmSync(home, { force: true, recursive: true });
+  }
+});

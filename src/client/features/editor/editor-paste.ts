@@ -1,3 +1,4 @@
+import { fetchApi, profileId, profileOf, routePath } from "@/client/lib/profile";
 /* Paste, as Linear's editor does it (startup-root `pasteHandler`, `pastedContent`, `tsvTablePaste`, `externalImagePaste`,
  * `largeClipboardTextUpload`, `contentLengthValidator`; EditorComponent `linkPaste`). One plugin owns every paste rule. */
 import { Marked } from "marked";
@@ -149,7 +150,9 @@ export function issueKeyOf(url: string, site: string, origin: string): string | 
     const u = new URL(url),
       key =
         (site && u.origin === new URL(site).origin && /^\/browse\/([^/]+)\/?$/.exec(u.pathname)?.[1]) ||
-        (u.origin === origin ? u.searchParams.get("issue") : null);
+        (u.origin === origin && (profileOf(u.pathname) ?? profileId) === profileId
+          ? u.searchParams.get("issue") ?? /^\/issue\/([^/]+)/.exec(routePath(u.pathname))?.[1]
+          : null);
     return key && /^[A-Z][A-Z\d_]*-\d+$/.test(key) ? key : null;
   } catch {
     return null;
@@ -321,7 +324,7 @@ const GOOGLE_DOCS = [
 /** An image the pasted HTML showed, as a file: data URLs directly, web images through the server (most hosts send no CORS headers). */
 async function imageFile(src: string): Promise<File | null> {
   try {
-    const response = await fetch(src.startsWith("data:") ? src : `/api/remote-image?${new URLSearchParams({ url: src })}`);
+    const response = await fetchApi(src.startsWith("data:") ? src : `/api/remote-image?${new URLSearchParams({ url: src })}`);
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok || !type.startsWith("image/")) return null;
     const name = src.startsWith("data:") ? "" : decodeURIComponent(new URL(src).pathname.split("/").pop() ?? "");

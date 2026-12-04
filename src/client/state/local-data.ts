@@ -1,3 +1,4 @@
+import { apiURL } from "@/client/lib/profile";
 import {
   activityFields,
   getIssueField,
@@ -533,7 +534,7 @@ export class LocalDatabase {
     let missing = 0;
     for (const issue of new Set(issues))
       for (const attachment of issue?.attachments ?? []) {
-        if (attachment.url?.startsWith("/api/issues/")) continue;
+        if (attachment.url && apiURL(attachment.url).startsWith(apiURL("/api/issues/"))) continue;
         const url = await this.fileURL(attachment.id);
         attachment.url = url ?? "";
         if (!url) {
@@ -662,11 +663,19 @@ export class LocalDatabase {
   }
   async addFiles(files: File[]): Promise<NonNullable<Issue["attachments"]>> {
     if (!this.writable) throw new Error("Local storage is read-only");
-    const entries = files.map((file) => ({ file, id: crypto.randomUUID() })),
-      tx = this.db.transaction("files", "readwrite"),
+    // Store plain ArrayBuffer records instead of Blob/File objects: WebKit/WKWebView
+    // aborts IndexedDB transactions when structured-cloning Blob/File handles directly.
+    const entries = await Promise.all(
+      files.map(async (file) => ({
+        file,
+        stored: await encodeStoredFile(file),
+        id: crypto.randomUUID(),
+      })),
+    );
+    const tx = this.db.transaction("files", "readwrite"),
       done = completed(tx);
     try {
-      for (const { file, id } of entries) tx.objectStore("files").put(file, id);
+      for (const { stored, id } of entries) tx.objectStore("files").put(stored, id);
       await done;
     } catch (error) {
       try {
@@ -685,25 +694,27 @@ export class LocalDatabase {
     return (await this.addFiles([file]))[0]!;
   }
   async retainFile(id: string, file: Blob): Promise<void> {
+    const stored = await encodeStoredFile(file);
     const tx = this.db.transaction("files", "readwrite"),
       done = completed(tx);
-    tx.objectStore("files").put(file, id);
+    tx.objectStore("files").put(stored, id);
     await done;
   }
   /** The file as it was kept, with its name and type. */
   async file(id: string): Promise<Blob | undefined> {
     const tx = this.db.transaction("files", "readonly"),
       done = completed(tx),
-      [file] = await Promise.all([request(tx.objectStore("files").get(id)), done]);
-    return file instanceof Blob ? file : undefined;
+      [raw] = await Promise.all([request(tx.objectStore("files").get(id)), done]);
+    return decodeStoredFile(raw);
   }
   async fileURL(id: string): Promise<string | undefined> {
     const cached = this.urls.get(id);
     if (cached) return cached;
     const tx = this.db.transaction("files", "readonly"),
       done = completed(tx),
-      [file] = await Promise.all([request(tx.objectStore("files").get(id)), done]);
-    if (!(file instanceof Blob)) return;
+      [raw] = await Promise.all([request(tx.objectStore("files").get(id)), done]);
+    const file = decodeStoredFile(raw);
+    if (!file) return;
     const url = URL.createObjectURL(localFileBlob(file));
     this.urls.set(id, url);
     return url;
@@ -723,13 +734,55 @@ export class LocalDatabase {
       request(store.getAll()),
       done,
     ]);
-    return files.flatMap((blob, index) =>
-      blob instanceof Blob ? [{ id: String(keys[index]), blob }] : [],
-    );
+    return files.flatMap((raw, index) => {
+      const blob = decodeStoredFile(raw);
+      return blob ? [{ id: String(keys[index]), blob }] : [];
+    });
   }
   close() {
     for (const url of this.urls.values()) URL.revokeObjectURL(url);
     this.urls.clear();
     this.db.close();
   }
+}
+
+type StoredFileRecord = {
+  bytes: ArrayBuffer;
+  name?: string;
+  type: string;
+  lastModified?: number;
+};
+
+async function encodeStoredFile(file: Blob): Promise<StoredFileRecord> {
+  const bytes = await file.arrayBuffer();
+  return file instanceof File
+    ? { bytes, name: file.name, type: file.type, lastModified: file.lastModified }
+    : { bytes, type: file.type };
+}
+
+function decodeStoredFile(raw: unknown): Blob | undefined {
+  if (raw instanceof Blob) return raw;
+  if (!raw || typeof raw !== "object" || !("bytes" in raw)) return undefined;
+  const { bytes, name, type, lastModified } = raw as {
+    bytes: unknown;
+    name?: unknown;
+    type?: unknown;
+    lastModified?: unknown;
+  };
+  let data: BlobPart;
+  if (bytes instanceof ArrayBuffer) {
+    data = bytes;
+  } else if (ArrayBuffer.isView(bytes)) {
+    data = new Uint8Array(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength);
+  } else {
+    return undefined;
+  }
+  const mime = typeof type === "string" ? type : "";
+  if (typeof name === "string" && name.length > 0) {
+    return new File([data], name, {
+      type: mime,
+      lastModified: typeof lastModified === "number" ? lastModified : undefined,
+    });
+  }
+  return new Blob([data], { type: mime });
 }

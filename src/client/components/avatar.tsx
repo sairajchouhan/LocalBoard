@@ -1,6 +1,7 @@
 import { type User } from "@/shared/issue-model";
 import { useState } from "react";
 import { avatarSrc } from "@/shared/avatar-proxy";
+import { apiURL } from "@/client/lib/profile";
 import { initialOf } from "@/shared/person-name";
 
 
@@ -37,7 +38,7 @@ export function Avatar({ user, size = 20, title }: { user: User | null; size?: n
       {state !== "loaded" && initial}
       {user.avatar && state !== "broken" && (
         <img
-          src={avatarSrc(user.avatar)}
+          src={apiURL(avatarSrc(user.avatar) ?? user.avatar)}
           onLoad={() => setState("loaded")}
           onError={() => setState("broken")}
           alt=""

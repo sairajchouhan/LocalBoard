@@ -1,3 +1,4 @@
+import { apiURL, fetchApi } from "@/client/lib/profile";
 import { Button, ButtonLink } from "@/client/components/button";
 import { EmptyState, LoadingState } from "@/client/components/empty-state";
 import { Text } from "@/client/components/text";
@@ -127,7 +128,7 @@ function LoadedMedia({
     if (local || external || !issueKey || !id) return;
     const abort = new AbortController();
     const remoteFile = async () => {
-      const response = await fetch(`/api/issues/${encodeURIComponent(issueKey)}/media/${encodeURIComponent(id)}`, {
+      const response = await fetchApi(`/api/issues/${encodeURIComponent(issueKey)}/media/${encodeURIComponent(id)}`, {
         signal: abort.signal,
       });
       if (!response.ok)
@@ -137,7 +138,7 @@ function LoadedMedia({
             : "Could not load attachment",
         );
       const file = (await response.json()) as Attachment;
-      if (!file.url?.startsWith(`/api/issues/${encodeURIComponent(issueKey)}/attachments/`))
+      if (!file.url || !apiURL(file.url).startsWith(apiURL(`/api/issues/${encodeURIComponent(issueKey)}/attachments/`)))
         throw new Error("Invalid attachment source");
       return file;
     };
@@ -231,7 +232,7 @@ function LoadedMedia({
           key={file.url}
           data-attachment-id={file.id}
           aria-label={file.name}
-          src={file.url}
+          src={apiURL(file.url)}
           controls
           preload="metadata"
           className="w-full"

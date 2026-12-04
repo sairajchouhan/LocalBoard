@@ -1,9 +1,9 @@
 import { createJiraOptions } from "./jira-options";
-import { viewRepository } from "./view-repository";
+import { openUserData } from "./user-state";
 import { Database } from "bun:sqlite";
-import { jira, JiraError } from "./jira";
+import { JiraError, type JiraRequest } from "./jira";
 import { jiraProblem } from "./jira-problem";
-import { boardFromInput, boardProject, withoutAddedBoard } from "./config";
+import { boardFromInput, boardProject, withoutAddedBoard, type Configuration } from "./config";
 import type { Board } from "@/shared/issue-model";
 import type { ServerEvent, SseDeltaPayload } from "@/shared/property-poll";
 import { detailCache } from "./detail-cache";
@@ -14,7 +14,6 @@ import { createPropertyCache } from "./property-cache";
 import { propertyFeed } from "./property-feed";
 import { createClientProfile } from "./client-profile";
 import { createMediaCaches } from "./media-caches";
-import { cachePath, saveAddedBoard, serverAuth } from "./server-config";
 import { threadParent } from "@/shared/jira-ops";
 import {
   issueProjection,
@@ -23,8 +22,6 @@ import {
   remoteLinkData,
   watcherList,
 } from "./issue-projection";
-import { serverConfiguration } from "./server-config";
-import { unseenChanged } from "./notifications";
 import { writeLedger } from "./write-ledger";
 import { createNotificationActivity } from "./notification-activity";
 import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
@@ -43,716 +40,722 @@ import {
   SYNC_POLICY as POLICY,
 } from "./sync-scheduler";
 
-const configuration = serverConfiguration();
-// `bun --hot` re-runs this module on every edit; the loops and the open tabs live on globalThis so they survive it.
-const g = globalThis as {
-  syncing?: boolean;
-  live?: { clients: Set<Client>; wake: () => void; wakeInbox: () => void; wakeOpen: () => void };
-  boards?: number[];
-};
-/** Live: a board added in the app joins it, and the sync loop (which outlives a hot reload) reads the same array. */
-export const BOARDS = (g.boards ??= []);
-for (const b of configuration.boards) if (!BOARDS.includes(b)) BOARDS.push(b);
-/** Set by `start`, from the site's fields. */
-let projection: IssueProjection;
-/** The site's story point field IDs, the preferred one first. Set by `start`. */
-export let ESTIMATES: string[] = [];
-const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
-const SSE_DELTA_MAX_KEYS = 25;
-const PAGE = 100;
-const PARALLEL = 4;
+import type { saveAddedBoard as saveBoard } from "./server-config";
 
-// Every loop's timing is `POLICY` (sync-scheduler.ts); sync-simulator.ts counts an hour of its calls against the old timings.
-const boardSchedule = createBoardSchedule(POLICY);
-const inboxBackoff = createBackoff(POLICY.inboxBackoffMs, POLICY.inboxIdleMs);
-const openSchedule = createOpenIssueSchedule(undefined, POLICY.openIssueBackoffMs, POLICY.remoteLinkCadenceMs);
-const telemetry = createSyncTelemetry();
+export function createMirror({ configuration, jira, cacheFile, userFile, saveAddedBoard, unseenChanged }: {
+  configuration: Configuration;
+  jira: JiraRequest;
+  cacheFile: string;
+  userFile: string;
+  saveAddedBoard: typeof saveBoard;
+  unseenChanged: () => Promise<boolean>;
+}) {
+  const BOARDS = [...configuration.boards];
+  /** Set by `start`, from the site's fields. */
+  let projection: IssueProjection;
+  /** The site's story point field IDs, the preferred one first. Set by `start`. */
+  let ESTIMATES: string[] = [];
+  const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
+  const SSE_DELTA_MAX_KEYS = 25;
+  const PAGE = 100;
+  const PARALLEL = 4;
 
-const db = new Database(cachePath(), { create: true, strict: true });
-// Every open tab re-reads the views when one changes; `notify` is defined below and only runs after a write.
-export const views = viewRepository(db, () => notify("views"));
-db.run("PRAGMA journal_mode = WAL");
-db.run("PRAGMA cache_size = -2000");
-/** Issues and the boards that hold them (an issue is on every board whose filter holds it). */
-const store = issueStore(db);
-/** Bumped when every board needs a full sync on its next turn: "5" came with per-board membership, whose migration kept only
- *  the last board's claim to a shared issue. */
-const FIELDS = "5";
-db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
-// Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
-db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
-const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
-export const ledger = writeLedger(db);
-export const notificationActivity = createNotificationActivity(db);
-export const inboxEnrichment = createInboxEnrichmentStore(db);
+  // Every loop's timing is `POLICY` (sync-scheduler.ts); sync-simulator.ts counts an hour of its calls against the old timings.
+  const boardSchedule = createBoardSchedule(POLICY);
+  const inboxBackoff = createBackoff(POLICY.inboxBackoffMs, POLICY.inboxIdleMs);
+  const openSchedule = createOpenIssueSchedule(undefined, POLICY.openIssueBackoffMs, POLICY.remoteLinkCadenceMs);
+  const telemetry = createSyncTelemetry();
 
-const getMeta = (k: string) =>
-  db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
-const setMeta = (k: string, v: string) =>
-  db.query("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(k, v);
-const pullRequestMirror = createPullRequestMirror({
-  db,
-  store,
-  jira,
-  projectIssue: (raw) => projection.slim(raw),
-  meta: { get: getMeta, set: setMeta },
-  cadence: () => {
-    const active = hasActiveClients();
-    return { prProbeMs: cadence(POLICY.prProbeMs, active), githubPollMs: cadence(POLICY.githubPollMs, active) };
-  },
-  githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
-  notify: () => notify(),
-  onProbe: () => telemetry.recordJira("prProbe"),
-});
-const source = JSON.stringify({ site: configuration.site, email: configuration.email });
-if (getMeta("source") && getMeta("source") !== source)
-  throw new Error(
-    "This cache belongs to another Jira site or account. Choose a different JIRA_CACHE or rerun setup.",
-  );
-setMeta("source", source);
-/** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
- *  is kept on none. */
-const saveContent = (raw: any) => {
-  store.put({ key: raw.key, slim: pullRequestMirror.project(raw, store.boardsOf(raw.key)), full: raw });
-  propertyCache.issueChanged();
-};
-const boardWrites = { see: store.see, updated: store.updated, saveContent };
-const save = db.transaction((board: number, issues: Parameters<typeof saveBoardPage>[1], seen: number, skipUnchanged = false) =>
-  saveBoardPage(boardWrites, issues, { board, seen, skipUnchanged }),
-);
+  const db = new Database(cacheFile, { create: true, strict: true });
+  // Every open tab re-reads the views when one changes; `notify` is defined below and only runs after a write.
+  db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA cache_size = -2000");
+  /** Issues and the boards that hold them (an issue is on every board whose filter holds it). */
+  const store = issueStore(db);
+  /** Bumped when every board needs a full sync on its next turn: "5" came with per-board membership, whose migration kept only
+   *  the last board's claim to a shared issue. */
+  const FIELDS = "5";
+  db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+  // Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
+  db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
+  const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
+  const ledger = writeLedger(db);
+  const notificationActivity = createNotificationActivity(db);
+  const inboxEnrichment = createInboxEnrichmentStore(db);
 
-/** Whether the mirror has the issue, reading it from Jira the first time something asks for it by key (kept-issues.ts). */
-const kept = keptIssues({
-  has: (key) => !!store.updated(key),
-  read: (key) => jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`),
-  save: saveContent,
-});
-
-const page = (board: number, jql: string, startAt: number) =>
-  jira(
-    `/rest/agile/1.0/board/${board}/issue?` +
-      new URLSearchParams({
-        jql,
-        fields: projection.fields,
-        startAt: String(startAt),
-        maxResults: String(PAGE),
-      }),
-  );
-
-/** A board's columns and Jira project: its configuration lists status ids only; names and categories come from the status list.
- *  The project is the board's location (null for a board kept in a user's space): what an empty board creates in, and whose
- *  issue types the options list. */
-async function boardColumns(board: number) {
-  const [config, statuses] = await Promise.all([
-    jira(`/rest/agile/1.0/board/${board}/configuration`),
-    jira<any[]>("/rest/api/3/status"),
-  ]);
-  const byId = new Map(
-    statuses.map((s) => [s.id, { id: s.id, name: s.name, category: s.statusCategory.key }]),
-  );
-  const columns = config.columnConfig.columns.map((c: any) => ({
-    name: c.name,
-    statuses: c.statuses.map(
-      (s: any) => byId.get(s.id) ?? { id: s.id, name: s.id, category: "indeterminate" },
-    ),
-  }));
-  return { id: board, name: config.name, columns, project: boardProject(config.location) };
-}
-
-/** While a first sync streams in, open tabs re-read the mirror at most this often. */
-const STREAM_NOTIFY_MS = 2_000;
-/** Full syncs under way, by board: the loop never starts a second read of a board one is still reading. */
-const fullSyncs = new Map<number, Promise<void>>();
-/** Reads every issue on the board and sweeps out the ones it no longer holds. `shown` runs once the first page and the
- *  board's columns are in: on the board's first sync it shows then, and the rest streams into open tabs (BJ-338). */
-function fullSync(board: number, shown?: () => void) {
-  const run = readFullBoard(board, shown).finally(() => fullSyncs.delete(board));
-  fullSyncs.set(board, run);
-  return run;
-}
-async function readFullBoard(board: number, shown?: () => void) {
-  const t0 = Date.now(),
-    first = !getMeta(`full:${board}`);
-  // Newest keys first keeps recent active tickets ahead of archived history, and stays stable across parallel startAt pages.
-  const jql = "ORDER BY key DESC";
-  // On a board's first sync, load the 100 most recently updated active (non-Done) issues right away so the user lands in
-  // their space immediately with minimal layout shift while older/Done history streams in the background.
-  const priorityJql = "statusCategory != Done ORDER BY updated DESC";
-  let streamed = 0;
-  const { total } = await readWholeBoard({
-    page: (startAt) => page(board, jql, startAt),
-    priorityFirstPage: first ? () => page(board, priorityJql, 0) : undefined,
-    columns: () => boardColumns(board),
-    save: (issues) => save(board, issues, t0),
-    shown: (columns, progress) => {
-      setMeta(`config:${board}`, JSON.stringify(columns));
-      boardSync.set(board, { ...boardSync.get(board), progress });
-      if (first) notify("boards");
-      shown?.();
+  const getMeta = (k: string) =>
+    db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
+  const setMeta = (k: string, v: string) =>
+    db.query("INSERT OR REPLACE INTO meta VALUES (?, ?)").run(k, v);
+  const pullRequestMirror = createPullRequestMirror({
+    db,
+    store,
+    jira,
+    projectIssue: (raw) => projection.slim(raw),
+    meta: { get: getMeta, set: setMeta },
+    cadence: () => {
+      const active = hasActiveClients();
+      return { prProbeMs: cadence(POLICY.prProbeMs, active), githubPollMs: cadence(POLICY.githubPollMs, active) };
     },
-    landed: (progress) => {
-      boardSync.set(board, { ...boardSync.get(board), progress: { ...progress } });
-      if (!first || Date.now() - streamed < STREAM_NOTIFY_MS) return;
-      streamed = Date.now();
-      notify();
-    },
-    pageSize: PAGE,
-    parallel: PARALLEL,
+    githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
+    notify: () => notify(),
+    onProbe: () => telemetry.recordJira("prProbe"),
   });
-  const gone = store.sweep(board, t0);
-  boardSync.set(board, { ...boardSync.get(board), progress: undefined });
-  setMeta(`full:${board}`, String(t0));
-  setMeta(`inc:${board}`, String(t0));
-  setMeta(`fields:${board}`, FIELDS);
-  console.log(`[sync] board ${board}: full, ${total} issues, ${gone} removed, ${Date.now() - t0}ms`);
-}
-
-/** Fetch issues updated since the last sync (with a minute of overlap). Returns the keys that actually changed. */
-async function incrementalSync(board: number): Promise<string[]> {
-  const t0 = Date.now();
-  const since = Number(getMeta(`inc:${board}`));
-  const skipUnchanged = getMeta(`fields:${board}`) === FIELDS;
-  // Relative minutes avoid JQL's profile-timezone date parsing; +1 minute of overlap.
-  const jql = `updated >= -${Math.ceil((t0 - since) / 60_000) + 1}m ORDER BY key ASC`;
-  const keys: string[] = [];
-  for (let s = 0, total = 1; s < total; s += PAGE) {
-    telemetry.recordJira("board");
-    const p = await page(board, jql, s);
-    total = p.total;
-    keys.push(...save(board, p.issues, t0, skipUnchanged));
-  }
-  setMeta(`inc:${board}`, String(t0));
-  return keys;
-}
-
-const probed = new Map<number, number>();
-/** Returns whether the mirror changed. */
-async function syncBoard(board: number) {
-  // A board added in the app is still streaming in: its own read tells open tabs.
-  if (fullSyncs.has(board)) return false;
-  const lastFull = Number(getMeta(`full:${board}`) ?? 0);
-  if (getMeta(`fields:${board}`) !== FIELDS || Date.now() - lastFull > FULL_SYNC_EVERY_MS)
-    return (await fullSync(board), true);
-  // A board mirrored before its project was kept reads its configuration again, once.
-  if (!("project" in (JSON.parse(getMeta(`config:${board}`) ?? "{}") as object)))
-    setMeta(`config:${board}`, JSON.stringify(await boardColumns(board)));
-  const keys = await incrementalSync(board);
-  if (keys.length) console.log(`[sync] board ${board}: ${keys.join(" ")}`);
-  if (Date.now() - (probed.get(board) ?? 0) < cadence(POLICY.probeMs, hasActiveClients())) return keys.length > 0;
-  probed.set(board, Date.now());
-  // Jira has no feed of deleted issues. A board holding fewer issues than the mirror lost some (deleted or moved off it): resync it.
-  telemetry.recordJira("probe");
-  const { total } = await jira<{ total: number }>(
-    `/rest/agile/1.0/board/${board}/issue?maxResults=1&fields=key`,
-  );
-  if (total < store.count(board)) return (await fullSync(board), true);
-  return keys.length > 0;
-}
-
-/** Per board: why the last sync failed, in words (jira-problem.ts), and a full sync's progress while it reads. */
-const boardSync = new Map<number, { error?: string; progress?: { loaded: number; total: number } }>();
-/** Records a board's sync outcome; open tabs re-read the health when the error appears, changes or clears. */
-function recordSync(board: number, error?: unknown) {
-  const before = boardSync.get(board)?.error,
-    after = error === undefined ? undefined : jiraProblem(error, configuration.site, board);
-  boardSync.set(board, { ...boardSync.get(board), error: after });
-  if (before !== after) notify();
-}
-/** What the app shows about syncing (board-sync.ts `syncHealthOf`). */
-export const syncHealth = () =>
-  syncHealthOf(
-    BOARDS.map((id) => ({ id, ...boardSync.get(id) })),
-    (board) => !!getMeta(`full:${board}`),
-  );
-
-const feed = propertyFeed({
-  store,
-  read: (run) => db.transaction(run)(),
-  boards: () => BOARDS,
-  pending: () => propertyCache.pending,
-  sync: syncHealth,
-  onBootCache: (hit) => telemetry.recordBootCache(hit),
-});
-export const { issues, streamIssues } = feed;
-export const properties = (after?: number) => {
-  telemetry.recordHttpPoll();
-  return feed.poll(after);
-};
-export const searchText = () => store.searchText(BOARDS);
-
-type Client = { issue?: string; active?: boolean; send: (event?: ServerEvent) => void };
-const live = (g.live ??= { clients: new Set(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} });
-const hasActiveClients = () => {
-  for (const client of live.clients) if (client.active !== false) return true;
-  return false;
-};
-const openIssueKeys = () => new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])));
-function wakeHot(issueKey?: string, immediateOpen = false) {
-  boardSchedule.heat(true);
-  openSchedule.heat(issueKey, immediateOpen);
-  live.wake();
-  live.wakeOpen();
-}
-/** When the last visible tab, and the last tab, left: one connecting soon after is the same tab reopening its event stream (an
- *  issue panel switch, or a moment away). */
-let lastActiveGoneAt = 0,
-  lastClientGoneAt = 0;
-function sleepWakeable(ms: number, assign: (wake: () => void) => void) {
-  return new Promise<void>((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    assign(done);
-  });
-}
-export const syncStats = () => {
-  let activeClients = 0;
-  for (const client of live.clients) if (client.active !== false) activeClients++;
-  return telemetry.snapshot({
-    boardDelayMs: boardSchedule.delay(BOARDS, activeClients > 0),
-    activeClients,
-    openIssues: openIssueKeys().size,
-  });
-};
-/** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast right after activity and backs
- *  off when quiet; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
-export function watch(client: Client) {
-  const now = Date.now(),
-    hadClients = live.clients.size > 0,
-    hadActive = hasActiveClients(),
-    active = client.active !== false,
-    returning = active && connectHeats(POLICY, { hadActive, lastActiveGoneAt, now });
-  live.clients.add(client);
-  if (returning) wakeHot(client.issue);
-  else if (active) {
-    // The same tab reopened its stream (an issue panel switch): only the new issue is checked sooner, and a board left waiting on
-    // the no-tab delay in between waits no longer than with a visible tab.
-    openSchedule.heat(client.issue);
-    live.wakeOpen();
-    if (!hadActive) {
-      boardSchedule.activate();
-      live.wake();
-    }
-  }
-  if (connectWakesInbox(POLICY, { hadClients, lastClientGoneAt, now }) || (returning && !hadActive && POLICY.returnWakesInbox)) {
-    inboxBackoff.heat();
-    live.wakeInbox();
-  }
-  return () => {
-    live.clients.delete(client);
-    if (active && !hasActiveClients()) lastActiveGoneAt = Date.now();
-    if (!live.clients.size) lastClientGoneAt = Date.now();
+  const source = JSON.stringify({ site: configuration.site, email: configuration.email });
+  if (getMeta("source") && getMeta("source") !== source)
+    throw new Error(
+      "This cache belongs to another Jira site or account. Choose a different JIRA_CACHE or rerun setup.",
+    );
+  setMeta("source", source);
+  const userData = openUserData(userFile, cacheFile, db, (kind) => notify(kind));
+  const views = userData.views;
+  /** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
+   *  is kept on none. */
+  const saveContent = (raw: any) => {
+    store.put({ key: raw.key, slim: pullRequestMirror.project(raw, store.boardsOf(raw.key)), full: raw });
+    propertyCache.issueChanged();
   };
-}
-let lastBroadcastRev = store.revision().revision;
-/** Tells every connected tab the mirror or inbox changed. Small mirror deltas stream directly in the SSE frame so tabs apply
- *  them without an extra HTTP round-trip; large bursts fall back to a bare "changed" ping. */
-const notify = (kind?: "inbox" | "boards" | "views") => {
-  if (kind) {
-    for (const client of live.clients) client.send(kind);
-    return;
-  }
-  const prevRevision = lastBroadcastRev;
-  const poll = feed.poll(prevRevision);
-  lastBroadcastRev = poll.revision;
-  if (!hasActiveClients()) return;
-  const deltaSize = poll.kind === "delta" ? Object.keys(poll.entries).length + poll.removed.length : Infinity;
-  let event: ServerEvent;
-  if (poll.kind === "unchanged" || (poll.kind === "delta" && deltaSize <= SSE_DELTA_MAX_KEYS)) {
-    const payload: SseDeltaPayload = { ...poll, prevRevision };
-    event = { event: "delta", data: JSON.stringify(payload) };
-    telemetry.recordSseDelta();
-  } else {
-    event = "changed";
-    telemetry.recordSseFallback();
-  }
-  for (const client of live.clients) {
-    if (client.active !== false) client.send(event);
-  }
-};
+  const boardWrites = { see: store.see, updated: store.updated, saveContent };
+  const save = db.transaction((board: number, issues: Parameters<typeof saveBoardPage>[1], seen: number, skipUnchanged = false) =>
+    saveBoardPage(boardWrites, issues, { board, seen, skipUnchanged }),
+  );
 
-async function loop() {
-  for (;;) {
-    const due = boardSchedule.due(BOARDS);
-    const changed = await Promise.all(
-      due.map(async (b) => {
-        const synced = await syncBoard(b).then(
-          (changed) => (recordSync(b), changed),
-          (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
-        );
-        const prs = await pullRequestMirror.refreshBoard(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
-        return synced || prs;
-      }),
+  /** Whether the mirror has the issue, reading it from Jira the first time something asks for it by key (kept-issues.ts). */
+  const kept = keptIssues({
+    has: (key) => !!store.updated(key),
+    read: (key) => jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`),
+    save: saveContent,
+  });
+
+  const page = (board: number, jql: string, startAt: number) =>
+    jira(
+      `/rest/agile/1.0/board/${board}/issue?` +
+        new URLSearchParams({
+          jql,
+          fields: projection.fields,
+          startAt: String(startAt),
+          maxResults: String(PAGE),
+        }),
     );
-    const anyChanged = changed.includes(true);
-    boardSchedule.record(due.map((b, i) => [b, changed[i]!] as const), hasActiveClients());
-    if (anyChanged) notify();
-    pullRequestMirror.poll(anyChanged);
-    void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
-    await sleepWakeable(boardSchedule.msUntilNext(BOARDS), (wake) => {
-      live.wake = wake;
+
+  /** A board's columns and Jira project: its configuration lists status ids only; names and categories come from the status list.
+   *  The project is the board's location (null for a board kept in a user's space): what an empty board creates in, and whose
+   *  issue types the options list. */
+  async function boardColumns(board: number) {
+    const [config, statuses] = await Promise.all([
+      jira(`/rest/agile/1.0/board/${board}/configuration`),
+      jira<any[]>("/rest/api/3/status"),
+    ]);
+    const byId = new Map(
+      statuses.map((s) => [s.id, { id: s.id, name: s.name, category: s.statusCategory.key }]),
+    );
+    const columns = config.columnConfig.columns.map((c: any) => ({
+      name: c.name,
+      statuses: c.statuses.map(
+        (s: any) => byId.get(s.id) ?? { id: s.id, name: s.id, category: "indeterminate" },
+      ),
+    }));
+    return { id: board, name: config.name, columns, project: boardProject(config.location) };
+  }
+
+  /** While a first sync streams in, open tabs re-read the mirror at most this often. */
+  const STREAM_NOTIFY_MS = 2_000;
+  /** Full syncs under way, by board: the loop never starts a second read of a board one is still reading. */
+  const fullSyncs = new Map<number, Promise<void>>();
+  /** Reads every issue on the board and sweeps out the ones it no longer holds. `shown` runs once the first page and the
+   *  board's columns are in: on the board's first sync it shows then, and the rest streams into open tabs (BJ-338). */
+  function fullSync(board: number, shown?: () => void) {
+    const run = readFullBoard(board, shown).finally(() => fullSyncs.delete(board));
+    fullSyncs.set(board, run);
+    return run;
+  }
+  async function readFullBoard(board: number, shown?: () => void) {
+    const t0 = Date.now(),
+      first = !getMeta(`full:${board}`);
+    // Newest keys first keeps recent active tickets ahead of archived history, and stays stable across parallel startAt pages.
+    const jql = "ORDER BY key DESC";
+    // On a board's first sync, load the 100 most recently updated active (non-Done) issues right away so the user lands in
+    // their space immediately with minimal layout shift while older/Done history streams in the background.
+    const priorityJql = "statusCategory != Done ORDER BY updated DESC";
+    let streamed = 0;
+    const { total } = await readWholeBoard({
+      page: (startAt) => page(board, jql, startAt),
+      priorityFirstPage: first ? () => page(board, priorityJql, 0) : undefined,
+      columns: () => boardColumns(board),
+      save: (issues) => save(board, issues, t0),
+      shown: (columns, progress) => {
+        setMeta(`config:${board}`, JSON.stringify(columns));
+        boardSync.set(board, { ...boardSync.get(board), progress });
+        if (first) notify("boards");
+        shown?.();
+      },
+      landed: (progress) => {
+        boardSync.set(board, { ...boardSync.get(board), progress: { ...progress } });
+        if (!first || Date.now() - streamed < STREAM_NOTIFY_MS) return;
+        streamed = Date.now();
+        notify();
+      },
+      pageSize: PAGE,
+      parallel: PARALLEL,
+    });
+    const gone = store.sweep(board, t0);
+    boardSync.set(board, { ...boardSync.get(board), progress: undefined });
+    setMeta(`full:${board}`, String(t0));
+    setMeta(`inc:${board}`, String(t0));
+    setMeta(`fields:${board}`, FIELDS);
+    console.log(`[sync] board ${board}: full, ${total} issues, ${gone} removed, ${Date.now() - t0}ms`);
+  }
+
+  /** Fetch issues updated since the last sync (with a minute of overlap). Returns the keys that actually changed. */
+  async function incrementalSync(board: number): Promise<string[]> {
+    const t0 = Date.now();
+    const since = Number(getMeta(`inc:${board}`));
+    const skipUnchanged = getMeta(`fields:${board}`) === FIELDS;
+    // Relative minutes avoid JQL's profile-timezone date parsing; +1 minute of overlap.
+    const jql = `updated >= -${Math.ceil((t0 - since) / 60_000) + 1}m ORDER BY key ASC`;
+    const keys: string[] = [];
+    for (let s = 0, total = 1; s < total; s += PAGE) {
+      telemetry.recordJira("board");
+      const p = await page(board, jql, s);
+      total = p.total;
+      keys.push(...save(board, p.issues, t0, skipUnchanged));
+    }
+    setMeta(`inc:${board}`, String(t0));
+    return keys;
+  }
+
+  const probed = new Map<number, number>();
+  /** Returns whether the mirror changed. */
+  async function syncBoard(board: number) {
+    // A board added in the app is still streaming in: its own read tells open tabs.
+    if (fullSyncs.has(board)) return false;
+    const lastFull = Number(getMeta(`full:${board}`) ?? 0);
+    if (getMeta(`fields:${board}`) !== FIELDS || Date.now() - lastFull > FULL_SYNC_EVERY_MS)
+      return (await fullSync(board), true);
+    // A board mirrored before its project was kept reads its configuration again, once.
+    if (!("project" in (JSON.parse(getMeta(`config:${board}`) ?? "{}") as object)))
+      setMeta(`config:${board}`, JSON.stringify(await boardColumns(board)));
+    const keys = await incrementalSync(board);
+    if (keys.length) console.log(`[sync] board ${board}: ${keys.join(" ")}`);
+    if (Date.now() - (probed.get(board) ?? 0) < cadence(POLICY.probeMs, hasActiveClients())) return keys.length > 0;
+    probed.set(board, Date.now());
+    // Jira has no feed of deleted issues. A board holding fewer issues than the mirror lost some (deleted or moved off it): resync it.
+    telemetry.recordJira("probe");
+    const { total } = await jira<{ total: number }>(
+      `/rest/agile/1.0/board/${board}/issue?maxResults=1&fields=key`,
+    );
+    if (total < store.count(board)) return (await fullSync(board), true);
+    return keys.length > 0;
+  }
+
+  /** Per board: why the last sync failed, in words (jira-problem.ts), and a full sync's progress while it reads. */
+  const boardSync = new Map<number, { error?: string; progress?: { loaded: number; total: number } }>();
+  /** Records a board's sync outcome; open tabs re-read the health when the error appears, changes or clears. */
+  function recordSync(board: number, error?: unknown) {
+    const before = boardSync.get(board)?.error,
+      after = error === undefined ? undefined : jiraProblem(error, configuration.site, board);
+    boardSync.set(board, { ...boardSync.get(board), error: after });
+    if (before !== after) notify();
+  }
+  /** What the app shows about syncing (board-sync.ts `syncHealthOf`). */
+  const syncHealth = () =>
+    syncHealthOf(
+      BOARDS.map((id) => ({ id, ...boardSync.get(id) })),
+      (board) => !!getMeta(`full:${board}`),
+    );
+
+  const feed = propertyFeed({
+    store,
+    read: (run) => db.transaction(run)(),
+    boards: () => BOARDS,
+    pending: () => propertyCache.pending,
+    sync: syncHealth,
+    onBootCache: (hit) => telemetry.recordBootCache(hit),
+  });
+  const { issues, streamIssues } = feed;
+  const properties = (after?: number) => {
+    telemetry.recordHttpPoll();
+    return feed.poll(after);
+  };
+  const searchText = () => store.searchText(BOARDS);
+
+  type Client = { issue?: string; active?: boolean; send: (event?: ServerEvent) => void };
+  const live = { clients: new Set<Client>(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} };
+  const hasActiveClients = () => {
+    for (const client of live.clients) if (client.active !== false) return true;
+    return false;
+  };
+  const openIssueKeys = () => new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])));
+  function wakeHot(issueKey?: string, immediateOpen = false) {
+    boardSchedule.heat(true);
+    openSchedule.heat(issueKey, immediateOpen);
+    live.wake();
+    live.wakeOpen();
+  }
+  /** When the last visible tab, and the last tab, left: one connecting soon after is the same tab reopening its event stream (an
+   *  issue panel switch, or a moment away). */
+  let lastActiveGoneAt = 0,
+    lastClientGoneAt = 0;
+  function sleepWakeable(ms: number, assign: (wake: () => void) => void) {
+    return new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(done, ms);
+      assign(done);
     });
   }
-}
-
-/** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes.
- *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
-async function watchInbox() {
-  for (;;) {
-    telemetry.recordJira("inbox");
-    await unseenChanged().then(
-      (moved) => {
-        inboxBackoff.onResult(moved);
-        if (!moved) return;
-        if (live.clients.size) notify("inbox");
-        if (hasActiveClients()) wakeHot(undefined, true);
-      },
-      (error: unknown) => {
-        inboxBackoff.onResult(false);
-        for (const source of ["Jira", "Confluence"] as const) {
-          notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be polled.");
-        }
-        console.error("[inbox]", String(error).slice(0, 200));
-      },
-    );
-    const delay = inboxDelay(POLICY, inboxBackoff, { any: live.clients.size > 0, active: hasActiveClients() });
-    await sleepWakeable(delay, (wake) => {
-      live.wakeInbox = wake;
+  const syncStats = () => {
+    let activeClients = 0;
+    for (const client of live.clients) if (client.active !== false) activeClients++;
+    return telemetry.snapshot({
+      boardDelayMs: boardSchedule.delay(BOARDS, activeClients > 0),
+      activeClients,
+      openIssues: openIssueKeys().size,
     });
-  }
-}
-
-/** The `updated` each open issue a board holds had when last checked: the board's sync reads those, so their check is local. */
-const openSeen = new Map<string, string>();
-/** The issues open in tabs are checked on an adaptive backoff: a cheap `updated` read first (local for an issue a board holds,
- *  whose sync reads it as fast), and `/remotelink` or full fields only when `updated` moved or the slower remote-link cadence
- *  elapsed. */
-async function watchOpenIssues() {
-  for (;;) {
-    const open = openIssueKeys();
-    for (const key of openSeen.keys()) if (!open.has(key)) openSeen.delete(key);
-    const due = openSchedule.due(open);
-    let changed = false;
-    for (const { key, checkRemoteLinks, readDue } of due) {
-      // Only issues the mirror has: one it lacks is read when something asks for it by key (`kept`), never by this poll, which
-      // would ask Jira for an unsaved draft's key every few seconds.
-      const updated = store.updated(key);
-      if (!updated) {
-        openSchedule.record(key, false, false);
-        continue;
-      }
-      try {
-        // A board's sync reads the issue as fast, so its check is local until its own read is due (every slowest step), which
-        // still catches what the board can't: the issue deleted, or moved off the board.
-        const onBoard = POLICY.openIssueTrustsBoard && store.boardsOf(key).some((b) => BOARDS.includes(b)) && !readDue;
-        let moved: boolean;
-        if (onBoard) {
-          // The board's sync already saved and pushed it; only its web links are left to read.
-          moved = openSeen.has(key) && openSeen.get(key) !== updated;
-        } else {
-          telemetry.recordJira("openIssue");
-          const { fields } = await jira<{ fields: { updated: string } }>(
-            `/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`,
-          );
-          moved = fields.updated !== updated;
-        }
-        const readLinks = checkRemoteLinks || moved;
-        let issueChanged = false;
-        if (readLinks) {
-          telemetry.recordJira("remoteLink");
-          const remote = await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`);
-          if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
-            db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
-            pullRequestMirror.reprojectKey(key);
-            issueChanged = true;
-          }
-        }
-        if (moved && !onBoard) {
-          saveContent(await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`));
-          console.log(`[sync] open issue ${key}`);
-          issueChanged = true;
-        }
-        openSeen.set(key, store.updated(key) ?? updated);
-        // A board-held issue that moved checks again soon, though the board's sync already told the tabs.
-        openSchedule.record(key, issueChanged || moved, readLinks, !onBoard);
-        if (issueChanged) changed = true;
-      } catch (error) {
-        if ((error as { status?: number }).status === 404) {
-          store.remove(key);
-          openSchedule.record(key, true, false);
-          changed = true;
-        } else {
-          openSchedule.record(key, false, false);
-          console.error(`[sync] ${key}:`, String(error).slice(0, 200));
-        }
+  };
+  /** An open tab (visible or hidden), and the issue it shows when visible. Board sync polls fast right after activity and backs
+   *  off when quiet; inbox notifications stay live for hidden tabs too so desktop pushes arrive without refreshing. */
+  function watch(client: Client) {
+    const now = Date.now(),
+      hadClients = live.clients.size > 0,
+      hadActive = hasActiveClients(),
+      active = client.active !== false,
+      returning = active && connectHeats(POLICY, { hadActive, lastActiveGoneAt, now });
+    live.clients.add(client);
+    if (returning) wakeHot(client.issue);
+    else if (active) {
+      // The same tab reopened its stream (an issue panel switch): only the new issue is checked sooner, and a board left waiting on
+      // the no-tab delay in between waits no longer than with a visible tab.
+      openSchedule.heat(client.issue);
+      live.wakeOpen();
+      if (!hadActive) {
+        boardSchedule.activate();
+        live.wake();
       }
     }
-    if (changed) notify();
-    await sleepWakeable(openSchedule.msUntilNext(openIssueKeys()), (wake) => {
-      live.wakeOpen = wake;
-    });
+    if (connectWakesInbox(POLICY, { hadClients, lastClientGoneAt, now }) || (returning && !hadActive && POLICY.returnWakesInbox)) {
+      inboxBackoff.heat();
+      live.wakeInbox();
+    }
+    return () => {
+      live.clients.delete(client);
+      if (active && !hasActiveClients()) lastActiveGoneAt = Date.now();
+      if (!live.clients.size) lastClientGoneAt = Date.now();
+    };
   }
-}
+  let lastBroadcastRev = store.revision().revision;
+  /** Tells every connected tab the mirror or inbox changed. Small mirror deltas stream directly in the SSE frame so tabs apply
+   *  them without an extra HTTP round-trip; large bursts fall back to a bare "changed" ping. */
+  const notify = (kind?: "inbox" | "boards" | "views" | "user-state") => {
+    if (kind) {
+      for (const client of live.clients) client.send(kind);
+      return;
+    }
+    const prevRevision = lastBroadcastRev;
+    const poll = feed.poll(prevRevision);
+    lastBroadcastRev = poll.revision;
+    if (!hasActiveClients()) return;
+    const deltaSize = poll.kind === "delta" ? Object.keys(poll.entries).length + poll.removed.length : Infinity;
+    let event: ServerEvent;
+    if (poll.kind === "unchanged" || (poll.kind === "delta" && deltaSize <= SSE_DELTA_MAX_KEYS)) {
+      const payload: SseDeltaPayload = { ...poll, prevRevision };
+      event = { event: "delta", data: JSON.stringify(payload) };
+      telemetry.recordSseDelta();
+    } else {
+      event = "changed";
+      telemetry.recordSseFallback();
+    }
+    for (const client of live.clients) {
+      if (client.active !== false) client.send(event);
+    }
+  };
 
-/**
- * Starts the mirror; the server awaits it before serving. Importing this module only opens the cache.
- * Discovers the site's fields (custom field IDs differ per site), re-projects stored rows when the slim shape changed,
- * then starts polling Jira. Under `bun --hot` the loops already running are kept.
- */
-export async function start() {
-  projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null));
-  ESTIMATES = projection.estimates;
-  // Each day, so a server left running prunes too.
-  setInterval(ledger.prune, 24 * 3600_000).unref?.();
-  // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
-  if (getMeta("slim-version") !== SLIM_VERSION) {
-    db.transaction(() => {
-      const rows = db.query<{ key: string; full: string }, []>("SELECT key, full FROM issues");
-      for (const row of rows.iterate())
-        store.replaceSlim(row.key, pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key)));
-      setMeta("slim-version", SLIM_VERSION);
-    })();
+  async function loop() {
+    for (;;) {
+      const due = boardSchedule.due(BOARDS);
+      const changed = await Promise.all(
+        due.map(async (b) => {
+          const synced = await syncBoard(b).then(
+            (changed) => (recordSync(b), changed),
+            (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
+          );
+          const prs = await pullRequestMirror.refreshBoard(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
+          return synced || prs;
+        }),
+      );
+      const anyChanged = changed.includes(true);
+      boardSchedule.record(due.map((b, i) => [b, changed[i]!] as const), hasActiveClients());
+      if (anyChanged) notify();
+      pullRequestMirror.poll(anyChanged);
+      void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
+      await sleepWakeable(boardSchedule.msUntilNext(BOARDS), (wake) => {
+        live.wake = wake;
+      });
+    }
   }
-  forgetDroppedBoards();
-  feed.configure();
-  lastBroadcastRev = feed.revision();
-  if (!g.syncing) {
-    g.syncing = true;
-    loop();
-    watchOpenIssues();
-    watchInbox();
-  }
-}
 
-/** Boards no longer configured (dropped from setup, or removed in the app last run) let go of their issues and memberships,
- *  keeping any a configured board holds or that is kept on no board, and of their sync state (BJ-342). */
-function forgetDroppedBoards() {
-  const dropped = store.forgetBoards(BOARDS);
-  const keys = db.query<{ k: string }, []>("SELECT k FROM meta").all().map((r) => r.k);
-  const forget = db.query("DELETE FROM meta WHERE k = ?");
-  for (const k of droppedBoardMeta(keys, BOARDS)) forget.run(k);
-  if (dropped.length) console.log(`[sync] forgot boards no longer configured: ${dropped.join(", ")}`);
-}
-
-// --- reads (the UI only ever reads from here) ---
-
-/** `removable` is true whenever more than one space is configured, so any space can be removed while keeping at least one. */
-export const boards = () =>
-  BOARDS.map((b) => {
-    const board = JSON.parse(getMeta(`config:${b}`) ?? "null");
-    return board ? { ...board, removable: BOARDS.length > 1 } : null;
-  }).filter(Boolean);
-
-/** Adds a board from a pasted link or ID: checked against Jira (reads only), mirrored, then saved for this site and pushed to open tabs. */
-export async function addBoard(input: string) {
-  const id = boardFromInput(input, configuration.site);
-  if (BOARDS.includes(id)) {
-    const name = boards().find((b) => b.id === id)?.name ?? `Board ${id}`;
-    return { id, message: `${name} is already in your sidebar.` };
-  }
-  try {
-    await jira(`/rest/agile/1.0/board/${id}`);
-    // The board is added once its first page is in, and the rest streams in (BJ-338). A later page that fails is the
-    // board's sync error, and the loop reads the board in full again.
-    await new Promise<void>((added, failed) => {
-      let shown = false;
-      fullSync(id, () => ((shown = true), added())).then(
-        () => notify(),
-        (error) => {
-          if (!shown) return failed(error);
-          console.error(`[sync] board ${id}:`, String(error).slice(0, 300));
-          recordSync(id, error);
+  /** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes.
+   *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
+  async function watchInbox() {
+    for (;;) {
+      telemetry.recordJira("inbox");
+      await unseenChanged().then(
+        (moved) => {
+          inboxBackoff.onResult(moved);
+          if (!moved) return;
+          if (live.clients.size) notify("inbox");
+          if (hasActiveClients()) wakeHot(undefined, true);
+        },
+        (error: unknown) => {
+          inboxBackoff.onResult(false);
+          for (const source of ["Jira", "Confluence"] as const) {
+            notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be polled.");
+          }
+          console.error("[inbox]", String(error).slice(0, 200));
         },
       );
-    });
-  } catch (error) {
-    console.error(`[boards] add ${id}:`, String(error).slice(0, 300));
-    if (error instanceof JiraError && [400, 401, 403, 404].includes(error.status))
-      throw new Error(
-        `Board ${id} doesn't exist on ${new URL(configuration.site).host}, or your Jira account can't see it.`,
-        { cause: error },
-      );
-    throw new Error(`Could not read board ${id} from Jira. Retry in a moment.`, { cause: error });
-  }
-  await saveAddedBoard(id);
-  if (!BOARDS.includes(id)) BOARDS.push(id);
-  feed.configure();
-  lastBroadcastRev = feed.revision();
-  notify("boards");
-  return { id, message: `Added ${boards().find((b) => b.id === id)?.name ?? `board ${id}`}.` };
-}
-
-/** Removes a space from this site's sidebar (keeping at least one). Its cached rows stay unread until the next start forgets
- *  them (`forgetDroppedBoards`). */
-export async function removeBoard(id: number) {
-  if (!BOARDS.includes(id)) throw new Error("That space is not in your sidebar.");
-  if (BOARDS.length <= 1) throw new Error("Keep at least one space in your sidebar.");
-  await saveAddedBoard(id, withoutAddedBoard);
-  BOARDS.splice(BOARDS.indexOf(id), 1);
-  feed.configure();
-  lastBroadcastRev = feed.revision();
-  boardSync.delete(id);
-  notify("boards");
-}
-
-const details = detailCache(db, async (key) => {
-  // The Agile endpoint returns legacy strings. API v3 preserves Jira's rich ADF tree.
-  // Remote ("web") links someone added in Jira; the app shows them as link resources. Read alongside the fields.
-  const [detail, remotelinks] = await Promise.all([
-    jira(
-      `/rest/api/3/issue/${encodeURIComponent(key)}?fields=description,comment,reporter,created,updated,attachment`,
-    ),
-    jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`),
-  ]);
-  detail.fields.attachment ??= [];
-  detail.remotelinks = remotelinks.flatMap((l) =>
-    l.object?.url ? [{ url: l.object.url, title: l.object.title ?? l.object.url }] : [],
-  );
-  if (propertyCache.storeRemoteLinks(key, remoteLinkData(remotelinks))) {
-    pullRequestMirror.reprojectKey(key);
-    notify();
-  }
-  const comments = detail.fields.comment;
-  if (comments?.total) {
-    // The comment endpoint carries Jira's reply threads (parentId), and the comment property older replies from this app kept them in.
-    const complete: any[] = [];
-    for (let start = 0; start < comments.total; start += 100) {
-      const page = await jira(
-        `/rest/api/3/issue/${encodeURIComponent(key)}/comment?startAt=${start}&maxResults=100&expand=properties`,
-      );
-      complete.push(...page.comments);
-      if (!page.comments.length) break;
+      const delay = inboxDelay(POLICY, inboxBackoff, { any: live.clients.size > 0, active: hasActiveClients() });
+      await sleepWakeable(delay, (wake) => {
+        live.wakeInbox = wake;
+      });
     }
-    detail.fields.comment = {
-      ...comments,
-      comments: complete.map(threadParent),
+  }
+
+  /** The `updated` each open issue a board holds had when last checked: the board's sync reads those, so their check is local. */
+  const openSeen = new Map<string, string>();
+  /** The issues open in tabs are checked on an adaptive backoff: a cheap `updated` read first (local for an issue a board holds,
+   *  whose sync reads it as fast), and `/remotelink` or full fields only when `updated` moved or the slower remote-link cadence
+   *  elapsed. */
+  async function watchOpenIssues() {
+    for (;;) {
+      const open = openIssueKeys();
+      for (const key of openSeen.keys()) if (!open.has(key)) openSeen.delete(key);
+      const due = openSchedule.due(open);
+      let changed = false;
+      for (const { key, checkRemoteLinks, readDue } of due) {
+        // Only issues the mirror has: one it lacks is read when something asks for it by key (`kept`), never by this poll, which
+        // would ask Jira for an unsaved draft's key every few seconds.
+        const updated = store.updated(key);
+        if (!updated) {
+          openSchedule.record(key, false, false);
+          continue;
+        }
+        try {
+          // A board's sync reads the issue as fast, so its check is local until its own read is due (every slowest step), which
+          // still catches what the board can't: the issue deleted, or moved off the board.
+          const onBoard = POLICY.openIssueTrustsBoard && store.boardsOf(key).some((b) => BOARDS.includes(b)) && !readDue;
+          let moved: boolean;
+          if (onBoard) {
+            // The board's sync already saved and pushed it; only its web links are left to read.
+            moved = openSeen.has(key) && openSeen.get(key) !== updated;
+          } else {
+            telemetry.recordJira("openIssue");
+            const { fields } = await jira<{ fields: { updated: string } }>(
+              `/rest/api/3/issue/${encodeURIComponent(key)}?fields=updated`,
+            );
+            moved = fields.updated !== updated;
+          }
+          const readLinks = checkRemoteLinks || moved;
+          let issueChanged = false;
+          if (readLinks) {
+            telemetry.recordJira("remoteLink");
+            const remote = await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`);
+            if (propertyCache.storeRemoteLinks(key, remoteLinkData(remote))) {
+              db.query("DELETE FROM issue_details WHERE key = ?").run(key); // the panel's web links too
+              pullRequestMirror.reprojectKey(key);
+              issueChanged = true;
+            }
+          }
+          if (moved && !onBoard) {
+            saveContent(await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`));
+            console.log(`[sync] open issue ${key}`);
+            issueChanged = true;
+          }
+          openSeen.set(key, store.updated(key) ?? updated);
+          // A board-held issue that moved checks again soon, though the board's sync already told the tabs.
+          openSchedule.record(key, issueChanged || moved, readLinks, !onBoard);
+          if (issueChanged) changed = true;
+        } catch (error) {
+          if ((error as { status?: number }).status === 404) {
+            store.remove(key);
+            openSchedule.record(key, true, false);
+            changed = true;
+          } else {
+            openSchedule.record(key, false, false);
+            console.error(`[sync] ${key}:`, String(error).slice(0, 200));
+          }
+        }
+      }
+      if (changed) notify();
+      await sleepWakeable(openSchedule.msUntilNext(openIssueKeys()), (wake) => {
+        live.wakeOpen = wake;
+      });
+    }
+  }
+
+  /**
+   * Starts the mirror; the server awaits it before serving. Importing this module only opens the cache.
+   * Discovers the site's fields, re-projects stored rows, then starts polling Jira.
+   */
+  async function start() {
+    projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null));
+    ESTIMATES = projection.estimates;
+    // Each day, so a server left running prunes too.
+    setInterval(ledger.prune, 24 * 3600_000).unref?.();
+    // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
+    if (getMeta("slim-version") !== SLIM_VERSION) {
+      db.transaction(() => {
+        const rows = db.query<{ key: string; full: string }, []>("SELECT key, full FROM issues");
+        for (const row of rows.iterate())
+          store.replaceSlim(row.key, pullRequestMirror.project(JSON.parse(row.full), store.boardsOf(row.key)));
+        setMeta("slim-version", SLIM_VERSION);
+      })();
+    }
+    forgetDroppedBoards();
+    feed.configure();
+    lastBroadcastRev = feed.revision();
+    void loop();
+    void watchOpenIssues();
+    void watchInbox();
+  }
+
+  /** Boards no longer configured (dropped from setup, or removed in the app last run) let go of their issues and memberships,
+   *  keeping any a configured board holds or that is kept on no board, and of their sync state (BJ-342). */
+  function forgetDroppedBoards() {
+    const dropped = store.forgetBoards(BOARDS);
+    const keys = db.query<{ k: string }, []>("SELECT k FROM meta").all().map((r) => r.k);
+    const forget = db.query("DELETE FROM meta WHERE k = ?");
+    for (const k of droppedBoardMeta(keys, BOARDS)) forget.run(k);
+    if (dropped.length) console.log(`[sync] forgot boards no longer configured: ${dropped.join(", ")}`);
+  }
+
+  // --- reads (the UI only ever reads from here) ---
+
+  /** `removable` is true whenever more than one space is configured, so any space can be removed while keeping at least one. */
+  const boards = () =>
+    BOARDS.map((b) => {
+      const board = JSON.parse(getMeta(`config:${b}`) ?? "null");
+      return board ? { ...board, removable: BOARDS.length > 1 } : null;
+    }).filter(Boolean);
+
+  /** Adds a board from a pasted link or ID: checked against Jira (reads only), mirrored, then saved for this site and pushed to open tabs. */
+  async function addBoard(input: string) {
+    const id = boardFromInput(input, configuration.site);
+    if (BOARDS.includes(id)) {
+      const name = boards().find((b) => b.id === id)?.name ?? `Board ${id}`;
+      return { id, message: `${name} is already in your sidebar.` };
+    }
+    try {
+      await jira(`/rest/agile/1.0/board/${id}`);
+      // The board is added once its first page is in, and the rest streams in (BJ-338). A later page that fails is the
+      // board's sync error, and the loop reads the board in full again.
+      await new Promise<void>((added, failed) => {
+        let shown = false;
+        fullSync(id, () => ((shown = true), added())).then(
+          () => notify(),
+          (error) => {
+            if (!shown) return failed(error);
+            console.error(`[sync] board ${id}:`, String(error).slice(0, 300));
+            recordSync(id, error);
+          },
+        );
+      });
+    } catch (error) {
+      console.error(`[boards] add ${id}:`, String(error).slice(0, 300));
+      if (error instanceof JiraError && [400, 401, 403, 404].includes(error.status))
+        throw new Error(
+          `Board ${id} doesn't exist on ${new URL(configuration.site).host}, or your Jira account can't see it.`,
+          { cause: error },
+        );
+      throw new Error(`Could not read board ${id} from Jira. Retry in a moment.`, { cause: error });
+    }
+    await saveAddedBoard(id);
+    if (!BOARDS.includes(id)) BOARDS.push(id);
+    feed.configure();
+    lastBroadcastRev = feed.revision();
+    notify("boards");
+    return { id, message: `Added ${boards().find((b) => b.id === id)?.name ?? `board ${id}`}.` };
+  }
+
+  /** Removes a space from this site's sidebar (keeping at least one). Its cached rows stay unread until the next start forgets
+   *  them (`forgetDroppedBoards`). */
+  async function removeBoard(id: number) {
+    if (!BOARDS.includes(id)) throw new Error("That space is not in your sidebar.");
+    if (BOARDS.length <= 1) throw new Error("Keep at least one space in your sidebar.");
+    await saveAddedBoard(id, withoutAddedBoard);
+    BOARDS.splice(BOARDS.indexOf(id), 1);
+    feed.configure();
+    lastBroadcastRev = feed.revision();
+    boardSync.delete(id);
+    notify("boards");
+  }
+
+  const details = detailCache(db, async (key) => {
+    // The Agile endpoint returns legacy strings. API v3 preserves Jira's rich ADF tree.
+    // Remote ("web") links someone added in Jira; the app shows them as link resources. Read alongside the fields.
+    const [detail, remotelinks] = await Promise.all([
+      jira(
+        `/rest/api/3/issue/${encodeURIComponent(key)}?fields=description,comment,reporter,created,updated,attachment`,
+      ),
+      jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(key)}/remotelink`),
+    ]);
+    detail.fields.attachment ??= [];
+    detail.remotelinks = remotelinks.flatMap((l) =>
+      l.object?.url ? [{ url: l.object.url, title: l.object.title ?? l.object.url }] : [],
+    );
+    if (propertyCache.storeRemoteLinks(key, remoteLinkData(remotelinks))) {
+      pullRequestMirror.reprojectKey(key);
+      notify();
+    }
+    const comments = detail.fields.comment;
+    if (comments?.total) {
+      // The comment endpoint carries Jira's reply threads (parentId), and the comment property older replies from this app kept them in.
+      const complete: any[] = [];
+      for (let start = 0; start < comments.total; start += 100) {
+        const page = await jira(
+          `/rest/api/3/issue/${encodeURIComponent(key)}/comment?startAt=${start}&maxResults=100&expand=properties`,
+        );
+        complete.push(...page.comments);
+        if (!page.comments.length) break;
+      }
+      detail.fields.comment = {
+        ...comments,
+        comments: complete.map(threadParent),
+      };
+    }
+    return detail;
+  });
+  /** Every child Jira gives an issue through its `parent` field, kept when no board brought it (kept-issues.ts `keptChildren`). */
+  const children = keptChildren({
+    search: async (key) => {
+      const found: any[] = [];
+      let nextPageToken: string | undefined;
+      do {
+        const page = await jira<{ issues?: any[]; nextPageToken?: string }>(
+          "/rest/api/3/search/jql?" +
+            new URLSearchParams({
+              jql: `parent = "${key}"`,
+              fields: projection.fields,
+              maxResults: "100",
+              ...(nextPageToken ? { nextPageToken } : {}),
+            }),
+        );
+        found.push(...(page.issues ?? []));
+        nextPageToken = page.nextPageToken;
+      } while (nextPageToken);
+      return found;
+    },
+    updated: (key) => store.updated(key),
+    save: saveContent,
+    keptUnder: (key) =>
+      db
+        .query<{ key: string }, [string]>(
+          `SELECT key FROM issues i WHERE json_extract(slim,'$.parent') = ?
+             AND NOT EXISTS (SELECT 1 FROM issue_boards m WHERE m.key = i.key)`,
+        )
+        .all(key)
+        .map((r) => r.key),
+    read: (key) => jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`),
+    remove: (key) => store.remove(key),
+  });
+  /** The issue's details; one the mirror lacks is read and kept first (`kept`). Undefined when Jira has no such issue. Its
+   *  children no board holds are read alongside, and open tabs hear when one arrives. */
+  const issue = async (key: string) => {
+    if (!(await kept(key))) return undefined;
+    const [row] = store.rowsByKeys([key]);
+    void children(key, row && JSON.parse(row.slim).level).then(
+      (saved) => saved && notify(),
+      (e) => console.error(`[sync] children of ${key}:`, String(e).slice(0, 200)),
+    );
+    return details.read(key);
+  };
+  /** Where the mirror last saw `key` in its workflow: the project and type that pick the workflow, and the status. */
+  const workflowPlace = (key: string) =>
+    db
+      .query<{ project: string; type: string; status: string }, [string]>(
+        `SELECT json_extract(full,'$.fields.project.id') AS project, json_extract(full,'$.fields.issuetype.id') AS type,
+          json_extract(full,'$.fields.status.id') AS status FROM issues WHERE key = ?`,
+      )
+      .get(key) ?? undefined;
+  const histories = historyCache(
+    db,
+    (key) => readHistory(jira, key),
+    (key) =>
+      db
+        .query<{ updated: string }, [string]>(
+          "SELECT json_extract(slim,'$.updated') AS updated FROM issues WHERE key = ?",
+        )
+        .get(key)?.updated,
+  );
+  /** The issue's whole Jira changelog for its Activity, read apart from the details so it never holds up their first paint. */
+  const history = async (key: string) => ((await kept(key)) ? histories(key) : undefined);
+  const pullRequests = pullRequestMirror.read;
+  /** Re-read one issue from Jira after a write, so reads and the next client poll see Jira's truth. Null when it no longer exists. */
+  async function refresh(
+    key: string,
+    board?: number,
+  ): Promise<{ issue: any; full: any } | null> {
+    // Watchers are read alongside, so a write settles in two Jira round trips, not four (R2-create-D2).
+    const watching = jira(`/rest/api/3/issue/${encodeURIComponent(key)}/watchers`);
+    watching.catch(() => {});
+    let raw: any;
+    try {
+      raw = await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`);
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) {
+        store.remove(key);
+        notify(); // other tabs drop it
+        return null;
+      }
+      throw error;
+    }
+    // `board` is the board a new issue was made on (jira-writes.ts sends it for a create only): it starts there. An issue no
+    // board holds (one linked from a board issue) is kept on none.
+    if (board !== undefined) store.claim(raw.key, board, BOARDS);
+    const held = store.boardsOf(raw.key);
+    saveContent(raw);
+    // The write's own `updated` isn't news to the open issue's check: the details below re-read its web links.
+    if (openSeen.has(raw.key)) openSeen.set(raw.key, raw.fields.updated);
+    db.query("DELETE FROM issue_details WHERE key = ?").run(raw.key);
+    const [full, w] = await Promise.all([details.read(raw.key, true), watching]),
+      issue = { boards: BOARDS.filter((b) => held.includes(b)), ...pullRequestMirror.project(raw, held) };
+    const { watchers, watchersComplete } = watcherList(w);
+    propertyCache.storeWatchers(key, { watchers, watchersComplete });
+    notify(); // other tabs see the write
+    boardSchedule.heat(false);
+    openSchedule.heat(raw.key, false);
+    return {
+      issue: { ...issue, watchers, watchersComplete },
+      full: full && JSON.parse(full),
     };
   }
-  return detail;
-});
-/** Every child Jira gives an issue through its `parent` field, kept when no board brought it (kept-issues.ts `keptChildren`). */
-const children = keptChildren({
-  search: async (key) => {
-    const found: any[] = [];
-    let nextPageToken: string | undefined;
-    do {
-      const page = await jira<{ issues?: any[]; nextPageToken?: string }>(
-        "/rest/api/3/search/jql?" +
-          new URLSearchParams({
-            jql: `parent = "${key}"`,
-            fields: projection.fields,
-            maxResults: "100",
-            ...(nextPageToken ? { nextPageToken } : {}),
-          }),
-      );
-      found.push(...(page.issues ?? []));
-      nextPageToken = page.nextPageToken;
-    } while (nextPageToken);
-    return found;
-  },
-  updated: (key) => store.updated(key),
-  save: saveContent,
-  keptUnder: (key) =>
-    db
-      .query<{ key: string }, [string]>(
-        `SELECT key FROM issues i WHERE json_extract(slim,'$.parent') = ?
-           AND NOT EXISTS (SELECT 1 FROM issue_boards m WHERE m.key = i.key)`,
-      )
-      .all(key)
-      .map((r) => r.key),
-  read: (key) => jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`),
-  remove: (key) => store.remove(key),
-});
-/** The issue's details; one the mirror lacks is read and kept first (`kept`). Undefined when Jira has no such issue. Its
- *  children no board holds are read alongside, and open tabs hear when one arrives. */
-export const issue = async (key: string) => {
-  if (!(await kept(key))) return undefined;
-  const [row] = store.rowsByKeys([key]);
-  void children(key, row && JSON.parse(row.slim).level).then(
-    (saved) => saved && notify(),
-    (e) => console.error(`[sync] children of ${key}:`, String(e).slice(0, 200)),
-  );
-  return details.read(key);
-};
-/** Where the mirror last saw `key` in its workflow: the project and type that pick the workflow, and the status. */
-export const workflowPlace = (key: string) =>
-  db
-    .query<{ project: string; type: string; status: string }, [string]>(
-      `SELECT json_extract(full,'$.fields.project.id') AS project, json_extract(full,'$.fields.issuetype.id') AS type,
-        json_extract(full,'$.fields.status.id') AS status FROM issues WHERE key = ?`,
-    )
-    .get(key) ?? undefined;
-const histories = historyCache(
-  db,
-  (key) => readHistory(jira, key),
-  (key) =>
-    db
-      .query<{ updated: string }, [string]>(
-        "SELECT json_extract(slim,'$.updated') AS updated FROM issues WHERE key = ?",
-      )
-      .get(key)?.updated,
-);
-/** The issue's whole Jira changelog for its Activity, read apart from the details so it never holds up their first paint. */
-export const history = async (key: string) => ((await kept(key)) ? histories(key) : undefined);
-export const pullRequests = pullRequestMirror.read;
-/** Re-read one issue from Jira after a write, so reads and the next client poll see Jira's truth. Null when it no longer exists. */
-export async function refresh(
-  key: string,
-  board?: number,
-): Promise<{ issue: any; full: any } | null> {
-  // Watchers are read alongside, so a write settles in two Jira round trips, not four (R2-create-D2).
-  const watching = jira(`/rest/api/3/issue/${encodeURIComponent(key)}/watchers`);
-  watching.catch(() => {});
-  let raw: any;
-  try {
-    raw = await jira(`/rest/api/3/issue/${encodeURIComponent(key)}?fields=${projection.fields}`);
-  } catch (error) {
-    if ((error as { status?: number }).status === 404) {
-      store.remove(key);
-      notify(); // other tabs drop it
-      return null;
-    }
-    throw error;
-  }
-  // `board` is the board a new issue was made on (jira-writes.ts sends it for a create only): it starts there. An issue no
-  // board holds (one linked from a board issue) is kept on none.
-  if (board !== undefined) store.claim(raw.key, board, BOARDS);
-  const held = store.boardsOf(raw.key);
-  saveContent(raw);
-  // The write's own `updated` isn't news to the open issue's check: the details below re-read its web links.
-  if (openSeen.has(raw.key)) openSeen.set(raw.key, raw.fields.updated);
-  db.query("DELETE FROM issue_details WHERE key = ?").run(raw.key);
-  const [full, w] = await Promise.all([details.read(raw.key, true), watching]),
-    issue = { boards: BOARDS.filter((b) => held.includes(b)), ...pullRequestMirror.project(raw, held) };
-  const { watchers, watchersComplete } = watcherList(w);
-  propertyCache.storeWatchers(key, { watchers, watchersComplete });
-  notify(); // other tabs see the write
-  boardSchedule.heat(false);
-  openSchedule.heat(raw.key, false);
+  const { avatar, favicon, media, smartLinkDetails } = createMediaCaches({
+    db,
+    site: configuration.site,
+    auth: configuration,
+    readIssue: details.readParsed,
+    jira,
+  });
+  const clientInfo = createClientProfile({
+    site: configuration.site,
+    jira,
+    meta: { get: getMeta, set: setMeta },
+  });
+
+  const options = createJiraOptions({
+    jira,
+    projectKeys: () => [
+      ...boards().flatMap((board: Board) => (board.project ? [board.project.key] : [])),
+      ...store.projectKeys(),
+    ],
+  });
+
   return {
-    issue: { ...issue, watchers, watchersComplete },
-    full: full && JSON.parse(full),
+    BOARDS, estimates: () => ESTIMATES, ledger, notificationActivity, inboxEnrichment, userData, views,
+    syncHealth, issues, streamIssues, properties, searchText, syncStats, watch, start, boards, addBoard,
+    removeBoard, issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
+    smartLinkDetails, clientInfo, options,
   };
 }
-export const { avatar, favicon, media, smartLinkDetails } = createMediaCaches({
-  db,
-  site: configuration.site,
-  auth: serverAuth(),
-  readIssue: details.readParsed,
-  jira,
-});
-export const clientInfo = createClientProfile({
-  site: configuration.site,
-  jira,
-  meta: { get: getMeta, set: setMeta },
-});
-
-export const options = createJiraOptions({
-  jira,
-  projectKeys: () => [
-    ...boards().flatMap((board: Board) => (board.project ? [board.project.key] : [])),
-    ...store.projectKeys(),
-  ],
-});

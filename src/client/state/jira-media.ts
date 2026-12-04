@@ -1,3 +1,4 @@
+import { apiURL, fetchApi } from "@/client/lib/profile";
 import type { Op } from "@/shared/jira-ops";
 import { issueAttachments, type Attachment } from "@/shared/attachment-media";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
@@ -40,7 +41,7 @@ export class Unreachable extends Error {
   }
 }
 const request = (url: string, init?: RequestInit) =>
-  fetch(url, init).catch((cause) => {
+  fetchApi(url, init).catch((cause) => {
     throw new Unreachable(cause);
   });
 
@@ -63,7 +64,7 @@ async function postAttachment(
     body.append("file", file, name);
     body.append("client", client);
     const outcome = await sendWriteRequest<Uploaded>(
-      `/api/issues/${encodeURIComponent(key)}/attachments`,
+      apiURL(`/api/issues/${encodeURIComponent(key)}/attachments`),
       { method: "POST", body },
       { fallbackError: "Could not upload the file to Jira." },
     );

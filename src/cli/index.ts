@@ -1,7 +1,10 @@
-import { mkdirSync } from "node:fs";
+import { Database } from "bun:sqlite";
+import { existsSync, mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
 import pkg from "../../package.json";
-import { loadCredentialsEnv, readSavedPort, resolveInstancePaths } from "./env";
+import { readSavedPort, resolveInstancePaths } from "./env";
 import { portNumber } from "@/server/config";
+import { isValidInstanceName } from "@/server/instance-files";
 
 export const CLI_VERSION = pkg.version;
 export const DEFAULT_PORT = 4747;
@@ -14,15 +17,15 @@ export type ParsedCli = {
   port?: number;
   home?: string;
   noOpen: boolean;
+  desktop?: boolean;
 };
 
-export type ProbeResult =
-  | { status: "ready"; site: string; userName: string; writable: boolean }
-  | { status: "setup"; site: string }
-  | { status: "other" }
-  | { status: "down" };
+type Profile = { id: string; label: string };
+type ProbeResult =
+  | { status: "running"; port: number; profiles: Profile[] }
+  | { status: "other" | "down"; port: number };
 
-const COMMANDS = new Set<CliCommand>(["start", "status", "open", "help", "version"]);
+const COMMANDS: readonly CliCommand[] = ["start", "status", "open", "help", "version"];
 
 /** Parses CLI arguments for the standalone `localboard` binary. */
 export function parseCliArgs(argv: readonly string[]): ParsedCli {
@@ -31,12 +34,18 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
   let port: number | undefined;
   let home: string | undefined;
   let noOpen = false;
+  let desktop = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "-h" || arg === "--help") return { command: "help", instance, noOpen };
     if (arg === "-v" || arg === "--version") return { command: "version", instance, noOpen };
     if (arg === "--no-open") {
+      noOpen = true;
+      continue;
+    }
+    if (arg === "--desktop") {
+      desktop = true;
       noOpen = true;
       continue;
     }
@@ -67,16 +76,20 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
       continue;
     }
     if (!arg.startsWith("-") && !command) {
-      if (!COMMANDS.has(arg as CliCommand)) {
+      command = COMMANDS.find((name) => name === arg) ?? null;
+      if (!command) {
         throw new Error(`Unknown command "${arg}". Run "localboard --help" for usage.`);
       }
-      command = arg as CliCommand;
       continue;
     }
     throw new Error(`Unknown option "${arg}". Run "localboard --help" for usage.`);
   }
 
-  return { command: command ?? "start", instance, port, home, noOpen };
+  instance = instance.trim() || "default";
+  if (!isValidInstanceName(instance)) {
+    throw new Error(`Invalid profile ID "${instance}": use letters, digits, ".", "-" and "_".`);
+  }
+  return { command: command ?? "start", instance, port, home, noOpen, ...(desktop ? { desktop: true } : {}) };
 }
 
 function usage(): string {
@@ -91,9 +104,9 @@ Commands:
   open        Open localboard in your default browser
 
 Options:
-  -i, --instance <name>   Instance name under ~/.config/localboard/instances/ (default: default)
-  -p, --port <port>       Local port to listen on (default: ${DEFAULT_PORT})
-  --home <dir>            Explicit instance directory (overrides --instance)
+  -i, --instance <id>     Open an existing profile (default: default)
+  -p, --port <port>       Local port for a new listener (default: ${DEFAULT_PORT})
+  --home <dir>            Use an explicit app home
   --no-open               Do not open the browser automatically
   -v, --version           Print version
   -h, --help              Show this help
@@ -104,33 +117,79 @@ function resolvePort(parsed: ParsedCli, instanceDir: string): number {
   return parsed.port ?? portNumber(Number(process.env.PORT)) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
 }
 
-/** Probes `127.0.0.1:<port>/api/client` to tell running localboard, setup mode, another process, and stopped apart. */
-export async function probeServer(port: number): Promise<ProbeResult> {
+function serverURL(port: number) {
+  return `http://127.0.0.1:${port}`;
+}
+
+function isProfile(value: unknown): value is Profile {
+  return typeof value === "object" && value !== null &&
+    "id" in value && typeof value.id === "string" && isValidInstanceName(value.id) &&
+    "label" in value && typeof value.label === "string";
+}
+
+/** The discovery response identifies the app home independently of any profile's setup or sync state. */
+export async function probeServer(port: number, instanceDir: string): Promise<ProbeResult> {
+  let response: Response;
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/client`, {
+    response = await fetch(`${serverURL(port)}/api/profiles`, {
+      redirect: "manual",
       signal: AbortSignal.timeout(1500),
     });
-    const text = await response.text();
-    try {
-      const data = JSON.parse(text) as {
-        needsSetup?: boolean;
-        site?: string;
-        user?: { id?: string; name?: string };
-        writable?: boolean;
-        error?: string;
-      };
-      if (data.needsSetup === true) return { status: "setup", site: data.site ?? "" };
-      if (typeof data.site === "string" && data.user?.name) {
-        return { status: "ready", site: data.site, userName: data.user.name, writable: Boolean(data.writable) };
-      }
-      if (response.status === 503 && typeof data.error === "string") {
-        return { status: "ready", site: "", userName: "", writable: false };
-      }
-    } catch {}
-    return { status: "other" };
-  } catch {
-    return { status: "down" };
+  } catch (error) {
+    return { status: error instanceof Error && error.name === "TimeoutError" ? "other" : "down", port };
   }
+  const data: unknown = response.ok ? await response.json().catch(() => null) : null;
+  if (typeof data === "object" && data !== null &&
+    "serverId" in data && data.serverId === String(Bun.hash(resolve(instanceDir))) &&
+    "profiles" in data && Array.isArray(data.profiles) && data.profiles.every(isProfile)) {
+    return { status: "running", port, profiles: data.profiles };
+  }
+  return { status: "other", port };
+}
+
+function profileURL(probe: Extract<ProbeResult, { status: "running" }>, id: string): string {
+  if (!probe.profiles.some((profile) => profile.id === id)) {
+    const available = probe.profiles.map((profile) => profile.id).join(", ");
+    throw new Error(`Profile "${id}" does not exist. Available profiles: ${available || "none"}.`);
+  }
+  return `${serverURL(probe.port)}${id === "default" ? "" : `/p/${encodeURIComponent(id)}`}`;
+}
+
+async function describeProfile(port: number, id: string, url: string): Promise<string> {
+  const prefix = id === "default" ? "/api" : `/api/p/${encodeURIComponent(id)}`;
+  try {
+    const response = await fetch(`${serverURL(port)}${prefix}/client`, {
+      redirect: "manual",
+      signal: AbortSignal.timeout(1500),
+    });
+    if (response.ok) {
+      const data: unknown = await response.json();
+      if (typeof data === "object" && data !== null) {
+        if ("needsSetup" in data && data.needsSetup === true) {
+          return `running (waiting for browser setup at ${url})`;
+        }
+        const site = "site" in data && typeof data.site === "string" ? URL.parse(data.site) : null;
+        const user = "user" in data ? data.user : null;
+        const name = typeof user === "object" && user !== null && "name" in user && typeof user.name === "string"
+          ? user.name
+          : "";
+        return `running${site ? ` (${site.host})` : ""}${name ? ` as ${name}` : ""}`;
+      }
+    }
+  } catch {}
+  return "running (profile unavailable)";
+}
+
+function lastPort(db: Database): number | undefined {
+  return portNumber(db.query<{ user_version: number }, []>("PRAGMA user_version").get()?.user_version);
+}
+
+async function discoverServer(instanceDir: string, port: number, registeredPort: number | undefined) {
+  if (registeredPort && registeredPort !== port) {
+    const existing = await probeServer(registeredPort, instanceDir);
+    if (existing.status === "running") return existing;
+  }
+  return probeServer(port, instanceDir);
 }
 
 function openBrowser(url: string) {
@@ -146,6 +205,44 @@ function openBrowser(url: string) {
   } catch {}
 }
 
+async function startOrDiscover(paths: ReturnType<typeof resolveInstancePaths>, port: number, profileId: string) {
+  mkdirSync(paths.instanceDir, { recursive: true });
+  using listener = new Database(join(paths.instanceDir, "listener.sqlite"));
+  // Serialize discovery and binding across browser and desktop launches, even with different port flags.
+  listener.exec("PRAGMA busy_timeout = 30000");
+  listener.exec("BEGIN IMMEDIATE");
+
+  const existing = await discoverServer(paths.instanceDir, port, lastPort(listener));
+  if (existing.status === "running") {
+    return { url: profileURL(existing, profileId), started: false };
+  }
+  if (existing.status === "other") {
+    throw new Error(`Port ${port} is already in use by another process. Choose another port with --port.`);
+  }
+
+  mkdirSync(paths.cacheDir, { recursive: true });
+  process.env.LOCALBOARD_HOME = paths.instanceDir;
+  process.env.PORT = String(port);
+  process.env.NODE_ENV = "production";
+  if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;
+  process.env.LOCALBOARD_USER_DB = paths.userFile;
+  if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
+
+  const { startServer } = await import("../server/start");
+  const server = await startServer();
+  try {
+    const probe = await probeServer(server.port ?? port, paths.instanceDir);
+    if (probe.status !== "running") throw new Error(`Could not verify the Localboard server at ${server.url.origin}.`);
+    const url = profileURL(probe, profileId);
+    listener.exec(`PRAGMA user_version = ${probe.port}`);
+    listener.exec("COMMIT");
+    return { url, started: true };
+  } catch (error) {
+    await server.stop(true);
+    throw error;
+  }
+}
+
 async function main() {
   const parsed = parseCliArgs(process.argv.slice(2));
   if (parsed.command === "help") {
@@ -157,74 +254,50 @@ async function main() {
     return;
   }
 
-  const paths = resolveInstancePaths({ instance: parsed.instance, home: parsed.home });
+  const paths = resolveInstancePaths({ home: parsed.home });
   const port = resolvePort(parsed, paths.instanceDir);
-  const url = `http://127.0.0.1:${port}`;
+
+  if (parsed.command === "start") {
+    const { url, started } = await startOrDiscover(paths, port, parsed.instance);
+    if (started) {
+      console.log(`Config: ${paths.instanceDir}`);
+      console.log(`Cache:  ${paths.cacheDir}`);
+    } else {
+      console.log(`localboard is already running on ${url}`);
+    }
+    if (parsed.desktop) console.log(`LOCALBOARD_READY ${url}`);
+    if (!parsed.noOpen) openBrowser(url);
+    return;
+  }
+
+  const listenerPath = join(paths.instanceDir, "listener.sqlite");
+  using listener = existsSync(listenerPath) ? new Database(listenerPath, { readonly: true }) : undefined;
+  const existing = await discoverServer(paths.instanceDir, port, listener && lastPort(listener));
+  const url = existing.status === "running" ? profileURL(existing, parsed.instance) : serverURL(port);
 
   if (parsed.command === "open") {
-    const probe = await probeServer(port);
-    if (probe.status === "down") {
-      console.error(`localboard is not running on ${url}. Start it with: localboard`);
-      process.exit(1);
+    if (existing.status === "other") {
+      throw new Error(`Port ${port} is already in use by another process.`);
+    }
+    if (existing.status === "down") {
+      throw new Error(`localboard is not running on ${url}. Start it with: localboard`);
     }
     openBrowser(url);
     console.log(`Opened ${url}`);
     return;
   }
 
-  if (parsed.command === "status") {
-    const probe = await probeServer(port);
-    console.log(`Instance:    ${paths.instance}`);
-    console.log(`URL:         ${url}`);
-    console.log(`Config dir:  ${paths.instanceDir}`);
+  console.log(`Profile:     ${parsed.instance}`);
+  console.log(`URL:         ${url}`);
+  console.log(`App home:    ${paths.instanceDir}`);
+  if (parsed.instance === "default") {
     console.log(`Cache dir:   ${paths.cacheDir}`);
     console.log(`Credentials: ${paths.credentialsFile}`);
-    if (probe.status === "ready") {
-      const who = probe.userName ? ` as ${probe.userName}` : "";
-      const site = probe.site ? ` (${new URL(probe.site).host})` : "";
-      console.log(`Status:      running${site}${who}`);
-    } else if (probe.status === "setup") {
-      console.log(`Status:      running (waiting for browser setup at ${url})`);
-    } else if (probe.status === "other") {
-      console.log(`Status:      port ${port} is held by another process`);
-    } else {
-      console.log(`Status:      stopped`);
-    }
-    return;
   }
-
-  // `start` (default): run directly in the foreground; Ctrl+C stops it cleanly.
-  const existing = await probeServer(port);
-  if (existing.status === "ready" || existing.status === "setup") {
-    console.log(
-      existing.status === "setup"
-        ? `localboard is already waiting for setup on ${url}`
-        : `localboard is already running on ${url}`,
-    );
-    if (!parsed.noOpen) openBrowser(url);
-    return;
-  }
-  if (existing.status === "other") {
-    console.error(
-      `Port ${port} is already in use by another process.\nRun on another port: localboard --port ${port + 1}`,
-    );
-    process.exit(1);
-  }
-
-  mkdirSync(paths.instanceDir, { recursive: true });
-  mkdirSync(paths.cacheDir, { recursive: true });
-  process.env.LOCALBOARD_HOME = paths.instanceDir;
-  process.env.PORT = String(port);
-  process.env.NODE_ENV = "production";
-  if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;
-  if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
-  loadCredentialsEnv(paths.instanceDir, process.env);
-
-  const { startServer } = await import("../server/start");
-  const server = await startServer();
-  console.log(`Config: ${paths.instanceDir}`);
-  console.log(`Cache:  ${paths.cacheDir}`);
-  if (!parsed.noOpen) openBrowser(server.url.toString());
+  const status = existing.status === "running"
+    ? await describeProfile(existing.port, parsed.instance, url)
+    : existing.status === "other" ? `port ${port} is held by another process` : "stopped";
+  console.log(`Status:      ${status}`);
 }
 
 if (import.meta.main) {

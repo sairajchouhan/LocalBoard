@@ -107,3 +107,27 @@ test("11. the sidebar switches spaces, and the Active, Backlog and All issues ta
   await expect(auditOnly).toBeVisible();
   await expect(row(page, "Doing", "TEST-3 Browser fixture 3")).toBeVisible();
 });
+
+test("board display syncs between independent browser profiles and survives a fresh profile", async ({ page, browser, app, fixtureUrl }) => {
+  await app.seed();
+  await layoutIs(page, "Board");
+  const other = await browser.newContext();
+  try {
+    const second = await other.newPage();
+    await second.goto(fixtureUrl);
+    await layoutIs(second, "Board");
+    await page.keyboard.press("ControlOrMeta+b");
+    await expect(second.getByRole("button", { name: "Collapse Todo" })).toBeVisible();
+    await layoutIs(second, "List");
+  } finally {
+    await other.close();
+  }
+  const fresh = await browser.newContext();
+  try {
+    const third = await fresh.newPage();
+    await third.goto(fixtureUrl);
+    await layoutIs(third, "List");
+  } finally {
+    await fresh.close();
+  }
+});

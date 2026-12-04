@@ -1,11 +1,12 @@
 import { fetchWriteEndpoint } from "@/shared/write-transport";
+import { apiURL, profileKey } from "@/client/lib/profile";
 import { prepareOps, uploadingIn } from "./jira-media";
 import { claimChanges, flushLocalChanges, queueSave, storedChanges } from "./local-database";
 import { createOutbox, type OutboxEvents } from "./outbox";
 import { get, set } from "./store";
 
 const tabId = crypto.randomUUID(),
-  TAB_LOCK = "localboard-tab:";
+  TAB_LOCK = `${profileKey("localboard-tab")}:`;
 /** Held while this tab is open, so other tabs know its saved changes are still being sent. */
 let tabLock: Promise<void> | undefined;
 /** Claims the saved changes of closed tabs and sends them (set once loaded, on a writable site with Web Locks). */
@@ -14,7 +15,7 @@ let takeOverClosed: (() => Promise<void>) | undefined;
 // next load. Its lock goes with the tab: waiting for it means the claim sees the tab closed (BJ-19).
 const tabChannel =
   typeof window !== "undefined" && typeof BroadcastChannel === "function"
-    ? new BroadcastChannel("localboard-tabs")
+    ? new BroadcastChannel(profileKey("localboard-tabs"))
     : undefined;
 tabChannel?.addEventListener("message", ({ data }) => {
   if (typeof data?.discarded === "string") writes.discardCreate(data.discarded);
@@ -37,7 +38,7 @@ const UNREACHABLE = "Can't reach the localboard server. Retrying…";
 const writes = createOutbox(
   {
     post: (key, body) =>
-      fetchWriteEndpoint(`/api/issues/${encodeURIComponent(key)}/ops`, {
+      fetchWriteEndpoint(apiURL(`/api/issues/${encodeURIComponent(key)}/ops`), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -56,7 +57,7 @@ const writes = createOutbox(
       ...(typeof navigator !== "undefined" && navigator.locks
         ? {
             exclusive: (fn: (live: Set<string>) => Promise<void>) =>
-              navigator.locks.request("localboard-outbox", async () => {
+              navigator.locks.request(profileKey("localboard-outbox"), async () => {
                 const held = (await navigator.locks.query()).held ?? [];
                 await fn(
                   new Set(

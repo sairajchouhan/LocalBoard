@@ -1,6 +1,7 @@
 import type { Issue } from "@/shared/issue-model";
 import type { SmartLinkDetails } from "@/shared/smart-link";
 import { shorthandKey } from "./issue-search";
+import { profileId, profileOf, routePath } from "@/client/lib/profile";
 
 /**
  * The issue a ⌘K query names, as Linear's issue search reads one (startup-root.CnUSfl4j.js `mI`):
@@ -55,7 +56,11 @@ export function pastedIssue(input: string, place: { site: string; origin: string
   const jira = BROWSE.exec(url.pathname)?.[1] ?? url.searchParams.get("selectedIssue");
   let key: string | undefined;
   if (place.site && url.origin === originOf(place.site)) key = keyOf(jira);
-  else if (url.origin === place.origin) key = keyOf(APP_ISSUE.exec(url.pathname)?.[1] ?? url.searchParams.get("issue"));
+  else if (url.origin === place.origin) {
+    key = keyOf(APP_ISSUE.exec(routePath(url.pathname))?.[1] ?? url.searchParams.get("issue"));
+    const linkedProfile = profileOf(url.pathname);
+    if (key && linkedProfile && linkedProfile !== profileId) return { kind: "elsewhere" };
+  }
   else return ATLASSIAN.test(url.hostname) && keyOf(jira) ? { kind: "elsewhere" } : undefined;
   return key ? { kind: "link", key } : undefined;
 }

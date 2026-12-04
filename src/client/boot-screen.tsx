@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Text } from "@/client/components/text";
+import { ProfileSwitcher } from "@/client/features/navigation/profile-switcher";
 
 /** The splash's mark (index.html #loading-logo), so a load that can't finish keeps the boot look. */
 function BootMark() {
@@ -40,7 +41,10 @@ export function BootScreen({
             {children}
           </div>
         </div>
-        {actions && <div className="flex items-center gap-2">{actions}</div>}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {actions}
+          <ProfileSwitcher />
+        </div>
       </div>
     </div>
   );

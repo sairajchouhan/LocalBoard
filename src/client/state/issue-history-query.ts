@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { AsyncQueuer, Debouncer } from "@tanstack/pacer";
 import { QueryObserver, type Query, type QueryClient, type QueryObserverResult } from "@tanstack/query-core";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
@@ -9,7 +10,7 @@ export type HistoryKey = readonly ["history", string, string];
 export const historyOptions = (key: string, stamp: string | undefined) => ({
   queryKey: ["history", key, stamp ?? ""] as const,
   queryFn: async (): Promise<HistoryEntry[]> => {
-    const response = await fetch(`/api/issues/${encodeURIComponent(key)}/history`);
+    const response = await fetchApi(`/api/issues/${encodeURIComponent(key)}/history`);
     if (!response.ok) throw new Error("Could not load the issue's Jira history");
     return response.json();
   },

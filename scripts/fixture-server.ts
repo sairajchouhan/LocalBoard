@@ -1,14 +1,13 @@
 import type { Full, Issue, JiraOptions } from "../src/shared/issue-model";
 import type { PropertyEntries, PropertyProgress, SyncHealth } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
-import { viewRepository } from "../src/server/view-repository";
+import { openUserData } from "../src/server/user-state";
 import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "../src/server/notification-activity";
 import { feedActivity } from "../src/server/atlassian-notification-activity";
 const viewDb = new Database(":memory:");
 const activity = createNotificationActivity(viewDb);
 const activityRoutes = notificationActivityRoutes(activity);
 // Like the server, a saved view tells every open tab ("views").
-const views = viewRepository(viewDb, () => push("views"));
 /** Disposable browser-test data. No Jira client, credentials, or cache are imported. */
 import index from "../src/client/index.html";
 import editorMediaFixture from "./editor-media-fixture.html";
@@ -39,6 +38,9 @@ import { epicOf, hierarchyLevel } from "../src/shared/epics";
 /** The fixture's own instance folder, for the trips to Jira the app records (the server keeps them in instances/<name>). */
 const home = mkdtempSync(join(tmpdir(), "localboard-fixture-")),
   tripsFile = join(home, "trips.jsonl");
+const userPath = join(home, "user.db");
+const userData = openUserData(userPath, ":memory:", viewDb, push);
+const views = userData.views;
 writeFileSync(tripsFile, "");
 process.on("exit", () => rmSync(home, { recursive: true, force: true }));
 process.on("SIGTERM", () => process.exit());
@@ -1513,8 +1515,10 @@ async function handle(req: Request) {
   const url = new URL(req.url),
     path = url.pathname;
   if (path === "/__fixture" && req.method === "POST") {
-    viewDb.run("DELETE FROM saved_views");
-    viewDb.run("DELETE FROM view_imports");
+    {
+      using prefs = new Database(userPath);
+      prefs.run("DELETE FROM saved_views; DELETE FROM view_imports; DELETE FROM user_state; DELETE FROM user_state_edits");
+    }
     viewDb.run("DELETE FROM notification_activity");
     writeFileSync(tripsFile, "");
     inboxVersion = 0;
@@ -1998,6 +2002,7 @@ const server = Bun.serve({
       }),
     "/*": index,
     "/api/views": (req) => views.handle(req, "fixture"),
+    "/api/user-state": (req) => userData.handle(req, "fixture"),
     "/api/views/:id": (req) => views.handle(req, "fixture", req.params.id),
     "/api/trips": { POST: tripLog(() => tripsFile) },
     "/api/events": (req) => {

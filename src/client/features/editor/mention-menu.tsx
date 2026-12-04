@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { type Issue, type User } from "@/shared/issue-model";
 /* oxlint-disable react/immutability -- Session callbacks and mutable imperative models are intentionally owned outside React state. */
@@ -26,7 +27,7 @@ export const searchPeople = (query: string, issue?: string) =>
     queryKey: peopleKey(query, issue),
     staleTime: 5 * 60_000,
     queryFn: async () => {
-      const response = await fetch(
+      const response = await fetchApi(
         `/api/users?${new URLSearchParams({ query: query.trim(), ...(issue ? { issue } : {}) })}`,
       );
       if (!response.ok) throw new Error("Could not search people");

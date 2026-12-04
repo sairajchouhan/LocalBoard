@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { QueryObserver } from "@tanstack/query-core";
 import type { Issue } from "@/shared/issue-model";
@@ -14,7 +15,7 @@ type PullRequestKey = ReturnType<typeof pullRequestKey>;
 const pullRequestQuery = (issue: PullRequestIssue, enabled = true) => ({
   queryKey: pullRequestKey(issue),
   queryFn: async (): Promise<PullRequest[]> => {
-    const response = await fetch(`/api/issues/${encodeURIComponent(issue.key)}/pull-requests`);
+    const response = await fetchApi(`/api/issues/${encodeURIComponent(issue.key)}/pull-requests`);
     if (!response.ok) throw new Error("Could not read the pull requests.");
     return response.json();
   },

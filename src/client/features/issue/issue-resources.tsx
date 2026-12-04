@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { issueDocumentChunk } from "@/client/routes/route-chunks";
 import { DocumentGlyph } from "./document-glyph";
 import { type Issue } from "@/shared/issue-model";
@@ -264,7 +265,7 @@ export function IssueResources({ issue }: { issue: Issue }) {
         !previewRequested.has(r.id)
       ) {
         previewRequested.add(r.id);
-        void fetch(`/api/link-preview?url=${encodeURIComponent(r.url)}`)
+        void fetchApi(`/api/link-preview?url=${encodeURIComponent(r.url)}`)
           .then((response) =>
             response.ok ? response.json() : Promise.reject(),
           )

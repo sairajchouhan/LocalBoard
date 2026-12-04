@@ -13,7 +13,7 @@ export function instanceHome(): string {
 }
 export const settingsPath = () => join(instanceHome(), "settings.json");
 
-function readSettingsSync(home?: string): LocalSettings {
+export function readSettingsSync(home?: string): LocalSettings {
   if (!home) return {};
   try {
     return JSON.parse(readFileSync(join(home, "settings.json"), "utf8")) as LocalSettings;
@@ -62,6 +62,7 @@ export function instanceSetupDefaults() {
 }
 /** The mirror's SQLite file: the instance's own cache.db, unless JIRA_CACHE names another. */
 export const cachePath = () => process.env.JIRA_CACHE || join(instanceHome(), "cache.db");
+export const userDatabasePath = () => process.env.LOCALBOARD_USER_DB || join(instanceHome(), "user.db");
 /** Where the trips to Jira this instance's browsers send are kept (shared/jira-trips.ts): the instance's trips.jsonl, unless
  *  JIRA_TRIPS names another file. */
 export const tripsPath = () => process.env.JIRA_TRIPS || join(instanceHome(), "trips.jsonl");

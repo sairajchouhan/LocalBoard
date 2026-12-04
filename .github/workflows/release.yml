@@ -22,13 +22,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - asset: better-jira-darwin-arm64
+          - asset: localboard-darwin-arm64
             target: bun-darwin-arm64
-          - asset: better-jira-darwin-x64
+          - asset: localboard-darwin-x64
             target: bun-darwin-x64
-          - asset: better-jira-linux-x64
+          - asset: localboard-linux-x64
             target: bun-linux-x64
-          - asset: better-jira-linux-arm64
+          - asset: localboard-linux-arm64
             target: bun-linux-arm64
     steps:
       - uses: actions/checkout@v6
@@ -36,10 +36,10 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Compile standalone binary
         run: |
-          bun scripts/build-binary.ts --target "${{ matrix.target }}" --out "dist/release/better-jira"
-          chmod +x dist/release/better-jira
-          tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/release better-jira
-          ls -lh "dist/release/better-jira" "dist/release/${{ matrix.asset }}.tar.gz"
+          bun scripts/build-binary.ts --target "${{ matrix.target }}" --out "dist/release/localboard"
+          chmod +x dist/release/localboard
+          tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/release localboard
+          ls -lh "dist/release/localboard" "dist/release/${{ matrix.asset }}.tar.gz"
       - uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.asset }}
@@ -58,7 +58,7 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: release-assets
         run: |
-          sha256sum better-jira-*.tar.gz > checksums.txt
+          sha256sum localboard-*.tar.gz > checksums.txt
           cat checksums.txt
       - name: Create or update GitHub Release
         env:
@@ -69,6 +69,6 @@ jobs:
             gh release upload "$TAG" release-assets/* --clobber
           else
             gh release create "$TAG" release-assets/* \
-              --title "better-jira $TAG" \
+              --title "Localboard $TAG" \
               --generate-notes
           fi

@@ -1,3 +1,4 @@
+import { apiURL, fetchApi, isolatedProfile, profileId, routePath } from "@/client/lib/profile";
 import { chunkReload, retryImport } from "@/client/lib/chunk-reload";
 import { type User, type Full, type Board, type JiraOptions } from "@/shared/issue-model";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
@@ -60,6 +61,7 @@ import { reopenComposer, restoreSelection } from "@/client/features/issue/refuse
 import { pruneSubIssueDrafts } from "@/client/features/issue/sub-issue-draft";
 import { issueBootPath } from "./issue-boot";
 import { afterBootPaint } from "@/client/boot-shell";
+import { onSharedPreferencesChange, refreshSharedPreferences } from "./shared-preferences";
 
 const app = createActor(appMachine.provide({ actors: { load: fromPromise(loadApplication) } }), {
   inspect: inspector("app"),
@@ -89,7 +91,7 @@ const issueOfPath = (path: string) => path.match(/^\/issue\/([^/]+)/)?.[1];
 /** Window listeners are added by the first load only; a storage retry loads again. */
 let listening = false;
 async function loadApplication() {
-  const opened = issueOfPath(location.pathname);
+  const opened = issueOfPath(routePath(location.pathname));
   if (opened) preloadFull(opened);
   const client = await fetchJson<{
     needsSetup?: boolean;
@@ -101,6 +103,7 @@ async function loadApplication() {
     tokenPage?: string;
     user?: User;
     writable?: boolean;
+    profileId?: string;
   }>("/api/client");
   if (client.needsSetup) {
     commit({
@@ -118,11 +121,19 @@ async function loadApplication() {
     return;
   }
   if (get().needsSetup) commit({ needsSetup: null });
+  if (profileId && client.profileId !== profileId)
+    throw new Error("Could not load the requested Localboard profile");
   if (!client.site || !client.user?.id || !client.user.name)
     throw new Error("Jira account setup is incomplete");
   Object.assign(ME, client.user);
-  const namespace = `${client.site}/${client.user.id}`;
+  const account = `${client.site}/${client.user.id}`;
+  const namespace = isolatedProfile ? `profile:${client.profileId}:${account}` : account;
   scopePreferences(namespace);
+  onSharedPreferencesChange((keys) => {
+    if (get().namespace !== namespace) return;
+    if (keys.includes("board-display")) commit({ preferences: savedViewPreferences() }, false);
+    if (keys.includes("board-defaults")) commit({ defaults: savedDefaults() }, false);
+  });
   const [boards, savedViews, { local, start: startSaving }] = await Promise.all([
     fetchJson<Board[]>("/api/boards"),
     savedViewData.load(true),
@@ -130,6 +141,7 @@ async function loadApplication() {
       snapshot: () => ({ changes: savedChanges(), ...savedHistory(), keys: keyMoves() }),
       moved: learnKeys,
     }),
+    refreshSharedPreferences(),
   ]);
   // A board shows once its first sync has read its first page (BJ-338); until then say how far it has got, or why it can't.
   if (!boards.length) {
@@ -176,7 +188,7 @@ async function loadApplication() {
   });
   // Undo covers this tab's own edits only, as Linear's per-client history does; a reload keeps them (R2-inbox-D3).
   const history = loadHistory(local);
-  set({
+  commit({
     boards,
     site: client.site,
     namespace,
@@ -190,7 +202,7 @@ async function loadApplication() {
     savedViews,
     favorites: liveFavorites(savedViews),
     ...history,
-  });
+  }, false);
   navigate({ board, view: preferences[board]?.display.openIn ?? "side" });
   startSaving();
   const hydration = boot.kind === "stream" ? (async () => {
@@ -209,6 +221,11 @@ async function loadApplication() {
   if (!listening) {
     listening = true;
     window.addEventListener("focus", reloadViews);
+    window.addEventListener("focus", () => void refreshSharedPreferences());
+    window.addEventListener("online", () => void refreshSharedPreferences());
+    window.setInterval?.(() => {
+      if (document.visibilityState === "visible") void refreshSharedPreferences();
+    }, 30_000);
     startNavigation();
     window.addEventListener("beforeunload", (event) => {
       // Jobs waiting on another tab's create are saved, and replayed by whichever tab sends that create.
@@ -230,20 +247,20 @@ async function loadApplication() {
     void retryImport(() => import("@/client/features/issue/draft-uploads")).then(({ keepDraftUploadsClean }) =>
       keepDraftUploadsClean(namespace, () => JSON.stringify(savedChanges()), {
         full: async (key) => {
-          const response = await fetch(`/api/issues/${encodeURIComponent(key)}`);
+          const response = await fetchApi(`/api/issues/${encodeURIComponent(key)}`);
           if (response.status === 404) return null;
           if (!response.ok) throw new Error("Could not read the issue");
           return response.json();
         },
         uploaded: async (client) => {
-          const response = await fetch(`/api/uploads/${encodeURIComponent(client)}`);
+          const response = await fetchApi(`/api/uploads/${encodeURIComponent(client)}`);
           if (response.status === 404) return undefined;
           if (!response.ok) throw new Error("Could not read the upload");
           return response.json();
         },
         remove: async (key, id) => {
           const outcome = await sendWriteRequest<{ error?: string }>(
-            `/api/issues/${encodeURIComponent(key)}/ops`,
+            apiURL(`/api/issues/${encodeURIComponent(key)}/ops`),
             {
               method: "POST",
               headers: { "Content-Type": "application/json" },

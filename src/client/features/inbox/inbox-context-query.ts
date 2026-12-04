@@ -1,3 +1,4 @@
+import { fetchApi, profileKey } from "@/client/lib/profile";
 /**
  * React Query hooks & local caches for rich Inbox notification context.
  * Fetches /api/inbox/context on demand when a notification is selected (and optionally
@@ -10,7 +11,7 @@ import { queryClient } from "@/client/state/store";
 import type { InboxContext } from "@/shared/inbox-context";
 import { notificationSource, type InboxItem, type InboxNote } from "@/shared/inbox-model";
 
-const COMMENT_CACHE_KEY = "localboard:inbox-comment-prev:v1";
+const COMMENT_CACHE_KEY = profileKey("localboard:inbox-comment-prev:v1");
 
 /** Remembers previous comment previews seen in this browser so "updated the comment" can show an inline word diff. */
 const prevCommentBodies = new Map<string, string>();
@@ -62,7 +63,7 @@ async function fetchInboxContext(
     item.key && item.commentId && /updated the comment/i.test(item.message)
       ? previousCommentBodyOf(item.key, item.commentId, item.preview)
       : undefined;
-  const res = await fetch("/api/inbox/context", {
+  const res = await fetchApi("/api/inbox/context", {
     method: "POST",
     signal,
     headers: { "Content-Type": "application/json" },

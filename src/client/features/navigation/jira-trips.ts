@@ -1,3 +1,4 @@
+import { fetchApi, profileKey } from "@/client/lib/profile";
 import { readStored } from "@/client/lib/browser-storage";
 import { get } from "@/client/state/store";
 import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, parseTrip, type JiraMessage, type Trip } from "@/shared/jira-trips";
@@ -9,7 +10,7 @@ import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, parseTrip, type JiraMessage, t
  * server when it can be reached, as the write outbox does: a failed send waits and goes again, and sooner once back online.
  */
 
-const QUEUE = "localboard:trips",
+const QUEUE = profileKey("localboard:trips"),
   // ponytail: fixed 5 s wait between sends the server didn't take (the outbox's UNREACHABLE_WAIT); keeps at most 1,000.
   RETRY_WAIT = 5000,
   KEPT = 1000;
@@ -39,7 +40,7 @@ async function send(): Promise<void> {
   clearTimeout(retry);
   const drain = async () => {
     for (let batch = read(); batch.length; batch = read()) {
-      const response = await fetch("/api/trips", {
+      const response = await fetchApi("/api/trips", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(batch),

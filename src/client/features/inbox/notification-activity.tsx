@@ -1,10 +1,11 @@
+import { fetchApi } from "@/client/lib/profile";
 import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "@/client/components/button";
 import type { NotificationActivityPage } from "@/shared/notification-activity";
 
 async function readActivity(before: number | null, signal: AbortSignal): Promise<NotificationActivityPage> {
   const path = before === null ? "/api/inbox/activity" : `/api/inbox/activity?before=${before}`;
-  const response = await fetch(path, { signal });
+  const response = await fetchApi(path, { signal });
   if (!response.ok) throw new Error("Could not load notification activity.");
   return response.json();
 }

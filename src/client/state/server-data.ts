@@ -1,3 +1,4 @@
+import { apiURL, fetchApi } from "@/client/lib/profile";
 import { type Board, type Full, type Issue } from "@/shared/issue-model";
 import { type AvailableBoardsResult } from "@/shared/available-board";
 import type { PropertyEntries, PropertyPoll, PropertyProgress, SseDeltaPayload, SyncHealth } from "@/shared/property-poll";
@@ -18,6 +19,7 @@ import { useEffect } from "react";
 import { clearSearchIndex, type SearchText } from "@/shared/issue-search-text";
 import { readIssueBoot } from "./issue-boot";
 import { internIssue } from "./issue-intern";
+import { refreshSharedPreferences } from "./shared-preferences";
 
 /** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
 export const pollDelay = (failed: boolean, pending = 0, connected = false): number | false =>
@@ -117,7 +119,7 @@ function listen() {
   events?.close();
   setConnected(false);
   eventsFor = wanted;
-  events = new EventSource(`/api/events${wanted}`);
+  events = new EventSource(apiURL(`/api/events${wanted}`));
   events.addEventListener("hello", (e) => {
     setConnected(true);
     const version = Number((e as MessageEvent).data);
@@ -129,6 +131,7 @@ function listen() {
     if (missedEvents) {
       missedEvents = false;
       mirrorEffects?.viewsChanged();
+      void refreshSharedPreferences();
       void refreshBoards().catch(() => {});
     }
     if (needsCatchupOnHello && document.visibilityState === "visible") {
@@ -160,6 +163,9 @@ function listen() {
         break;
       case "views":
         mirrorEffects?.viewsChanged();
+        break;
+      case "user-state":
+        void refreshSharedPreferences();
         break;
       case "changed":
         if (document.visibilityState === "visible") void refetchProperties();
@@ -209,7 +215,7 @@ async function readBoards() {
 }
 /** Removes a board added in the app from the sidebar, in every tab (BJ-24). */
 export async function removeBoard(id: number) {
-  const response = await fetch(`/api/boards/${id}`, { method: "DELETE" });
+  const response = await fetchApi(`/api/boards/${id}`, { method: "DELETE" });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(body.error ?? "Could not remove the board. Retry in a moment.");
@@ -226,7 +232,7 @@ export async function fetchAvailableBoards(options: {
   if (options.name?.trim()) params.set("name", options.name.trim());
   if (options.refresh) params.set("refresh", "1");
   const qs = params.toString();
-  const response = await fetch(`/api/boards/available${qs ? `?${qs}` : ""}`, { signal: options.signal });
+  const response = await fetchApi(`/api/boards/available${qs ? `?${qs}` : ""}`, { signal: options.signal });
   const body = await response.json().catch(() => ({}));
   if (!response.ok)
     throw new Error(typeof body.error === "string" ? body.error : "Could not load Jira boards.");
@@ -234,7 +240,7 @@ export async function fetchAvailableBoards(options: {
 }
 /** Adds a Jira board by link or ID; the server checks it with Jira and mirrors it. Throws Jira's refusal in words. */
 export async function addBoard(input: string): Promise<{ id: number; message: string }> {
-  const response = await fetch("/api/boards", {
+  const response = await fetchApi("/api/boards", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ board: input }),
@@ -257,7 +263,7 @@ export const fetchBoardIssueBoot = async (path: string) =>
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
 const json = async <T>(path: string): Promise<T> => (await read(path)).json();
 async function read(path: string, signal?: AbortSignal): Promise<Response> {
-  const response = await fetch(path, { signal });
+  const response = await fetchApi(path, { signal });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.error === "string" ? body.error : `Could not load ${path}`);
@@ -270,7 +276,7 @@ async function fetchProperties(): Promise<true> {
   const before = writeAnswerRevision();
   const { mirrorRevision } = get();
   const after = mirrorRevision > 0 && !needsPropertySnapshot() ? `?after=${mirrorRevision}` : "";
-  const res = await fetch(`/api/properties${after}`);
+  const res = await fetchApi(`/api/properties${after}`);
   if (!res.ok) throw new Error("Properties unavailable");
   const data: PropertyPoll = await res.json();
   if (writeAnswerRevision() !== before) return fetchProperties();
@@ -370,7 +376,7 @@ export async function keptIssue(key: string): Promise<Issue | undefined> {
 }
 const keptKey = (key: string) => ["kept", key] as const;
 async function readKept(key: string) {
-  const response = await fetch(fullPath(key));
+  const response = await fetchApi(fullPath(key));
   if (response.status === 404) return false;
   if (!response.ok) throw new Error(`Could not read ${key} from Jira. Try again in a moment.`);
   await refetchProperties();

@@ -3437,3 +3437,8 @@ pre.code-block .cb-ex-col button {
 body.layoutScrollbarObtrusive .board-column-scroller {
   padding-right: 0;
 }
+
+/* Native macOS Tauri desktop shell: leave room for overlay traffic lights above the sidebar brand row. */
+html[data-desktop="macos"] .sidebar-scroller {
+  padding-top: 36px;
+}

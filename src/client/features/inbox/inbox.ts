@@ -1,3 +1,4 @@
+import { apiURL, fetchApi } from "@/client/lib/profile";
 /** The Inbox's state and actions: what shortcuts, the sidebar badge and the inbox screen share. The screen itself
  *  (routes/inbox.tsx) loads with its route. Read state goes to Jira; delete and snooze stay in this browser. */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -35,7 +36,7 @@ globalThis.addEventListener?.("pagehide", () => {
 });
 async function send(body: object) {
   const outcome = await sendWriteRequest<{ groups?: string[] } | null>(
-    "/api/inbox",
+    apiURL("/api/inbox"),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -130,7 +131,7 @@ export const inbox = createInboxStore({
   },
   send,
   fetchPage: async (query, signal) => {
-    const res = await fetch(`/api/inbox${query.size ? `?${query}` : ""}`, { signal }).catch((cause) => {
+    const res = await fetchApi(`/api/inbox${query.size ? `?${query}` : ""}`, { signal }).catch((cause) => {
       throw new Unreachable(cause);
     });
     if (!res.ok)
@@ -141,7 +142,7 @@ export const inbox = createInboxStore({
   },
   fetchKept: async (query) => {
     query.set("kept", "");
-    const res = await fetch(`/api/inbox?${query}`);
+    const res = await fetchApi(`/api/inbox?${query}`);
     return res.status === 200 ? res.json() : undefined;
   },
   openRow: openInboxRow,

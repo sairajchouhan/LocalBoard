@@ -1,3 +1,4 @@
+import { appPath, fetchApi } from "@/client/lib/profile";
 /** Desktop notifications for new inbox rows (Linear's Push notifications › Desktop), through the browser's Notification API.
  *  The server already polls Jira's bell and tells open tabs to refetch the feed; each fetch's new rows are pushed here. */
 import { useEffect } from "react";
@@ -152,7 +153,7 @@ async function show(push: Push) {
     ...(external ? { target } : {}),
   });
   if (push.note.kind !== "reminder") {
-    void fetch("/api/inbox/activity", {
+    void fetchApi("/api/inbox/activity", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ source: notificationSource(push.item), id: push.note.id }),
@@ -206,7 +207,7 @@ async function reconcileCatchUp(namespace: string) {
     const since = presenceAt(namespace);
     const now = Date.now();
     if (since && now - since >= 2 * PRESENCE_INTERVAL) {
-      const response = await fetch(`/api/inbox/catch-up?since=${since}`, { signal: AbortSignal.timeout(10_000) });
+      const response = await fetchApi(`/api/inbox/catch-up?since=${since}`, { signal: AbortSignal.timeout(10_000) });
       if (!response.ok) return;
       const payload: unknown = await response.json();
       if (!payload || typeof payload !== "object" || !("count" in payload) || !("through" in payload) ||
@@ -222,13 +223,13 @@ async function reconcileCatchUp(namespace: string) {
             await postDesktopNotification(title, {
               body: "Open Inbox to catch up.",
               tag,
-              target: new URL("/inbox", window.location.origin).href,
+              target: new URL(appPath("/inbox"), window.location.origin).href,
             });
           }
         } else {
           showNotification({ text: title, detail: "Open Inbox to catch up." });
         }
-        const ack = await fetch("/api/inbox/catch-up", {
+        const ack = await fetchApi("/api/inbox/catch-up", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ since, through }),

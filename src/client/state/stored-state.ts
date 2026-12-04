@@ -3,12 +3,16 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { set } from "./store";
 import { readStored } from "@/client/lib/browser-storage";
+import { queueSharedPreference } from "./shared-preferences";
 
 /** Stores `value`, or removes the key for `undefined`. A failed write says `failure` in the status bar when given. */
 export function writeStored(key: string, value: unknown, failure?: string): boolean {
   try {
     if (value === undefined) localStorage.removeItem(key);
-    else localStorage.setItem(key, JSON.stringify(value));
+    else {
+      queueSharedPreference(key, value);
+      localStorage.setItem(key, JSON.stringify(value));
+    }
     return true;
   } catch {
     if (failure) set({ perf: failure });

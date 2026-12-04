@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { useEffect, useMemo, useState } from "react";
 import { filterAvailableBoards, type AvailableBoard } from "@/shared/available-board";
 import type { SetupPrompt } from "@/client/state/store";
@@ -8,6 +9,7 @@ import { GridLoader } from "@/client/components/loader";
 import { SpaceIcon } from "@/client/components/space-icon";
 import { Switch } from "@/client/components/switch";
 import { Text } from "@/client/components/text";
+import { ProfileSwitcher } from "@/client/features/navigation/profile-switcher";
 
 type ConnectedState = {
   site: string;
@@ -62,7 +64,7 @@ export function SetupWizard({
     if (!connected || !needsRemoteSearch) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      fetch("/api/setup/boards", {
+      fetchApi("/api/setup/boards", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ site: connected.site, email, token, name: trimmedQuery }),
@@ -103,7 +105,7 @@ export function SetupWizard({
     setConnecting(true);
     setConnectError("");
     try {
-      const response = await fetch("/api/setup/connect", {
+      const response = await fetchApi("/api/setup/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ site, email, token }),
@@ -137,7 +139,7 @@ export function SetupWizard({
     setLaunching(true);
     setLaunchError("");
     try {
-      const response = await fetch("/api/setup/complete", {
+      const response = await fetchApi("/api/setup/complete", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -176,6 +178,7 @@ export function SetupWizard({
               ? "Choose which Jira spaces to keep in your sidebar."
               : "Connect your Jira Cloud account to get started."}
           </Text>
+          <ProfileSwitcher />
         </div>
 
         <div className="overflow-hidden rounded-xl border border-line bg-panel shadow-(--frame-shadow)">

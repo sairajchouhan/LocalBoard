@@ -3,6 +3,7 @@ import type { ResolvedHomePlace } from "@/shared/home-view";
 import type { Board, Issue } from "@/shared/issue-model";
 import type { Preferences } from "@/shared/view-model";
 import { internIssue } from "./issue-intern";
+import { apiURL, routePath } from "@/client/lib/profile";
 
 export function issueBootPath(
   address: URL,
@@ -13,7 +14,7 @@ export function issueBootPath(
 ): string | undefined {
   // Other screens can need any board's issues before resolving their first route (including old links).
   if (["board", "view", "mine", "inbox", "document", "issue"].some((key) => address.searchParams.has(key))) return;
-  const path = address.pathname.replace(/\/$/, "");
+  const path = routePath(address.pathname).replace(/\/$/, "");
   const explicit = /^\/(?:board|team)\/(\d+)(?:\/(all|active|backlog))?$/.exec(path);
   const board = explicit ? Number(explicit[1]) : !path && home.to === "board" ? home.board : undefined;
   if (board === undefined || !boards.some((candidate) => candidate.id === board)) return;
@@ -25,7 +26,7 @@ export function issueBootPath(
   // Saved edits need their Jira baseline before we can install or replay them, even on a different board.
   for (const key of new Set(keys)) params.append("key", key);
   const url = `/api/issues?${params}`;
-  if (url.length <= 4096) return url;
+  if (apiURL(url).length <= 4096) return url;
 }
 
 function isIssue(value: unknown): value is Issue {

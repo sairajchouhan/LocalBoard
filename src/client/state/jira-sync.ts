@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { getIssueField, type Full, type Issue, type IssueDraft } from "@/shared/issue-model";
 import { normalizeDocument } from "@/shared/document";
 /**
@@ -35,7 +36,7 @@ import { forgetSelectionCreate } from "./selection-create";
 /** The URLs of an issue's Jira remote links, or undefined if they can't be read. */
 async function jiraLinks(key: string) {
   try {
-    const response = await fetch(`/api/issues/${encodeURIComponent(key)}`);
+    const response = await fetchApi(`/api/issues/${encodeURIComponent(key)}`);
     if (!response.ok) return;
     const full: Full = await response.json();
     return new Set((full.remotelinks ?? []).map((l) => l.url));

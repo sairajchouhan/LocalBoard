@@ -283,7 +283,7 @@ function withOverlay(prefs: Preferences, filters: FilterGroup): Preferences {
   return result;
 }
 /** Any change, screen state included: for app lifecycle, storage, and navigation. */
-export function commit(patch: Partial<State>) {
+export function commit(patch: Partial<State>, sharePreferences = true) {
   if (patch.perf !== undefined) perfPosts++;
   const previous = get();
   const was = customViewId(previous),
@@ -332,7 +332,7 @@ export function commit(patch: Partial<State>) {
         : state.viewPreferences;
   }
   // A one-off view (a link, the Inbox, Enter's page) is not how issues open: it must not seed a new board's "Open issues in" on load.
-  const refused = persistPreferences(state.linkView && patch.view ? { ...patch, view: undefined } : patch);
+  const refused = persistPreferences(state.linkView && patch.view ? { ...patch, view: undefined } : patch, sharePreferences);
   if (refused) {
     perfPosts++;
     state.perf = refused;

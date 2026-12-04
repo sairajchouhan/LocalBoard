@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { faviconSrc } from "@/shared/smart-link";
 import { GitHubLogo, Icon } from "./icons";
+import { apiURL } from "@/client/lib/profile";
 
 /** A site's icon, falling back to the link icon when it does not load. One control for resources and smart links. */
 export function LinkIcon({ src, size = 16, className = "rounded-full" }: { src?: string; size?: 14 | 16; className?: string }) {
@@ -9,7 +10,7 @@ export function LinkIcon({ src, size = 16, className = "rounded-full" }: { src?:
     <img
       data-link-icon
       alt=""
-      src={src}
+      src={apiURL(src)}
       width={size}
       height={size}
       onError={() => setFailed(src)}

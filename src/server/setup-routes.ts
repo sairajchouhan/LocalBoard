@@ -12,6 +12,7 @@ import {
 
 export type SetupRoutesDeps<Index> = {
   index: Index;
+  profileId?: string;
   defaults: () => ReturnType<typeof instanceSetupDefaults>;
   envToken: () => string | undefined;
   currentSettings: () => LocalSettings;
@@ -27,6 +28,7 @@ export function createSetupRoutes<Index>(deps: SetupRoutesDeps<Index>) {
   let completing = false;
   const setupPayload = () => ({
     needsSetup: true as const,
+    profileId: deps.profileId,
     ...deps.defaults(),
     tokenPage: TOKEN_PAGE,
   });

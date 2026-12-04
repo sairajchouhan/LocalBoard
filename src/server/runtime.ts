@@ -1,22 +1,42 @@
 import type { Server } from "bun";
 import index from "@/client/index.html";
-import * as mirror from "./mirror";
-import { serverConfiguration, tripsPath } from "./server-config";
+import { createMirror } from "./mirror";
+import type { ServerProfile } from "./server-profile";
 import { fetchPreview } from "./link-preview";
 import { remoteImage } from "./remote-image";
-import { applyOps, uploadAttachment, uploadFailure } from "./jira-writes";
-import { jira, canWrite } from "./jira";
+import { createJiraWrites, uploadFailure } from "./jira-writes";
+import { createJiraClient } from "./jira";
 import { createJiraBoardCatalog } from "./jira-boards";
 import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
-import * as inbox from "./notifications";
+import { createNotifications, NoAnswer } from "./notifications";
 import { groupActivity } from "./atlassian-notification-activity";
 import { createInboxContextService } from "./inbox-context";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
 import { tripLog } from "./trip-log";
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
-export async function startRuntime(getServer: () => Server<undefined>) {
+export async function startRuntime(profile: ServerProfile, getServer: () => Server<undefined>) {
+  const configuration = profile.configuration();
+  const auth = () => configuration;
+  const canWrite = () => profile.writable(configuration.site);
+  const jira = createJiraClient(auth, canWrite);
+  const inbox = createNotifications({ auth, canWrite });
+  const mirror = createMirror({
+    configuration,
+    jira,
+    cacheFile: profile.cacheFile,
+    userFile: profile.userFile,
+    saveAddedBoard: profile.saveAddedBoard,
+    unseenChanged: inbox.unseenChanged,
+  });
+  const { applyOps, uploadAttachment } = createJiraWrites({
+    jira,
+    estimates: mirror.estimates,
+    ledger: mirror.ledger,
+    refresh: mirror.refresh,
+    workflowPlace: mirror.workflowPlace,
+  });
   inbox.setInboxActivityObserver(
     (events) => {
       mirror.notificationActivity.observe(events);
@@ -50,15 +70,16 @@ export async function startRuntime(getServer: () => Server<undefined>) {
 
   return createRuntimeRoutes({
     index,
-    site: () => serverConfiguration().site,
-    canWrite: () => canWrite(serverConfiguration().site),
+    site: () => configuration.site,
+    canWrite,
     disableTimeout: (req) => getServer().timeout(req, 0),
     availableBoards,
     searchMentionPeople: (query, issue) => searchMentionPeople(jira, query, issue),
     fetchPreview,
     remoteImage,
-    tripLog: tripLog(tripsPath),
+    tripLog: tripLog(() => profile.tripsFile),
     views: mirror.views,
+    userData: mirror.userData,
     boards: {
       list: mirror.boards,
       add: mirror.addBoard,
@@ -68,7 +89,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     events: {
       watch: mirror.watch,
     },
-    clientInfo: mirror.clientInfo,
+    clientInfo: async () => ({ ...(await mirror.clientInfo()), profileId: profile.id }),
     syncHealth: mirror.syncHealth,
     syncStats: mirror.syncStats,
     inbox: {
@@ -92,7 +113,7 @@ export async function startRuntime(getServer: () => Server<undefined>) {
       readAll: inbox.readAll,
       clearUnseen: inbox.clearUnseen,
       version: inbox.inboxVersion,
-      isNoAnswer: (error) => error instanceof inbox.NoAnswer,
+      isNoAnswer: (error) => error instanceof NoAnswer,
       context: inboxContext.resolve,
     },
     issues: {

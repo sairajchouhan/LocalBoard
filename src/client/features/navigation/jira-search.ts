@@ -1,3 +1,4 @@
+import { fetchApi } from "@/client/lib/profile";
 import { useEffect, useSyncExternalStore } from "react";
 import type { Issue } from "@/shared/issue-model";
 import type { IssueSearchQuery } from "@/shared/issue-search-query";
@@ -21,7 +22,7 @@ export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraS
       queryKey,
       gcTime: Infinity,
       queryFn: async ({ signal }): Promise<Issue[]> => {
-        const response = await fetch(`/api/search?${request}`, { signal, cache: "no-store" });
+        const response = await fetchApi(`/api/search?${request}`, { signal, cache: "no-store" });
         if (!response.ok) throw new Error("Jira search failed");
         return response.json();
       },

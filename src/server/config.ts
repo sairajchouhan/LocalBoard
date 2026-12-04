@@ -8,6 +8,7 @@ export type Configuration = JiraAuth & {
   port: number;
 };
 export type LocalSettings = {
+  name?: string;
   site?: string;
   boards?: number[];
   port?: number;

@@ -2,7 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { openUserData } from "./user-state";
 import { issueStore } from "./issue-store";
 import { LEDGER_MAX_AGE_MS, writeLedger } from "./write-ledger";
 import { viewRepository } from "./view-repository";
@@ -25,6 +26,37 @@ function tempDbPath(name: string): string {
 
 afterEach(() => {
   while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+test("saved views and shared preferences survive a cache reset and a stale browser import", async () => {
+  const cachePath = tempDbPath("durable-views");
+  const userPath = join(dirname(cachePath), "data", "user.db");
+  const namespace = "https://example.atlassian.net/user-1";
+  const url = "http://localhost/api/user-state";
+  const request = (initial: object, edits: object = {}) => new Request(url, {
+    method: "POST", body: JSON.stringify({ initial, edits }),
+  });
+  {
+    using cache = new Database(cachePath);
+    viewRepository(cache);
+    cache.run("INSERT INTO saved_views VALUES (?, ?, ?)", [
+      namespace, "view-1", JSON.stringify({ id: "view-1", name: "My view", display: defaultPreferences().display }),
+    ]);
+    const data = openUserData(userPath, cachePath, cache, () => {});
+    expect(data.views.list(namespace).map((view) => view.name)).toEqual(["My view"]);
+    expect(await (await data.handle(request({ favorites: ["view-1"] }), namespace)).json())
+      .toEqual({ favorites: ["view-1"] });
+    await data.handle(request({}, { favorites: { id: "edit-1", value: ["old"] } }), namespace);
+    await data.handle(request({}, { favorites: { id: "edit-2", value: [] } }), namespace);
+  }
+  rmSync(cachePath);
+  using empty = new Database(cachePath);
+  const reopened = openUserData(userPath, cachePath, empty, () => {});
+  expect(reopened.views.list(namespace).map((view) => view.name)).toEqual(["My view"]);
+  await reopened.handle(request({}, { favorites: { id: "edit-1", value: ["old"] } }), namespace);
+  expect(await (await reopened.handle(request({ favorites: ["view-1"], "home-view": "inbox" }), namespace)).json())
+    .toEqual({ favorites: [], "home-view": "inbox" });
+  expect(await (await reopened.handle(new Request(url), "someone-else")).json()).toEqual({});
 });
 
 test("notification activity remembers distinct deliveries and their outcomes after a database reopen", async () => {

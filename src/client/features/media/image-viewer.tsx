@@ -1,3 +1,4 @@
+import { apiURL } from "@/client/lib/profile";
 import { type ImageCrop } from "@/shared/issue-model";
 import { Button, ButtonLink, IconButton } from "@/client/components/button";
 import { notifyMedia } from "./media-toast";
@@ -227,14 +228,14 @@ export function ImageViewer({
         {failed ? (
           <p role="alert">
             Could not display this image.{" "}
-            <a href={file.url} target="_blank" rel="noreferrer">
+            <a href={apiURL(file.url)} target="_blank" rel="noreferrer">
               Open image
             </a>
           </p>
         ) : (
           <img
             alt={file.name}
-            src={file.url}
+            src={apiURL(file.url)}
             referrerPolicy="no-referrer"
             draggable={false}
             onLoad={(event) =>

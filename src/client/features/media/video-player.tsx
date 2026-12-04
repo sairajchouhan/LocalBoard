@@ -1,3 +1,4 @@
+import { apiURL, fetchApi, isApiURL } from "@/client/lib/profile";
 import { Button, ButtonLink, IconButton } from "@/client/components/button";
 import { shortcutTitle } from "@/client/components/keycap";
 import { notifyMedia } from "./media-toast";
@@ -337,11 +338,11 @@ export function VideoPlayer({
           ? "This video format is unavailable or its attachment could not be loaded."
           : "The video connection was interrupted. Retry to continue from your last position.",
     );
-    if (!file.url.startsWith("/api/")) return;
+    if (!isApiURL(file.url)) return;
     diagnostic.current?.abort();
     const abort = new AbortController();
     diagnostic.current = abort;
-    void fetch(file.url, { headers: { Range: "bytes=0-0" }, signal: abort.signal })
+    void fetchApi(file.url, { headers: { Range: "bytes=0-0" }, signal: abort.signal })
       .then(async (response) => {
         await response.body?.cancel();
         if (abort.signal.aborted) return;
@@ -458,7 +459,7 @@ export function VideoPlayer({
           ref={video}
           data-attachment-id={file.id}
           aria-label={file.name}
-          src={file.url}
+          src={apiURL(file.url)}
           preload="metadata"
           playsInline
           tabIndex={-1}

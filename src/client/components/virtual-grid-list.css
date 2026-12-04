@@ -14,6 +14,11 @@
   .ui-virtual-row {
     outline: none;
   }
+  /* Prevent WebKit/Safari from starting a text selection instead of an HTML5 drag on draggable cards/rows. */
+  .ui-virtual-row[draggable="true"] {
+    user-select: none;
+    -webkit-user-select: none;
+  }
   /* Collapsed in place, never `display: none`: React Aria's keyboard drag reads each row's top to tell which way the list
      runs (ListKeyboardDelegate `isReversed`), and a hidden row's top of 0 made ↓ step back up past it; and Escape gives
      focus back to the dragged row (DragManager `cancel`), which a hidden row can't take, so it fell to the page. The row's

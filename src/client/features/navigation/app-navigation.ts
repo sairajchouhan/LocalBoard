@@ -27,6 +27,7 @@ import { createHoverIntent, type Point } from "./hover-intent";
 import { favoritesWithout, liveFavorites } from "./favorites";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 import { startKeyboardAction } from "@/client/lib/keyboard-timing";
+import { profileBasepath } from "@/client/lib/profile";
 
 type UiKey = keyof UiContext;
 
@@ -75,7 +76,7 @@ export const router = createAppRouter(typeof document === "undefined" ? createMe
       hasView: (id) => get().savedViews.some((v) => v.id === id),
       lastVisited: savedLastVisited(),
     }),
-});
+}, profileBasepath || "/");
 bindJiraTripScreen(() => router.state.matches.at(-1)?.routeId ?? "unknown");
 
 /** Where a destination is, as a link: its route, params, search and state, for `<Link>` and preloading. */
@@ -88,7 +89,7 @@ export function linkTo(to: Destination) {
   );
 }
 /** A destination's address, as a plain link's `href`. */
-export const linkHref = (to: Destination) => router.buildLocation(linkTo(to) as never).href;
+export const linkHref = (to: Destination) => router.buildLocation(linkTo(to) as never).publicHref;
 /** A route location carrying the favorite its screen was opened from in history state, as Linear's `favoriteId`. */
 export function withFavorite<T extends object>(target: T, favorite: string | null | undefined): T {
   if (!favorite) return target;

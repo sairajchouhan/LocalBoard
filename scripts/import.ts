@@ -4,8 +4,8 @@
  *  `<appRoot>/profiles/*`, then copies into the app root (`~/Library/Application Support/Localboard` on macOS).
  *  It copies, never deletes: every write goes to a temp name and is renamed into place, already-identical files are
  *  skipped, and a repeated or interrupted run converges. Each profile's Jira token moves into the credential store, and
- *  the old credentials file stays where it was. The `work` instance becomes the default profile; the others become
- *  `profiles/<id>`. */
+ *  the old credentials file stays where it was. Only the `work` instance (or the profile already at the app root)
+ *  becomes the default profile; every other source, including a lone `--from`, becomes `profiles/<id>`. */
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
@@ -134,11 +134,18 @@ function sourceForFrom(from: string, paths: ReturnType<typeof resolveInstancePat
   return sourceAt(dir, dir, dir);
 }
 
-function pickDefault(sources: Source[]): Source {
+/** Only `work` (or the profile already at the app root) is the default. A single `--from` that names any other
+ *  workspace is a profile, so a second import cannot take the default's place or its credentials. */
+function pickDefault(sources: Source[], appRoot: string, explicit: boolean): Source | undefined {
   const named = sources.find(
-    (source) => basename(source.dir).toLowerCase() === "work" || source.label.toLowerCase() === "work",
+    (source) =>
+      resolve(source.dir) === resolve(appRoot) ||
+      basename(source.dir).toLowerCase() === "work" ||
+      source.label.toLowerCase() === "work",
   );
-  return named ?? sources[0]!;
+  if (named) return named;
+  // Discovering a whole old layout has to seed a default; an explicit --from does not.
+  return explicit ? undefined : sources[0];
 }
 
 function profileId(label: string, taken: Set<string>): string {
@@ -237,9 +244,11 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
     return { copied: 0, skipped: 0, credentials: 0 };
   }
 
-  const defaultSource = pickDefault(sources);
+  const defaultSource = pickDefault(sources, appRoot, Boolean(options.from));
   const taken = new Set<string>();
   const destinations = new Map<Source, { dataDir: string; cacheDir: string }>();
+  // A --from import names that one workspace; discovery only renames the default.
+  const renaming = (source: Source) => Boolean(options.name && (source === defaultSource || options.from));
   for (const source of sources) {
     if (source === defaultSource) {
       destinations.set(source, { dataDir: appRoot, cacheDir: cacheRoot });
@@ -252,7 +261,7 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
         taken.add(existing);
         id = existing;
       } else {
-        id = profileId(source.label, taken);
+        id = profileId(renaming(source) ? options.name! : source.label, taken);
       }
       destinations.set(source, profileDirectories(appRoot, cacheRoot, id));
     }
@@ -262,11 +271,11 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
   const credentials = new Map<string, { path: string; credentials: { email: string; token: string } }>();
   for (const source of sources) {
     const target = destinations.get(source)!;
-    const label = source === defaultSource && options.name ? options.name : source.label;
-    const settingsContent =
-      source === defaultSource && options.name
-        ? Buffer.from(`${JSON.stringify({ ...source.settings, name: label }, null, 2)}\n`)
-        : undefined;
+    const named = renaming(source);
+    const label = named ? options.name! : source.label;
+    const settingsContent = named
+      ? Buffer.from(`${JSON.stringify({ ...source.settings, name: label }, null, 2)}\n`)
+      : undefined;
     const found = await readCredentialsFrom(source);
     if (found) credentials.set(credentialProfileKey(target.dataDir), found);
 

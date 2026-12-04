@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { runImport } from "./import";
 
 const previous = process.env.LOCALBOARD_CREDENTIAL_STORE;
@@ -139,6 +140,59 @@ describe("bun run import", () => {
       rmSync(base, { recursive: true, force: true });
     }
   });
+
+  test.skipIf(process.platform !== "darwin" || typeof Bun.secrets?.set !== "function")(
+    "a second --from becomes a profile and leaves the default's Keychain token alone",
+    async () => {
+      const base = mkdtempSync(join(tmpdir(), "localboard-import-profiles-"));
+      const work = join(base, "instances/work");
+      const personal = join(base, "instances/personal");
+      write(join(work, "settings.json"), JSON.stringify({ site: "work" }));
+      write(join(work, "credentials.env"), 'JIRA_EMAIL="work@example.test"\nJIRA_TOKEN="work-token"\n');
+      write(join(personal, "settings.json"), JSON.stringify({ site: "personal" }));
+      write(join(personal, "credentials.env"), 'JIRA_EMAIL="personal@example.test"\nJIRA_TOKEN="personal-token"\n');
+      const root = join(base, "new");
+      const cacheRoot = join(base, "new-cache");
+      const profile = join(root, "profiles/personal");
+      const service = `Localboard-test-${randomUUID()}`;
+      const previousService = process.env.LOCALBOARD_KEYCHAIN_SERVICE;
+      const previousStore = process.env.LOCALBOARD_CREDENTIAL_STORE;
+      process.env.LOCALBOARD_KEYCHAIN_SERVICE = service;
+      delete process.env.LOCALBOARD_CREDENTIAL_STORE;
+      const stored = async (dir: string) => {
+        const value = await Bun.secrets.get({ service, name: resolve(dir) });
+        return value ? (JSON.parse(value) as { email: string; token: string }) : null;
+      };
+      try {
+        const first = await runImport({ from: work, name: "Contentstack", root, cacheRoot, homeDir: base, env: {}, log: () => {} });
+        expect(first.credentials).toBe(1);
+        expect(JSON.parse(readFileSync(join(root, "settings.json"), "utf8"))).toEqual({ name: "Contentstack", site: "work" });
+        expect(await stored(root)).toEqual({ email: "work@example.test", token: "work-token" });
+
+        const second = await runImport({ from: personal, name: "Personal", root, cacheRoot, homeDir: base, env: {}, log: () => {} });
+        expect(second.credentials).toBe(1);
+        expect(JSON.parse(readFileSync(join(profile, "settings.json"), "utf8"))).toEqual({ name: "Personal", site: "personal" });
+        expect(existsSync(join(root, "credentials.env"))).toBe(false);
+        // The default keeps its own settings and its own token: the personal import cannot take them over.
+        expect(JSON.parse(readFileSync(join(root, "settings.json"), "utf8"))).toEqual({ name: "Contentstack", site: "work" });
+        expect(await stored(root)).toEqual({ email: "work@example.test", token: "work-token" });
+        expect(await stored(profile)).toEqual({ email: "personal@example.test", token: "personal-token" });
+
+        // Repeating the personal import stays in its profile instead of making a twin or a new default.
+        const third = await runImport({ from: personal, name: "Personal", root, cacheRoot, homeDir: base, env: {}, log: () => {} });
+        expect(third.copied).toBe(0);
+        expect(readdirSync(join(root, "profiles")).sort()).toEqual(["personal"]);
+      } finally {
+        await Bun.secrets.delete({ service, name: resolve(root) }).catch(() => {});
+        await Bun.secrets.delete({ service, name: resolve(profile) }).catch(() => {});
+        if (previousService === undefined) delete process.env.LOCALBOARD_KEYCHAIN_SERVICE;
+        else process.env.LOCALBOARD_KEYCHAIN_SERVICE = previousService;
+        if (previousStore === undefined) delete process.env.LOCALBOARD_CREDENTIAL_STORE;
+        else process.env.LOCALBOARD_CREDENTIAL_STORE = previousStore;
+        rmSync(base, { recursive: true, force: true });
+      }
+    },
+  );
 
   test("an interrupted import resumes and leaves no temp files", async () => {
     const base = mkdtempSync(join(tmpdir(), "localboard-import-interrupt-"));

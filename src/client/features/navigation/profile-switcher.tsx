@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { ActionMenu, type ActionEntry } from "@/client/components/action-menu";
 import { Button } from "@/client/components/button";
 import { Dialog, DIALOG } from "@/client/components/dialog";
@@ -6,6 +6,7 @@ import { TextInput } from "@/client/components/field";
 import { ExpandChevrons } from "@/client/components/icons";
 import { defaultProfileId, isProfileId, profileId, profilePath } from "@/client/lib/profile";
 import { useCommand } from "./commands";
+import { initialsBackground, linearInitials } from "@/shared/workspace-avatar";
 
 type Profile = { id: string; label: string };
 type ProfileDirectory = { profiles: Profile[]; addProfileUrl?: string };
@@ -47,7 +48,7 @@ function switchTo(url: string) {
 /** Linear's workspace menu (`zsr` in startup-root): the name button at the sidebar's top opens it, and its Switch workspace
  *  submenu lists each workspace, then Add an account…. ⌥-click, or O then W, opens that list directly. Linear's other rows
  *  (settings, members, desktop download, log out) have no counterpart here. */
-export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; className?: string }) {
+export function ProfileSwitcher({ avatar, className }: { avatar?: boolean; className?: string }) {
   const [directory, setDirectory] = useState<ProfileDirectory>();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [direct, setDirect] = useState(false);
@@ -73,7 +74,7 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
   });
 
   if (!profileId && !directory)
-    return mark ? <div className={className}>{mark} Localboard</div> : null;
+    return avatar ? <div className={className} aria-hidden /> : null;
 
   const label = directory?.profiles.find((profile) => profile.id === currentId)?.label ?? profileId;
   const workspaces: ActionEntry[] = directory ? [
@@ -107,7 +108,7 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
           else open(event.currentTarget, event.altKey);
         }}
       >
-        {mark}
+        {avatar && label && <WorkspaceAvatar name={label} id={currentId} />}
         <span className="min-w-0 truncate">{label ?? "Workspaces"}</span>
         <ExpandChevrons expanded={!!anchor} size={14} />
       </Button>
@@ -116,6 +117,19 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
       )}
       {adding && <AddProfile close={() => setAdding(false)} />}
     </div>
+  );
+}
+
+/** Linear's workspace avatar (`hH`): a square of the workspace's initials on its color. */
+function WorkspaceAvatar({ name, id }: { name: string; id: string }) {
+  return (
+    <span
+      aria-hidden
+      className="grid size-[18px] shrink-0 place-items-center rounded-[4px] text-[9px] font-semibold leading-none text-white"
+      style={{ background: initialsBackground(id) }}
+    >
+      {linearInitials(name)}
+    </span>
   );
 }
 

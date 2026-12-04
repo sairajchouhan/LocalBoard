@@ -4,6 +4,7 @@ import { configuration, withAddedBoard } from "./config";
 import { canWrite } from "./jira";
 import { readSettingsSync } from "./server-config";
 import { saveInstanceSetup } from "./setup-service";
+import { siteWorkspaceName } from "@/shared/workspace-avatar";
 
 export function openServerProfile(id: string, home: string, env: NodeJS.ProcessEnv = {}) {
   const settingsPath = join(home, "settings.json");
@@ -21,7 +22,7 @@ export function openServerProfile(id: string, home: string, env: NodeJS.ProcessE
     userFile,
     tripsFile,
     get label() {
-      return settings.name || settings.site?.replace(/^https:\/\//, "") || (id === "default" ? "Default" : id);
+      return settings.name || (settings.site ? siteWorkspaceName(settings.site) : "") || (id === "default" ? "Default" : id);
     },
     configuration: getConfiguration,
     configured() {

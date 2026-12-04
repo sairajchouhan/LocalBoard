@@ -1,9 +1,9 @@
 /** Desktop notifications for new inbox rows (Linear's Push notifications › Desktop), through the browser's Notification API.
  *  The server already polls Jira's bell and tells open tabs to refetch the feed; each fetch's new rows are pushed here. */
 import { useEffect } from "react";
-import { commentAnchor, type InboxItem } from "@/shared/inbox-model";
+import { commentAnchor, notificationSource, type InboxItem } from "@/shared/inbox-model";
 import { newPushes, noteIds, pushCategoryOn, pushContent, type Push } from "@/shared/inbox-push";
-import { ME, get, issueBoardId } from "@/client/state/store";
+import { ME, get, issueBoardId, useStore } from "@/client/state/store";
 import { showNotification } from "@/client/state/app-notifications";
 import { readStored } from "@/client/lib/browser-storage";
 import { navigate, showAnchorSoon } from "@/client/features/navigation/app-navigation";
@@ -49,18 +49,19 @@ async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | n
 type DesktopNotifyOptions = NotificationOptions & {
   renotify?: boolean;
   item?: InboxItem;
+  target?: string;
 };
 
 /** Delivers an OS notification via ServiceWorkerRegistration.showNotification when available (Chrome's reliable worker path),
  *  falling back to `new Notification` where Service Workers aren't available (e.g. unit tests). */
 export async function postDesktopNotification(title: string, options: DesktopNotifyOptions = {}): Promise<"worker" | "window"> {
-  const { item, ...rest } = options;
+  const { item, target, ...rest } = options;
   const safeTitle = title || "Localboard";
   const reg = await ensureNotificationWorker();
   if (reg?.showNotification) {
     await reg.showNotification(safeTitle, {
       ...rest,
-      ...(item ? { data: { item } } : {}),
+      ...(item || target ? { data: { item, target } } : {}),
     });
     return "worker";
   }
@@ -69,7 +70,8 @@ export async function postDesktopNotification(title: string, options: DesktopNot
     event.preventDefault();
     window.focus();
     note.close();
-    if (item) openPush(item);
+    if (target) window.location.assign(target);
+    else if (item) openPush(item);
   };
   return "window";
 }
@@ -139,40 +141,47 @@ function openPush(item: InboxItem) {
   if (anchor) showAnchorSoon(anchor);
 }
 
-function show(push: Push) {
+async function show(push: Push) {
   const { title, body } = pushContent(push);
-  void postDesktopNotification(title, {
+  const target = push.note.link || push.item.link;
+  const external = !get().issues.has(push.item.key) && /^https?:\/\//i.test(target);
+  await postDesktopNotification(title, {
     body,
-    tag: push.item.id,
-    renotify: true,
-    item: push.item,
-  }).catch(() => {});
+    tag: push.note.kind === "reminder" ? push.item.id : push.note.id,
+    item: { ...push.item, link: push.note.link || push.item.link, commentId: push.note.commentId },
+    ...(external ? { target } : {}),
+  });
+  if (push.note.kind !== "reminder") {
+    void fetch("/api/inbox/activity", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: notificationSource(push.item), id: push.note.id }),
+      keepalive: true,
+    }).catch(() => {});
+  }
 }
 
-const CLAIMS = () => `localboard:inbox-pushed:v1:${get().namespace}`;
-/** The notifications no other tab has shown yet, now claimed for this one. */
-function claim(ids: string[]) {
-  const claimed = readStored(
-    CLAIMS(),
-    (value) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []),
-    [],
-  );
-  const fresh = ids.filter((id) => !claimed.includes(id));
-  try {
-    localStorage.setItem(CLAIMS(), JSON.stringify([...claimed, ...fresh].slice(-500)));
-  } catch {
-    /* a tab that can't store claims may show a notification another tab shows too; the shared tag keeps it one */
-  }
-  return new Set(fresh);
-}
-/** Every open tab sees the same new rows; a Web Lock makes the claim check-and-write one step, so only one tab shows each. */
 async function deliver(pushes: Push[]) {
-  const run = () => {
-    const fresh = claim(pushes.map((p) => p.note.id));
-    for (const push of pushes) if (fresh.has(push.note.id)) show(push);
+  const key = `localboard:inbox-pushed:v1:${get().namespace}`;
+  const run = async () => {
+    const delivered = new Set(readStored(
+      key,
+      (value) => (Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : []),
+      [],
+    ));
+    for (const push of pushes) {
+      if (delivered.has(push.note.id)) continue;
+      if (!(await show(push).then(() => true, () => false))) continue;
+      delivered.add(push.note.id);
+      try {
+        localStorage.setItem(key, JSON.stringify([...delivered].slice(-500)));
+      } catch {
+        // The stable notification tag still identifies this event.
+      }
+    }
   };
-  if (navigator.locks) await navigator.locks.request("localboard-inbox-push", run);
-  else run();
+  if (navigator.locks) await navigator.locks.request(key, run);
+  else await run();
 }
 
 /** A reminder is pushed as it is delivered, in the tab that is looked at too: it was asked for, for this moment. The browser's
@@ -185,30 +194,83 @@ export function pushReminder(item: InboxItem) {
 
 /** The notifications each account's feed held when this tab first fetched it, and every one fetched since. */
 const knownBy = new Map<string, Set<string>>();
+const PRESENCE_INTERVAL = 15_000;
+const presenceKey = (namespace: string) => `localboard:inbox-presence:v1:${namespace}`;
+const presenceAt = (namespace: string) =>
+  readStored(presenceKey(namespace), (value) => typeof value === "number" ? value : 0, 0);
 
-/** Suppress desktop banners only while this tab is focused on the Inbox itself; boards, issues, and background tabs still notify. */
-export function shouldDeliverDesktopPush(
-  visibility: DocumentVisibilityState = document.visibilityState,
-  focused = document.hasFocus(),
-  inInbox = get().inbox,
-) {
-  return !(visibility === "visible" && focused && inInbox);
+async function reconcileCatchUp(namespace: string) {
+  if (!namespace || !navigator.onLine) return;
+  const key = presenceKey(namespace);
+  const run = async () => {
+    const since = presenceAt(namespace);
+    const now = Date.now();
+    if (since && now - since >= 2 * PRESENCE_INTERVAL) {
+      const response = await fetch(`/api/inbox/catch-up?since=${since}`, { signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) return;
+      const payload: unknown = await response.json();
+      if (!payload || typeof payload !== "object" || !("count" in payload) || !("through" in payload) ||
+        typeof payload.count !== "number" || typeof payload.through !== "number") return;
+      const { count, through } = payload;
+      if (count > 0) {
+        const title = `${count} ${count === 1 ? "update" : "updates"} while you were away`;
+        if (inbox.pushState().enabled && pushPermission() === "granted") {
+          const tag = `localboard-catch-up:${since}`;
+          const registration = await ensureNotificationWorker();
+          const existing = registration && await registration.getNotifications({ tag });
+          if (!existing?.length) {
+            await postDesktopNotification(title, {
+              body: "Open Inbox to catch up.",
+              tag,
+              target: new URL("/inbox", window.location.origin).href,
+            });
+          }
+        } else {
+          showNotification({ text: title, detail: "Open Inbox to catch up." });
+        }
+        const ack = await fetch("/api/inbox/catch-up", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ since, through }),
+          keepalive: true,
+        });
+        if (!ack.ok) return;
+      }
+    }
+    localStorage.setItem(key, JSON.stringify(now));
+  };
+  if (navigator.locks) await navigator.locks.request(key, run);
+  else await run();
 }
 
-/** Mounted once in the shell. The first fetched feed is the baseline (older rows never notify); each later fetch pushes what
- *  `newPushes` lets through, unless this tab is actively focused on the Inbox itself. */
+/** The first fetched feed is the baseline. Later fetches can deliver from any screen or tab. */
 export function InboxPushDelivery() {
   const { data, dataUpdatedAt } = useFeed("all");
+  const namespace = useStore((state) => state.namespace);
+  const ready = dataUpdatedAt > 0;
   useEffect(() => {
     if (pushPermission() === "granted") void ensureNotificationWorker();
   }, []);
+  useEffect(() => {
+    if (!namespace || !ready) return;
+    const catchUp = () => void reconcileCatchUp(namespace).catch(() => {});
+    catchUp();
+    const timer = setInterval(catchUp, PRESENCE_INTERVAL);
+    window.addEventListener("online", catchUp);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("online", catchUp);
+    };
+  }, [namespace, ready]);
   useEffect(() => {
     // The feed shown from storage at load isn't Jira's yet.
     if (!dataUpdatedAt) return;
     const items = itemsOf(data),
       namespace = get().namespace,
       known = knownBy.get(namespace);
-    if (known && pushPermission() === "granted") {
+    const lastSeen = presenceAt(namespace);
+    const catchingUp = lastSeen && Date.now() - lastSeen >= 2 * PRESENCE_INTERVAL;
+    if (known && !catchingUp && pushPermission() === "granted") {
       const pushes = newPushes(items, {
         settings: inbox.pushState(),
         known,
@@ -217,7 +279,7 @@ export function InboxPushDelivery() {
         me: ME.name,
         now: Date.now(),
       });
-      if (pushes.length && shouldDeliverDesktopPush()) void deliver(pushes);
+      if (pushes.length) void deliver(pushes);
     }
     knownBy.set(namespace, new Set([...(known ?? []), ...noteIds(items)]));
   }, [data, dataUpdatedAt]);

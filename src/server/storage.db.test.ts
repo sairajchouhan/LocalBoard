@@ -13,6 +13,8 @@ import { createClientProfile } from "./client-profile";
 import { defaultPreferences } from "@/shared/view-model";
 import type { SavedView } from "@/shared/saved-view-model";
 import { savedViewClient } from "@/client/features/views/saved-views";
+import { createNotificationActivity, notificationActivityRoutes } from "./notification-activity";
+import type { NotificationObservation } from "@/shared/notification-activity";
 
 const tempDirs: string[] = [];
 function tempDbPath(name: string): string {
@@ -23,6 +25,75 @@ function tempDbPath(name: string): string {
 
 afterEach(() => {
   while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+test("notification activity remembers distinct deliveries and their outcomes after a database reopen", async () => {
+  const path = tempDbPath("notification-activity");
+  const event: NotificationObservation = {
+    source: "Jira",
+    id: "one",
+    thread: "issue-1",
+    occurredAt: "2026-12-01T00:00:00Z",
+    actor: "Ada",
+    title: "Example",
+    message: "Mentioned you",
+    preview: "Can you review?",
+    url: "https://example.atlassian.net/browse/APP-1?focusedCommentId=2",
+    kind: "mentioned",
+  };
+  const grouped = { ...event, id: "two" };
+  {
+    using db = new Database(path);
+    const activity = createNotificationActivity(db, () => 1);
+    activity.observe([event, grouped]);
+    activity.reportSubmission("Jira", "one");
+  }
+  using db = new Database(path);
+  const activity = createNotificationActivity(db, () => 2);
+  activity.observe([event, { ...event, source: "Confluence" }]);
+  const routes = notificationActivityRoutes(activity);
+  const url = "http://localhost/api/inbox/activity";
+  const response = await routes.GET(new Request(url));
+  expect(await response.json()).toMatchObject({
+    events: [
+      { source: "Confluence", id: "one", decision: "Inbox only", repeats: 0, seenAt: 2 },
+      { source: "Jira", id: "two", decision: "grouped", repeats: 0, seenAt: 1 },
+      { source: "Jira", id: "one", decision: "desktop submitted", repeats: 1, seenAt: 1, url: event.url },
+    ],
+  });
+  expect((await routes.GET(new Request(url, { headers: { Origin: "https://example.org" } }))).status).toBe(403);
+});
+
+test("catch-up summarizes unsubmitted events once and keeps already delivered and self-authored events out", () => {
+  const path = tempDbPath("notification-summary");
+  const since = Date.parse("2026-12-01T12:00:00Z");
+  const through = since + 90_000;
+  {
+    using db = new Database(path);
+    const activity = createNotificationActivity(db, () => through);
+    const event: NotificationObservation = {
+      source: "Confluence", id: "missed", thread: "page-3",
+      occurredAt: new Date(since + 30_000).toISOString(), title: "Spec", actor: "Ada",
+      message: "Ada commented on a page", preview: "Ready for review", url: "https://example.atlassian.net/wiki/pages/3",
+      kind: "comment",
+    };
+    activity.observe([
+      event,
+      { ...event, id: "sent" },
+      { ...event, id: "own", actor: "Me" },
+      { ...event, id: "old", occurredAt: new Date(since - 1_000).toISOString() },
+    ]);
+    activity.reportSubmission("Confluence", "sent");
+    expect(activity.catchUp(since, "Me")).toEqual({ count: 1, through });
+    activity.reportSummary(since, through, "Me");
+  }
+  using db = new Database(path);
+  const activity = createNotificationActivity(db, () => through + 5_000);
+  expect(activity.catchUp(since, "Me").count).toBe(0);
+  expect(activity.page(null).events.find(({ id }) => id === "missed")).toMatchObject({
+    decision: "grouped",
+    reason: "Included in the catch-up summary.",
+  });
 });
 
 describe("issueStore (real SQLite)", () => {

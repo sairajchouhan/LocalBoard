@@ -4,10 +4,20 @@
  * The gateway needs `collabContextRoutingAri` (the site's ARI) to find the feed; without it every feed reads empty.
  */
 import { canWrite, jiraTimeouts } from "./jira";
-import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed, type InboxFeed, type InboxGroupPage } from "@/shared/inbox-model";
+import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed, type InboxFeed, type InboxGroupPage, type InboxNote } from "@/shared/inbox-model";
+import type { NotificationObservation } from "@/shared/notification-activity";
+import { feedActivity } from "./atlassian-notification-activity";
 import { serverAuth } from "./server-config";
 
 const PAGE = 50;
+let observeActivity: (events: NotificationObservation[]) => void = () => {};
+let observeGroup: (id: string, notes: readonly InboxNote[]) => void = () => {};
+
+export function setInboxActivityObserver(feed: typeof observeActivity, group: typeof observeGroup) {
+  observeActivity = feed;
+  observeGroup = group;
+}
+
 /** Jira gave no answer: the connection failed or timed out. A mark is the same however often it lands, so it can go again. */
 export class NoAnswer extends Error {}
 const answered = (request: Promise<Response>) =>
@@ -168,7 +178,9 @@ const GROUP = `query InboxGroup($ari: String, $group: String!, $first: Int, $aft
 export async function group(groupId: string, after?: string): Promise<InboxGroupPage> {
   const first = after ? GROUP_PAGE : GROUP_FIRST;
   const data = await gateway("InboxGroup", GROUP, { group: groupId, first, after: after ?? null });
-  return groupPage(data.notificationGroup?.nodes, data.notificationGroup?.pageInfo, first);
+  const page = groupPage(data.notificationGroup?.nodes, data.notificationGroup?.pageInfo, first);
+  observeGroup(groupId, page.notes);
+  return page;
 }
 /** Jira's bell tabs: Direct (assigned, mentioned, your issues) and Watching; no category is both. `after` is the previous page's cursor. */
 export async function feed(category?: "direct" | "watching", after?: string): Promise<InboxFeed> {
@@ -181,6 +193,7 @@ export async function feed(category?: "direct" | "watching", after?: string): Pr
     nodes: any[] = data.notificationFeed?.nodes ?? [];
   const children = await groupNotes(groupsToPrefetch(nodes));
   const items = mapFeed(nodes, Object.fromEntries(Object.entries(children).map(([id, c]) => [id, c.nodes])));
+  observeActivity(feedActivity(items, nodes, (id) => children[id]?.nodes ?? []));
   return {
     unseen: Number(data.unseenNotificationCount) || 0,
     items: items.map((item) => {
@@ -333,6 +346,7 @@ const PULSE = `query InboxPulse($ari: String) {
 const g = globalThis as { inboxPulse?: string; inboxChecked?: number; inboxVersion?: number };
 /** Monotonic counter bumped whenever Jira's inbox pulse moves; lets reconnecting tabs detect missed updates. */
 export const inboxVersion = () => g.inboxVersion ?? 0;
+export const bumpInboxVersion = () => { g.inboxVersion = inboxVersion() + 1; };
 /** Called from the mirror's inbox loop: a cheap read, at most every 10 s. True when the feed or any unread group moved,
  *  so the server refreshes its kept first page and tells open tabs to refetch. */
 export async function unseenChanged(): Promise<boolean> {
@@ -350,7 +364,7 @@ export async function unseenChanged(): Promise<boolean> {
   const changed = g.inboxPulse !== undefined && pulse !== g.inboxPulse;
   g.inboxPulse = pulse;
   if (changed) {
-    g.inboxVersion = (g.inboxVersion ?? 0) + 1;
+    bumpInboxVersion();
     generation++;
     refreshKept();
   }

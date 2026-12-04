@@ -1,6 +1,6 @@
 /** Desktop notifications for new inbox rows: Linear's Settings › Notifications › Push notifications › Desktop, over our
  *  notification kinds. Pure; the browser side is features/inbox/desktop-notifications.tsx. */
-import { describe, type InboxItem, type InboxKind, type InboxNote, type Local } from "./inbox-model";
+import { describe, isGitHubInbox, type InboxItem, type InboxKind, type InboxNote, type Local } from "./inbox-model";
 
 /** Linear's notification categories (startup-entry `D`, `qie` labels, `_d` descriptions, 2026-11-14) that Jira's bell can
  *  fill, in Linear's order. Document changes, updates, loops, apps and billing have no Jira notification; reminders are this app's own. */
@@ -62,7 +62,7 @@ export const pushCategoryDefault = (category: PushCategory) => category !== "rea
 export const pushCategoryOn = (settings: PushSettings, category: PushCategory) =>
   settings.categories[category] ?? pushCategoryDefault(category);
 
-export type Push = { item: InboxItem; note: Pick<InboxNote, "id" | "kind" | "actor" | "message" | "preview" | "status" | "commentId"> };
+export type Push = { item: InboxItem; note: Pick<InboxNote, "id" | "kind" | "actor" | "message" | "preview" | "status" | "commentId"> & Partial<Pick<InboxNote, "link">> };
 type Context = {
   settings: PushSettings;
   /** Notifications this tab already knew: the first feed it fetched, and every one since. */
@@ -73,6 +73,11 @@ type Context = {
   me: string;
   now: number;
 };
+
+function needsAttention(note: Push["note"]): boolean {
+  return note.kind === "mentioned" || note.kind === "assigned" ||
+    /\b(?:replied to (?:you|your (?:comment|thread))|shared .+ with you|requested your (?:access|approval)|SLA (?:breached|breach))\b/i.test(note.message);
+}
 
 /**
  * The notifications to push from a fresh feed: each one this tab hasn't seen before that is still unread (in Jira and
@@ -85,7 +90,8 @@ export function newPushes(items: InboxItem[], ctx: Context): Push[] {
   if (!settings.enabled) return [];
   return items.flatMap((item) => {
     const own = local[item.head];
-    if (item.kind === "reminder" || !item.unread || own?.read || own?.deleted || (own?.snoozed ?? 0) > now) return [];
+    if (item.kind === "reminder" || (isGitHubInbox(item.id) && item.kind !== "mentioned") ||
+      !item.unread || own?.read || own?.deleted || (own?.snoozed ?? 0) > now) return [];
     if (settings.onlyPriority && ctx.priorityInbox && item.category !== "direct") return [];
     const notes: Push["note"][] = item.group?.notes.length
       ? item.group.notes.filter((n) => n.unread)
@@ -94,8 +100,10 @@ export function newPushes(items: InboxItem[], ctx: Context): Push[] {
       .filter(
         (n) =>
           !known.has(n.id) &&
-          n.actor?.name !== ctx.me &&
-          pushCategoryOn(settings, PUSH_CATEGORY[n.kind]),
+          !!n.actor?.name &&
+          n.actor.name !== ctx.me &&
+          pushCategoryOn(settings, PUSH_CATEGORY[n.kind]) &&
+          (settings.categories[PUSH_CATEGORY[n.kind]] === true || needsAttention(n)),
       )
       .map((note) => ({ item, note }));
   });

@@ -757,7 +757,9 @@ group("a delivered reminder's row", () => {
   test("is pushed when delivered, never again from a feed; its category is on by default", () => {
     const ctx = { settings: { ...DEFAULT_PUSH, enabled: true }, known: new Set<string>(), local: {}, priorityInbox: false, me: "Me", now: Date.parse(at) };
     expect(newPushes([row], ctx)).toEqual([]);
-    expect(newPushes([item({})], ctx)).toHaveLength(1);
+    expect(newPushes([item({ kind: "mentioned", actor: { name: "Ada" } })], ctx)).toHaveLength(1);
+    expect(newPushes([item({ kind: "mentioned", actor: { name: "Me" } })], ctx)).toEqual([]);
+    expect(newPushes([item({ kind: "comment", actor: { name: "Ada" }, message: "Ada commented on an issue" })], ctx)).toEqual([]);
     expect(pushCategoryOn(DEFAULT_PUSH, "reminders")).toBe(true);
   });
 });

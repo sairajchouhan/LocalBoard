@@ -237,8 +237,12 @@ function current() {
   const place = placeOf(screen(), scopeOf),
     named = withFavorite(locationOf(place, { view: findView }), screen().favorite),
     // The inbox keeps a selected row whose issue isn't mirrored in its address; the screen doesn't model it.
-    note = place.to === "inbox" && !place.issue ? (router.latestLocation.search as { notification?: string }).notification : undefined;
-  const target = note ? { ...named, search: { ...named.search, notification: note } } : named;
+    inbox = place.to === "inbox" && !place.issue && router.latestLocation.pathname === "/inbox"
+      ? router.latestLocation.search
+      : undefined;
+  const target = inbox
+    ? { ...named, search: { ...named.search, notification: inbox.notification, activity: inbox.activity } }
+    : named;
   const location = router.buildLocation(target as never);
   return { place, target, location };
 }

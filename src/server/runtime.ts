@@ -10,11 +10,26 @@ import { createJiraBoardCatalog } from "./jira-boards";
 import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
 import * as inbox from "./notifications";
+import { groupActivity } from "./atlassian-notification-activity";
+import { mergeGitHubInbox } from "./github-inbox";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
 import { tripLog } from "./trip-log";
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
 export async function startRuntime(getServer: () => Server<undefined>) {
+  mirror.notificationActivity.check("GitHub", "not connected", "Connecting to the GitHub personal Inbox.");
+  inbox.setInboxActivityObserver(
+    (events) => {
+      mirror.notificationActivity.observe(events);
+      for (const source of ["Jira", "Confluence"] as const) {
+        mirror.notificationActivity.check(source, "connected", "Shared Atlassian bell. Email-only events are outside this feed.");
+      }
+    },
+    (id, notes) => {
+      const context = mirror.notificationActivity.groupContext(id);
+      if (context) mirror.notificationActivity.observe(groupActivity(context, notes));
+    },
+  );
   // Field discovery, then the poll loops; the API serves only once the mirror can project issues.
   await mirror.start();
   // The inbox's first page is read now, so the first browser to open it has rows at once (R4-inbox-D5).
@@ -48,9 +63,22 @@ export async function startRuntime(getServer: () => Server<undefined>) {
     syncHealth: mirror.syncHealth,
     syncStats: mirror.syncStats,
     inbox: {
-      keptFirstPage: inbox.keptFirstPage,
+      activity: mirror.notificationActivity,
+      keptFirstPage: (kind) => {
+        const page = inbox.keptFirstPage(kind);
+        return page && mergeGitHubInbox(page, mirror.githubInbox.rows(), kind);
+      },
       feed: inbox.feed,
-      firstPage: inbox.firstPage,
+      firstPage: async (kind) => {
+        const page = await inbox.firstPage(kind).catch((error: unknown) => {
+          for (const source of ["Jira", "Confluence"] as const) {
+            mirror.notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be read.");
+          }
+          if (!mirror.githubInbox.rows().length) throw error;
+          return inbox.keptFirstPage(kind) ?? { items: [], unseen: 0, more: false, unread: [] };
+        });
+        return mergeGitHubInbox(page, mirror.githubInbox.rows(), kind);
+      },
       group: inbox.group,
       writing: inbox.writing,
       mark: inbox.mark,

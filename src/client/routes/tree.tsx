@@ -305,7 +305,11 @@ const inboxRoute = createRoute({
   path: "/inbox",
   ...listRoute,
   // `notification`: the selected row when its issue isn't mirrored, kept over a reload (R2-inbox-D6).
-  validateSearch: (search: Record<string, unknown>) => ({ ...listSearch(search), notification: text(search.notification) }),
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...listSearch(search),
+    notification: text(search.notification),
+    activity: search.activity === 1 || search.activity === "1" ? 1 : undefined,
+  }),
   // `?issue=KEY` is the pane's address before it moved to the issue's own (`locationOf`): shown, then moved there.
   beforeLoad: ({ search, context, location, preload }) => {
     return then(openBeside(search.issue, context, location), () => {

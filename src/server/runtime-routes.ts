@@ -13,6 +13,7 @@ import type { SearchTextEntries } from "@/shared/issue-search-text";
 import { jiraProblem } from "./jira-problem";
 import type { JiraAttachment as UploadedJiraAttachment } from "./jira-writes";
 import { localWritableOnly, retryWriteResponse, writeJsonResponse } from "./write-response";
+import { notificationActivityRoutes, notificationCatchUpRoutes, type createNotificationActivity } from "./notification-activity";
 
 const json = (body: string) =>
   new Response(body, { headers: { "Content-Type": "application/json" } });
@@ -22,7 +23,11 @@ export const NOTIFICATION_SW = `self.addEventListener("install", () => { self.sk
 self.addEventListener("activate", (event) => { event.waitUntil(self.clients.claim()); });
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const item = event.notification.data && event.notification.data.item;
+  const { item, target } = event.notification.data || {};
+  if (typeof target === "string" && /^https?:\\/\\//i.test(target)) {
+    event.waitUntil(self.clients.openWindow(target));
+    return;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
       const target = list.find((c) => c.focused) || list[0];
@@ -30,7 +35,8 @@ self.addEventListener("notificationclick", (event) => {
         if (item) target.postMessage({ type: "open-push", item });
         return target.focus();
       }
-      return self.clients.openWindow("/");
+      const fallback = item?.link || item?.url;
+      return self.clients.openWindow(typeof fallback === "string" && /^https?:\\/\\//i.test(fallback) ? fallback : "/");
     }),
   );
 });
@@ -118,6 +124,7 @@ export type RuntimeRoutesDeps<Index> = {
   syncHealth: () => unknown;
   syncStats?: () => unknown;
   inbox: {
+    activity?: ReturnType<typeof createNotificationActivity>;
     keptFirstPage: (kind?: "direct" | "watching") => InboxFeed | undefined;
     feed: (kind?: "direct" | "watching", after?: string) => Promise<InboxFeed>;
     firstPage: (kind?: "direct" | "watching") => Promise<InboxFeed>;
@@ -266,6 +273,8 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     }),
     "/api/sync": localOnly(() => Response.json(deps.syncHealth())),
     "/api/sync/stats": localOnly(() => Response.json(deps.syncStats?.() ?? {})),
+    "/api/inbox/activity": notificationActivityRoutes(deps.inbox.activity),
+    "/api/inbox/catch-up": notificationCatchUpRoutes(deps.inbox.activity, deps.clientInfo, () => deps.inbox.firstPage()),
     "/api/inbox": {
       GET: localOnly(async (req: Request) => {
         const params = new URL(req.url).searchParams,

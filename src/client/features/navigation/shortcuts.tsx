@@ -43,6 +43,7 @@ import {
   clearFilters as clearInboxFilters,
   deleteAll,
   deleteRow,
+  doneRow,
   bulkApplies,
   hasSelectedRow,
   leaveRow,
@@ -488,6 +489,26 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Z",
     run: undoInbox,
     when: inboxShown,
+  },
+  {
+    id: "inbox-done",
+    name: "Mark notification done",
+    group: "Inbox",
+    hotkey: "D",
+    run: () => doneRow(),
+    when: (state) => inboxShown(state) && hasSelectedRow(),
+  },
+  {
+    id: "inbox-open-target",
+    name: "Open notification target",
+    group: "Inbox",
+    hotkey: "O",
+    run: () => {
+      const row = selectedRow();
+      const target = row?.link || row?.url;
+      if (target && /^https?:\/\//i.test(target)) openTab(target, "inbox-target");
+    },
+    when: (state) => inboxShown(state) && hasSelectedRow(),
   },
   {
     id: "inbox-open-page",

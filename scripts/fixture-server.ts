@@ -2,7 +2,11 @@ import type { Full, Issue, JiraOptions } from "../src/shared/issue-model";
 import type { PropertyEntries, PropertyProgress, SyncHealth } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
 import { viewRepository } from "../src/server/view-repository";
+import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "../src/server/notification-activity";
+import { feedActivity } from "../src/server/atlassian-notification-activity";
 const viewDb = new Database(":memory:");
+const activity = createNotificationActivity(viewDb);
+const activityRoutes = notificationActivityRoutes(activity);
 // Like the server, a saved view tells every open tab ("views").
 const views = viewRepository(viewDb, () => push("views"));
 /** Disposable browser-test data. No Jira client, credentials, or cache are imported. */
@@ -1050,13 +1054,17 @@ async function inboxRoute(req: Request, url: URL) {
       start = Number(url.searchParams.get("after") || 0),
       nodes = inbox.nodes.filter((n) => !category || n.headNotification.category === category);
     const children = (n: (typeof nodes)[number]) => (n as { children?: unknown[] }).children ?? [];
+    const visible = nodes.slice(start, start + INBOX_PAGE);
+    const items = mapFeed(visible, Object.fromEntries(visible.map((node) => [node.groupId, children(node)])));
+    const byId = new Map(visible.map((node) => [node.groupId, node]));
+    activity.observe(feedActivity(items, visible, (id) => {
+      const node = byId.get(id);
+      return node ? children(node) : [];
+    }));
     body = {
       unseen: inbox.unseen,
       // Like the server, each group's first page comes with its row, so expanding the group needs no request.
-      items: mapFeed(
-        nodes.slice(start, start + INBOX_PAGE),
-        Object.fromEntries(nodes.map((n) => [n.groupId, children(n)])),
-      ).map((item) => {
+      items: items.map((item) => {
         const node = nodes.find((n) => n.groupId === item.id)!;
         return children(node).length
           ? { ...item, group: fixtureGroupPage(children(node), 0) }
@@ -1507,6 +1515,7 @@ async function handle(req: Request) {
   if (path === "/__fixture" && req.method === "POST") {
     viewDb.run("DELETE FROM saved_views");
     viewDb.run("DELETE FROM view_imports");
+    viewDb.run("DELETE FROM notification_activity");
     writeFileSync(tripsFile, "");
     inboxVersion = 0;
     const settings: FixtureSettings = await req.json();
@@ -1656,6 +1665,19 @@ async function handle(req: Request) {
     return Response.json({ ok: true });
   }
   if (path === "/api/inbox") return inboxRoute(req, url);
+  if (path === "/api/inbox/activity") {
+    if (req.method === "GET") return activityRoutes.GET(req);
+    if (req.method === "POST") return activityRoutes.POST(req);
+    return new Response(null, { status: 405 });
+  }
+  if (path === "/api/inbox/catch-up") {
+    const routes = notificationCatchUpRoutes(activity, async () => ({ user }), () => inboxRoute(
+      new Request(new URL("/api/inbox", url)), new URL("/api/inbox", url),
+    ));
+    if (req.method === "GET") return routes.GET(req);
+    if (req.method === "POST") return routes.POST(req);
+    return new Response(null, { status: 405 });
+  }
   if (path === "/api/inbox/group") {
     const node = inbox.nodes.find((n) => n.groupId === url.searchParams.get("id"));
     requests.push({ method: req.method, path: url.pathname + url.search, status: 200 });

@@ -1,4 +1,5 @@
 import { compareText } from "@/shared/compare";
+import { NotificationActivityScreen } from "@/client/features/inbox/notification-activity";
 import { type Issue } from "@/shared/issue-model";
 /** Linear's Inbox over Jira's in-app notifications. Read state goes to Jira; delete and snooze stay in this browser, because Jira's notification API has neither. */
 import { useEffect, useRef, useState, type Ref } from "react";
@@ -620,6 +621,10 @@ function Menus({ base }: { base: InboxItem[] }) {
             name: "Desktop notifications",
             run: () => ui.send({ type: "overlay.open", overlay: "inbox-push" }),
           },
+          {
+            name: "Notification activity",
+            run: () => window.location.assign("/inbox?activity=1"),
+          },
           // Jira's own notification settings: localboard has none of its own.
           {
             name: "Go to settings",
@@ -1080,6 +1085,11 @@ function InboxIssueActions() {
  *  address opened in its pane (tree.tsx `InboxHost`). */
 export function InboxScreen() {
   const open = useStore((s) => (s.panel && s.selected ? s.issues.get(s.selected) : undefined));
+  const activity = useRouterState({
+    select: (state) => state.location.pathname === "/inbox" &&
+      new URLSearchParams(state.location.searchStr).get("activity") === "1",
+  });
+  if (activity) return <NotificationActivityScreen />;
   return (
     <>
       <InboxList />

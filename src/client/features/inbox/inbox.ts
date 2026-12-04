@@ -199,6 +199,7 @@ export const {
   toggleRead,
   markAllRead,
   deleteRow,
+  doneRow,
   deleteAll,
   openSnooze,
   snoozeMenu,

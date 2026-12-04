@@ -176,13 +176,22 @@ test("desktop notifications fire via Service Worker when focused on a board (Cas
     .toContainEqual({
       title: "TEST-7 Notification pipeline",
       body: "Priya mentioned you in a comment: Can you verify this ships cleanly?",
-      tag: "ari:cloud:jira:fixture:issue/7",
+      tag: "fixture-7-0",
       key: "TEST-7",
       scriptURL: `${fixtureUrl}/sw.js`,
       swState: "activated",
       error: null,
     });
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 6");
+  await inboxLink(page).click();
+  await page.getByRole("button", { name: "Notification actions" }).click();
+  const actionSearch = page.getByRole("textbox", { name: "Find notification actions" });
+  await actionSearch.fill("Notification activity");
+  await actionSearch.press("Enter");
+  await expect(page.getByRole("heading", { name: "Notification activity" })).toBeVisible();
+  const event = page.getByRole("listitem").filter({ hasText: "Can you verify this ships cleanly?" });
+  await expect(event).toContainText("desktop submitted");
+  await expect(event.getByRole("link")).toHaveAttribute("href", /focusedCommentId=20201/);
 });
 
 test("desktop notifications still fire via Service Worker when the tab is hidden in the background (Case B)", async ({
@@ -224,7 +233,7 @@ test("desktop notifications still fire via Service Worker when the tab is hidden
     .toContainEqual({
       title: "TEST-8 Background tab alert",
       body: "Alex mentioned you in a comment: Ping while you are in another tab",
-      tag: "ari:cloud:jira:fixture:issue/8",
+      tag: "fixture-8-0",
       key: "TEST-8",
       scriptURL: `${fixtureUrl}/sw.js`,
       swState: "activated",
@@ -234,7 +243,7 @@ test("desktop notifications still fire via Service Worker when the tab is hidden
   await backgroundTab.close();
 });
 
-test("desktop notifications are suppressed when the tab is actively focused on Inbox (Case C)", async ({
+test("desktop notifications also fire when the focused tab shows Inbox", async ({
   page,
   app,
   fixtureUrl,
@@ -255,7 +264,7 @@ test("desktop notifications are suppressed when the tab is actively focused on I
     title: "Already viewing inbox",
     type: "mentioned",
     message: "Sam mentioned you in a comment",
-    comment: "No banner needed while Inbox is focused",
+    comment: "Please check the spec",
     commentId: "20203",
   });
 
@@ -263,7 +272,45 @@ test("desktop notifications are suppressed when the tab is actively focused on I
   await expect(inboxRow(page, "Unread", "TEST-10")).toBeVisible({ timeout: 10_000 });
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 6");
 
-  // Give any async push delivery a moment to settle, then verify NO Service Worker notification was shown.
-  await page.waitForTimeout(500);
-  expect(await swNotifications(page)).toEqual([]);
+  await expect.poll(() => swNotifications(page)).toEqual([
+    expect.objectContaining({ tag: "fixture-10-0", body: "Sam mentioned you in a comment: Please check the spec", error: null }),
+  ]);
+});
+
+test("reopening shows one summary for activity received while Localboard was away", async ({
+  page, app, context, fixtureUrl,
+}) => {
+  await setupDesktopNotifications(page, app, fixtureUrl);
+  await expect.poll(() => page.evaluate(() =>
+    Object.keys(localStorage).some((key) => key.startsWith("localboard:inbox-presence:v1:")),
+  )).toBe(true);
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("localboard:inbox-presence:v1:"));
+    if (key) localStorage.setItem(key, JSON.stringify(Date.now() - 60_000));
+  });
+  await page.close();
+  await app.pushInbox({
+    n: 10,
+    key: "TEST-10",
+    title: "While Localboard was closed",
+    type: "mentioned",
+    actor: "Sam",
+    message: "Sam mentioned you in a comment",
+    comment: "Catch this after reopening",
+  });
+
+  const reopened = await context.newPage();
+  await installSwNotificationSpy(reopened);
+  const submitted = reopened.waitForResponse((response) =>
+    response.url().endsWith("/api/inbox/catch-up") && response.request().method() === "POST",
+  );
+  await reopened.goto(fixtureUrl);
+  await expect.poll(() => swNotifications(reopened)).toEqual([
+    expect.objectContaining({ title: "1 update while you were away", error: null }),
+  ]);
+  expect((await submitted).status()).toBe(204);
+  await reopened.reload();
+  await inboxLink(reopened).click();
+  await expect(inboxRow(reopened, "Unread", "TEST-10")).toBeVisible();
+  expect(await swNotifications(reopened)).toEqual([]);
 });

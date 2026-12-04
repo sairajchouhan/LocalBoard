@@ -24,8 +24,10 @@ import {
   watcherList,
 } from "./issue-projection";
 import { serverConfiguration } from "./server-config";
-import { unseenChanged } from "./notifications";
+import { bumpInboxVersion, unseenChanged } from "./notifications";
+import { createGitHubInbox } from "./github-inbox";
 import { writeLedger } from "./write-ledger";
+import { createNotificationActivity } from "./notification-activity";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { keptChildren, keptIssues } from "./kept-issues";
@@ -81,6 +83,16 @@ db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
 db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
 const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
 export const ledger = writeLedger(db);
+export const notificationActivity = createNotificationActivity(db);
+export const githubInbox = createGitHubInbox({
+  token: gitHubToken,
+  record: notificationActivity.observe,
+  health: (status, detail) => notificationActivity.check("GitHub", status, detail),
+  changed: () => {
+    bumpInboxVersion();
+    notify("inbox");
+  },
+});
 
 const getMeta = (k: string) =>
   db.query<{ v: string }, [string]>("SELECT v FROM meta WHERE k = ?").get(k)?.v;
@@ -397,6 +409,7 @@ async function loop() {
  *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
 async function watchInbox() {
   for (;;) {
+    void githubInbox.poll();
     telemetry.recordJira("inbox");
     await unseenChanged().then(
       (moved) => {
@@ -405,7 +418,13 @@ async function watchInbox() {
         if (live.clients.size) notify("inbox");
         if (hasActiveClients()) wakeHot(undefined, true);
       },
-      (e) => (inboxBackoff.onResult(false), console.error("[inbox]", String(e).slice(0, 200))),
+      (error: unknown) => {
+        inboxBackoff.onResult(false);
+        for (const source of ["Jira", "Confluence"] as const) {
+          notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be polled.");
+        }
+        console.error("[inbox]", String(error).slice(0, 200));
+      },
     );
     const delay = inboxDelay(POLICY, inboxBackoff, { any: live.clients.size > 0, active: hasActiveClients() });
     await sleepWakeable(delay, (wake) => {

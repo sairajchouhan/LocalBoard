@@ -12,7 +12,7 @@ const { values } = parseArgs({
   },
 });
 if (!values.url)
-  throw Error("Usage: bun perf/vitals.ts --url http://localhost:3050 --runs 10 --out results.json");
+  throw Error("Usage: bun perf/vitals.ts --url http://127.0.0.1:3050 --runs 10 --out results.json");
 const base = new URL(values.url),
   runs = Number(values.runs);
 if (!Number.isInteger(runs) || runs < 1) throw Error("runs must be a positive integer");

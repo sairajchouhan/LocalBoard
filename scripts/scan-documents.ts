@@ -2,7 +2,7 @@
  * Runs every issue description a running copy of the app holds through the editor, read-only, and lists what the editor gets
  * wrong: a node it supports shown as a preserved placeholder, and a description a save would change. Two documents Jira reads
  * the same (keys in another order, an empty `attrs`, plain text split across nodes) count as the same.
- *   bun scripts/scan-documents.ts [port]   (default 3000)
+ *   bun scripts/scan-documents.ts [port]   (default 4747)
  * Prints issue keys and node types only, never their text.
  */
 import { fromEditorDocument, toEditorDocument } from "@/client/features/editor/rich-document";
@@ -10,15 +10,15 @@ import { EDITOR_NODES } from "@/client/features/editor/editor-shape";
 
 type Adf = { type: string; attrs?: Record<string, unknown>; content?: Adf[]; [key: string]: unknown };
 
-const port = process.argv[2] ?? "3000";
-const keys: string[] = (await (await fetch(`http://localhost:${port}/api/issues`)).json()).map((i: { key: string }) => i.key);
+const port = process.argv[2] ?? "4747";
+const keys: string[] = (await (await fetch(`http://127.0.0.1:${port}/api/issues`)).json()).map((i: { key: string }) => i.key);
 /** Each issue's Jira document, eight reads at a time; an issue the server can't read is counted, not scanned. */
 const descriptions = new Map<string, unknown>();
 let unread = 0;
 for (let i = 0; i < keys.length; i += 8)
   await Promise.all(
     keys.slice(i, i + 8).map(async (key) => {
-      const response = await fetch(`http://localhost:${port}/api/issues/${key}`);
+      const response = await fetch(`http://127.0.0.1:${port}/api/issues/${key}`);
       if (!response.ok) return void unread++;
       descriptions.set(key, (await response.json()).fields?.description);
     }),

@@ -3,7 +3,7 @@
 Run with Bun from this checkout, with dependencies already installed:
 
 ```sh
-bun perf/vitals.ts --url http://localhost:3061 --cpu 1 --runs 2 --out /absolute/report.json
+bun perf/vitals.ts --url http://127.0.0.1:3061 --cpu 1 --runs 2 --out /absolute/report.json
 ```
 
 Omit `--cpu` to run both 1x and 4x. Each iteration uses a fresh Chromium context for cold, then returns to the first board and reloads with local persistence retained for warm. Both have HTTP cache disabled by Playwright routing. The harness requires `/api/client` to report `writable: false`, blocks all page non-GET requests to `*.atlassian.net`, fails on other page non-read requests, and blocks service workers. It never sends Jira mutations. It polls mirror properties for zero pending enrichment and ten seconds of unchanged data before launching Chromium. Two boards and at least 21 distinct navigable issues are required. No app source instrumentation or mocking is used.

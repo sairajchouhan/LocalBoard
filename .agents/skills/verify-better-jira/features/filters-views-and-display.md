@@ -32,4 +32,4 @@ On fake Jira: `e2e/board-views.e2e.ts`, `e2e/filters-and-views.e2e.ts`.
 ## Gotchas
 
 - Saved views are stored locally by the server, not in Jira. Always delete test views created during a run.
-- Do not add or remove Jira boards in `Your spaces` during a shared verification run: the one server on `:3000` serves both this workspace and the work workspace.
+- Do not add or remove Jira boards in `Your spaces` during a shared verification run: the one server on `:4747` serves both this workspace and the work workspace.

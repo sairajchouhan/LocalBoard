@@ -44,7 +44,7 @@ function resolveSandboxSite(): string {
 }
 
 export const SITE = resolveSandboxSite();
-const RESERVED_PORTS = new Set([3000, 3002, 3003, 6000]);
+const RESERVED_PORTS = new Set([4747, 3002, 3003, 6000]);
 
 /** The personal sandbox instance's site and credentials. Throws if `REAL_JIRA_SITE` is pinned and does not match. */
 export async function personalAuth(): Promise<JiraAuth> {

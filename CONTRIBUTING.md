@@ -11,7 +11,7 @@ bun install
 bun scripts/fixture-server.ts
 ```
 
-Open http://localhost:3000 to drive the full app with synthetic fixture issues and zero external network calls.
+Open http://127.0.0.1:4747 to drive the full app with synthetic fixture issues and zero external network calls.
 
 ## Developing Against a Real Jira Sandbox
 

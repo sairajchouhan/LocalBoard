@@ -1,5 +1,5 @@
 #!/bin/zsh
-# better-jira against the personal sandbox Jira: the `personal` workspace of the one server on :3000. See SKILL.md.
+# better-jira against the personal sandbox Jira: the `personal` workspace of the one server on :4747. See SKILL.md.
 #   verify.sh doctor           read-only: is /p/personal on the sandbox Jira, writable, and holding issues? (GETs only)
 #   verify.sh jira <path>      read-only GET on the sandbox Jira's REST API (e.g. /rest/api/3/issue/SAM1-2), prints JSON
 #   verify.sh jira <KEY> [history]  read-only: the issue as Jira holds it (from the app's own mirror), or its changelog
@@ -7,9 +7,9 @@
 set -u
 SELF=${0:A}
 cd "${SELF:h}/../../.." || exit 1
-PORT=3000
-APP=http://localhost:$PORT/p/personal
-API=http://localhost:$PORT/api/p/personal
+PORT=4747
+APP=http://127.0.0.1:$PORT/p/personal
+API=http://127.0.0.1:$PORT/api/p/personal
 WORK_SITE=contentstack.atlassian.net
 EVIDENCE=.raj/tmp/verify/runs
 # `bun start "$HOME/Library/Application Support/Localboard"` builds and runs dist/Localboard/index.js.
@@ -45,14 +45,14 @@ sandbox_site() {
 
 case "${1:-}" in
 doctor)
-  curl -s -o /dev/null --max-time 3 "http://localhost:$PORT/" ||
+  curl -s -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/" ||
     fail "nothing answers on :$PORT. Only the main session starts or restarts it: bun start \"\$HOME/Library/Application Support/Localboard\""
   c=$(client) || fail "no /api/p/personal/client on :$PORT. Add the personal workspace in the workspace menu."
   site=$(field "$c" site)
   [ -n "$site" ] || fail "the personal workspace answered without a site: $(print -r -- "$c" | head -c 300)"
   [ "$(host_of "$site")" = "$WORK_SITE" ] &&
     fail "refusing: :$PORT/p/personal is the work Jira ($WORK_SITE), not the sandbox. Fix the personal workspace; never drive that site."
-  default_site=$(field "$(curl -sf --max-time 5 "http://localhost:$PORT/api/client" 2>/dev/null)" site)
+  default_site=$(field "$(curl -sf --max-time 5 "http://127.0.0.1:$PORT/api/client" 2>/dev/null)" site)
   [ "$default_site" = "$site" ] &&
     fail "refusing: /p/personal reports $site, the same site as the default (work) workspace. It is not the sandbox."
   writable=$(field "$c" writable)

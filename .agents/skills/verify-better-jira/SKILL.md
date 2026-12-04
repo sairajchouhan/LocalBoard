@@ -1,26 +1,26 @@
 ---
 name: verify-better-jira
-description: Drive better-jira the way a user does and prove a change works, on the writable personal sandbox workspace of the :3000 server through the browse MCP, or on the fake Jira through the Playwright e2e harness. Use to reproduce a bug, verify a fix or feature, or capture before/after evidence.
+description: Drive better-jira the way a user does and prove a change works, on the writable personal sandbox workspace of the :4747 server through the browse MCP, or on the fake Jira through the Playwright e2e harness. Use to reproduce a bug, verify a fix or feature, or capture before/after evidence.
 ---
 
 # Verify better-jira
 
 Two surfaces. Pick by what the proof needs.
 
-- **Real Jira (primary).** The one server on `:3000` serves several workspaces. Its default is the read-only work Jira; the **`personal`** workspace is the sandbox you may write to. Drive it in your own browser tab with the browse MCP. Proves what real Jira does with the app's writes.
+- **Real Jira (primary).** The one server on `:4747` serves several workspaces. Its default is the read-only work Jira; the **`personal`** workspace is the sandbox you may write to. Drive it in your own browser tab with the browse MCP. Proves what real Jira does with the app's writes.
 - **Fake Jira.** The Playwright suite in `e2e/` against `scripts/fixture-server.ts`. Use it for states real Jira can't make on demand: refused writes, unanswered writes, a change "made in Jira" mid-test, a dropped connection at an exact moment.
 
 ## Where it lives
 
 | | URL |
 | --- | --- |
-| app (sandbox) | `http://localhost:3000/p/personal` |
-| API (sandbox) | `http://localhost:3000/api/p/personal/…` |
-| app (work Jira, read-only) | `http://localhost:3000/` |
+| app (sandbox) | `http://127.0.0.1:4747/p/personal` |
+| API (sandbox) | `http://127.0.0.1:4747/api/p/personal/…` |
+| app (work Jira, read-only) | `http://127.0.0.1:4747/` |
 
-One server, one app root (`~/Library/Application Support/Localboard`). The main checkout drives it. It runs the code it was built from: after a change, the main session rebuilds and restarts `:3000`; nothing reloads on its own.
+One server, one app root (`~/Library/Application Support/Localboard`). The main checkout drives it. It runs the code it was built from: after a change, the main session rebuilds and restarts `:4747`; nothing reloads on its own.
 
-**Never drive** `/` or `/api/…` without the `/p/personal` prefix, and never start a second server, on another port or from another build. Only the main session starts or stops `:3000`.
+**Never drive** `/` or `/api/…` without the `/p/personal` prefix, and never start a second server, on another port or from another build. Only the main session starts or stops `:4747`.
 
 Worktrees don't drive the real sandbox: they have no server of their own any more. Prove a worktree change on the fake Jira (below), or ask the main session to land it and verify there.
 
@@ -30,13 +30,13 @@ Worktrees don't drive the real sandbox: they have no server of their own any mor
 .agents/skills/verify-better-jira/verify.sh doctor
 ```
 
-Read-only: GETs only, no clicks, no writes. It reads `/api/p/personal/client` and passes only when that workspace's `site` is the sandbox Jira (never `contentstack.atlassian.net`, and not the site the default workspace reports), `writable` is `true`, and its issue list is non-empty. It warns when `src/` is newer than the build `:3000` runs (`dist/Localboard/index.js`). Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that workspace.
+Read-only: GETs only, no clicks, no writes. It reads `/api/p/personal/client` and passes only when that workspace's `site` is the sandbox Jira (never `contentstack.atlassian.net`, and not the site the default workspace reports), `writable` is `true`, and its issue list is non-empty. It warns when `src/` is newer than the build `:4747` runs (`dist/Localboard/index.js`). Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that workspace.
 
 ## Drive
 
-- Open your own named browser tab on `http://localhost:3000/p/personal` only, and close it when finished. Never touch the user's tabs.
+- Open your own named browser tab on `http://127.0.0.1:4747/p/personal` only, and close it when finished. Never touch the user's tabs.
 - Drive via `browse execute --tab verify-better-jira --file -` (stdin script) or individual `browse` subcommands; inspect with `await snapshot({ within: "body", interactive: true })` and act on refs or roles.
-- Paths below are relative to that tab: `/board/1/all` is `http://localhost:3000/p/personal/board/1/all`.
+- Paths below are relative to that tab: `/board/1/all` is `http://127.0.0.1:4747/p/personal/board/1/all`.
 - Open an issue by clicking its title text: `page.getByText("<title>", { exact: true }).first().click()`.
 - Save state is the status `Jira save status`: `Saved to Jira`, `Still sending N to Jira: …`, or `Not saved to Jira: …`.
 - Offline: `await browse.emulate({ offline: true })`, and `{ offline: false }` to reconnect.
@@ -70,7 +70,7 @@ D=$(.agents/skills/verify-better-jira/verify.sh evidence <run-id>)   # .raj/tmp/
 ## Cleanup
 
 1. Put back any Jira data the run changed, through the UI, and confirm with `verify.sh jira`.
-2. Close your browser tab. Don't stop or restart `:3000`.
+2. Close your browser tab. Don't stop or restart `:4747`.
 
 ## Gotchas
 

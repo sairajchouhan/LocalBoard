@@ -16,10 +16,10 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 # Sites and servers
 
 - One app root holds the real data: settings, `user.db` and `workspaces` under `profiles/<id>/` in `~/Library/Application Support/Localboard`, and `cache.db` in `~/Library/Caches/Localboard` (XDG dirs on Linux). Jira tokens live in the macOS Keychain (service `Localboard`), otherwise in a 0600 `credentials.env`. `LOCALBOARD_HOME` is the only path override.
-- One server only: **:3000**, started as `bun start "$HOME/Library/Application Support/Localboard"`. Its default workspace is "Contentstack", the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (such as `personal`, the sandbox Jira, safe to write) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
+- One server only: **127.0.0.1:4747**, started as `bun start "$HOME/Library/Application Support/Localboard"`. Its default workspace is "Contentstack", the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (such as `personal`, the sandbox Jira, safe to write) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
 - `instances/<name>/` is the old dev layout, kept only as a backup and import source. `bun run import [--dry-run] [--from <dir>] [--name <label>]` copies it into the app root and never deletes the source.
-- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:3000` (e.g. via `.raj/restart-3000.sh` when present). Never use port 6000.
-- After making code updates in the main session, automatically rebuild and restart `:3000` in Rex without asking the user to restart it.
+- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:4747` (e.g. via `.raj/restart-server.sh` when present). Never use port 6000.
+- After making code updates in the main session, automatically rebuild and restart `:4747` in Rex without asking the user to restart it.
 - Never write to a work/production Jira site through any app instance, script, or tool. All write tests use a personal sandbox Jira or the disposable Playwright fixture (`scripts/fixture-server.ts`).
 
 # Safety

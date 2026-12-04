@@ -12,7 +12,7 @@ const reader = server.stdout.getReader();
 while (!(new TextDecoder().decode((await reader.read()).value)).includes("Disposable browser fixture on")) {}
 const browser = await chromium.launch();
 try {
-  await fetch(`http://localhost:${port}/__fixture`, { method: "POST", body: JSON.stringify({ bulk: 2000 }) });
+  await fetch(`http://127.0.0.1:${port}/__fixture`, { method: "POST", body: JSON.stringify({ bulk: 2000 }) });
   const results = [];
   for (let run = 0; run < 3; run++) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -28,7 +28,7 @@ try {
     page.on("response", response => {
       if (response.request().resourceType() === "script") pending.push(response.body().then(body => { scripts.set(response.url(), Bun.gzipSync(new Uint8Array(body)).length); }));
     });
-    await page.goto(`http://localhost:${port}`);
+    await page.goto(`http://127.0.0.1:${port}`);
     await page.locator("[data-key]").first().waitFor();
     // Include idle preloads, not only the HTML's static imports.
     await page.waitForTimeout(1000);

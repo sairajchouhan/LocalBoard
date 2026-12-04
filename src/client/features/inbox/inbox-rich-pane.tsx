@@ -6,7 +6,7 @@
  * - Confluence Page Created & Shared: lead excerpt, H2 outline chips, [NEEDS INPUT] detector, sibling-page bundles, share note
  * - Jira Status / Field Changes / Mentions / Reactions / Comment Edits: net-change milestone cards, field-diff tables, answered/live triage, word diffs
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/client/components/button";
 import { GridLoader } from "@/client/components/loader";
 import { Text } from "@/client/components/text";
@@ -19,11 +19,14 @@ import {
   type ConfluenceFooterThread,
   type ConfluenceInlineThread,
   type JiraContext,
+  type JiraFieldDiff,
   type StateBadge,
   type StateTone,
 } from "@/shared/inbox-context";
 import { notificationSource, type InboxItem } from "@/shared/inbox-model";
-import { useInboxContext } from "./inbox-context-query";
+import type { Issue } from "@/shared/issue-model";
+import { mergeJiraContexts } from "@/shared/inbox-jira-context";
+import { rowJiraContext, useInboxContext } from "./inbox-context-query";
 
 const TONE_CLASS: Record<StateTone, string> = {
   ok: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
@@ -603,17 +606,28 @@ function FieldDiffTable({ diffs }: { diffs: readonly JiraFieldDiff[] }) {
   );
 }
 
-/** Rich Jira notification summary banner (unmirrored issues, inside their notification document). */
+/** Rich Jira notification summary: the block a mirrored issue opened from Inbox reserves before its context lands, and the
+ *  whole card in an unmirrored notification's document. Every row that can arrive after paint (pull requests, files, the
+ *  field-change list) lives in the top line, so the read cannot change the card's height under the issue. */
 export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
-  const [showDiffs, setShowDiffs] = useState(true);
+  // Folded: the table is the read's, and one that opened itself would move the issue as it arrived.
+  const [showDiffs, setShowDiffs] = useState(false);
+  const badge =
+    ctx.stateBadge ?? (ctx.currentStatus ? { label: ctx.currentStatus, tone: ctx.settled ? "ok" : "muted" } : undefined);
+  const chips = [
+    ...(badge ? [badge.label] : []),
+    ...ctx.prs.map((pr) => `${pr.number} ${pr.status}`),
+    ...(ctx.reactionEmoji ? [`Reacted ${ctx.reactionEmoji}`] : []),
+    ...(ctx.attachmentsAdded > 0 ? [`+${ctx.attachmentsAdded} file${ctx.attachmentsAdded === 1 ? "" : "s"}`] : []),
+    ...ctx.addedChildren.map((k) => `+ ${k}`),
+  ];
   const hasContent =
+    chips.length > 0 ||
     !!ctx.suppressedReason ||
     !!ctx.mention ||
     !!ctx.milestone ||
     !!ctx.commentDiff ||
-    !!ctx.reactionEmoji ||
-    ctx.fieldDiffs.length > 0 ||
-    ctx.settled;
+    ctx.fieldDiffs.length > 0;
   if (!hasContent) return null;
 
   return (
@@ -621,9 +635,10 @@ export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
       data-inbox-jira-context
       className="mt-3 flex flex-col gap-2 rounded-lg border border-line bg-card/55 p-3.5 text-[12px]"
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {ctx.stateBadge && <StatePill badge={ctx.stateBadge} />}
+      {/* One line, always: more chips only clip, and the field-change toggle sits at its end, so neither moves the issue. */}
+      <div className="flex items-center gap-2">
+        <div className="inbox-context-chips flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden" title={chips.join(" · ")}>
+          {badge && <StatePill badge={badge} />}
           {ctx.prs.map((pr) => (
             <StatePill
               key={pr.number}
@@ -641,7 +656,23 @@ export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
             <StatePill key={k} badge={{ label: `+ ${k}`, tone: "accent" }} />
           ))}
         </div>
-        {ctx.actionHint && <span className="text-[11px] text-fg-3">{ctx.actionHint}</span>}
+        <div className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+          {ctx.fieldDiffs.length > 0 && (
+            <button
+              type="button"
+              className="shrink-0 text-[11px] font-medium text-fg-3 hover:text-fg"
+              aria-expanded={showDiffs}
+              onClick={() => setShowDiffs((v) => !v)}
+            >
+              {showDiffs ? "▾ Hide" : "▸ Show"} {ctx.fieldDiffs.length} field change{ctx.fieldDiffs.length === 1 ? "" : "s"}
+            </button>
+          )}
+          {ctx.actionHint && (
+            <span className="min-w-0 truncate text-[11px] text-fg-3" title={ctx.actionHint}>
+              {ctx.actionHint}
+            </span>
+          )}
+        </div>
       </div>
 
       {ctx.suppressedReason && (
@@ -691,18 +722,7 @@ export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
         </div>
       )}
 
-      {ctx.fieldDiffs.length > 0 && (
-        <div>
-          <button
-            type="button"
-            className="text-[11px] font-medium text-fg-3 hover:text-fg"
-            onClick={() => setShowDiffs((v) => !v)}
-          >
-            {showDiffs ? "▾ Hide" : "▸ Show"} {ctx.fieldDiffs.length} field change{ctx.fieldDiffs.length === 1 ? "" : "s"}
-          </button>
-          {showDiffs && <FieldDiffTable diffs={ctx.fieldDiffs} />}
-        </div>
-      )}
+      {showDiffs && ctx.fieldDiffs.length > 0 && <FieldDiffTable diffs={ctx.fieldDiffs} />}
     </section>
   );
 }
@@ -748,20 +768,17 @@ export function InboxRichPane({
   );
 }
 
-/** Compact notification context bar shown at the top of a mirrored Jira issue opened from Inbox. */
-export function InboxMirroredBanner({ row }: { row: InboxItem | undefined }) {
+/** The notification's context above a mirrored Jira issue opened from Inbox. It paints from the row and the mirror (the
+ *  status, the move, the mention, the comment) and the read only fills it in, so the issue below never moves: the card is
+ *  mounted from the pane's first frame, a reminder (which has no notification context) aside. */
+export function InboxMirroredBanner({ row, issue }: { row: InboxItem | undefined; issue?: Issue }) {
   const { data: ctx } = useInboxContext(row);
-  if (!row || !ctx || ctx.kind !== "jira") return null;
-  // Show banner only when it adds clear value over the plain issue header (mention, milestone, noise, comment diff, reaction, or field diffs)
-  const valuable =
-    !!ctx.mention ||
-    !!ctx.commentDiff ||
-    !!ctx.reactionEmoji ||
-    !!ctx.suppressedReason ||
-    ctx.attachmentsAdded > 0 ||
-    ctx.addedChildren.length > 0 ||
-    ctx.fieldDiffs.length > 0 ||
-    (ctx.settled && !!ctx.milestone);
-  if (!valuable) return null;
-  return <JiraRichCard ctx={ctx} compact />;
+  const base = useMemo(() => (row ? rowJiraContext(row, issue) : undefined), [row, issue]);
+  if (!row || !row.key || !base || row.kind === "reminder") return null;
+  const enriched = ctx?.kind === "jira" && ctx.key === row.key ? ctx : undefined;
+  return (
+    <div className="shrink-0 px-4">
+      <JiraRichCard ctx={enriched ? mergeJiraContexts(base, enriched) : base} />
+    </div>
+  );
 }

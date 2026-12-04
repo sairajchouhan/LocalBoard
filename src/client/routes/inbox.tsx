@@ -1172,7 +1172,7 @@ export function InboxScreen() {
           key={firstKey(open.key)}
           issue={open}
           notificationActions={<InboxIssueActions />}
-          notificationBanner={<InboxMirroredBanner row={selectedRow} />}
+          notificationBanner={<InboxMirroredBanner row={selectedRow} issue={open} />}
         />
       ) : (
         <InboxPane />

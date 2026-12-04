@@ -375,3 +375,31 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     suppressedNoteIds,
   };
 }
+
+/**
+ * The pane paints the notification card from what the row already carries (`base`), then the read fills it in
+ * (`enriched`). The read may only change what sits inside rows the row's own facts already put on screen — chips, the
+ * field-change list, the live status wording — never add or remove a block: a block that arrives after the issue has
+ * painted would push the title and description under it. That block list is the row's: its status move, mention, comment
+ * and low-signal reason come from the notifications/notes the feed already read.
+ */
+export function mergeJiraContexts(base: JiraContext, enriched: JiraContext): JiraContext {
+  return {
+    ...enriched,
+    stateBadge: enriched.stateBadge ?? base.stateBadge,
+    actionHint: enriched.actionHint ?? base.actionHint,
+    mention: base.mention ? (enriched.mention ?? base.mention) : undefined,
+    commentDiff: base.commentDiff ? (enriched.commentDiff ?? base.commentDiff) : undefined,
+    suppressedReason: base.suppressedReason ? (enriched.suppressedReason ?? base.suppressedReason) : undefined,
+    // A milestone card without a status move is the read's alone (an attachment burst): it stays a field-change row, not a
+    // block that appears after paint. Its text still upgrades from the read.
+    milestone: base.milestone
+      ? {
+          ...base.milestone,
+          ...enriched.milestone,
+          attachmentsAdded: enriched.attachmentsAdded,
+          addedLinks: enriched.milestone?.addedLinks ?? base.milestone.addedLinks,
+        }
+      : undefined,
+  };
+}

@@ -185,3 +185,27 @@ test("43. a comment draft survives a reload and clears once sent", async ({ page
   await expect(thread(page, "Half-written thought")).toBeVisible();
   await expect(commentBox(page)).toHaveText("");
 });
+
+test("44. the comment composer hints at slash commands on an empty line, and a reply asks to leave a reply", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ writable: true, jiraComments: true, threadedComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+
+  // Empty and focused, the comment composer shows Linear's "Leave a comment…".
+  await commentBox(page).click();
+  await expect(commentBox(page).locator("xpath=../..").locator(".rich-placeholder")).toHaveText("Leave a comment…");
+
+  // A line then Enter puts the caret on an empty paragraph, which hints "Type / for commands…".
+  await page.keyboard.type("First line");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".rich-slash-tip")).toHaveCount(1);
+
+  // A reply composer asks "Leave a reply…", matching its closed row and Linear.
+  const root = thread(page, "Thread root from Jira");
+  await root.locator("button.comment-reply-open").click();
+  const reply = root.getByRole("textbox", { name: "Reply to thread" });
+  await expect(reply).toBeVisible();
+  await expect(reply.locator("xpath=../..").locator(".rich-placeholder")).toHaveText("Leave a reply…");
+});

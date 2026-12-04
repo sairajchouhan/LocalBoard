@@ -308,7 +308,11 @@ export function RichEditor(props: EditorEngineProps) {
           inlineRules,
           linkPlugin(),
           blockRules,
-          ...(latest.current.presentation === "document" ? [slashTipPlugin] : []),
+          // Linear's "Type / for commands…" on an empty line, in the description and the comment/reply composers
+          // (enableSlashCommandHintPlaceholder); not in the create modal or an in-place edit.
+          ...(latest.current.presentation === "document" || latest.current.presentation === "comment"
+            ? [slashTipPlugin]
+            : []),
           emojiRules,
           issueReferenceRules((key) => (get().issues.has(key) ? jiraIssueURL(key) : null)),
           history(),

@@ -521,7 +521,7 @@ function Thread({
                   scope={`${issue.key}:reply:${root.id}`}
                   onLateMedia={reply.update}
                   label="Reply to thread"
-                  placeholder="Reply…"
+                  placeholder="Leave a reply…"
                   autoFocus
                   initial={reply.read()}
                   issueKey={issue.key}

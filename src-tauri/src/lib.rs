@@ -337,8 +337,33 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{embed_js_json, is_external_http_url};
+    use super::{embed_js_json, is_external_http_url, is_local_app_url};
     use serde_json::json;
+    use tauri::Url;
+
+    #[test]
+    fn only_the_reported_server_origin_is_the_app() {
+        let allowed = Some("http://127.0.0.1:4747".to_string());
+        let local = |raw: &str| is_local_app_url(&Url::parse(raw).unwrap(), &allowed);
+
+        assert!(local("http://127.0.0.1:4747/board/1/all"));
+        // Another loopback port, or another loopback host, is not the Localboard server.
+        assert!(!local("http://127.0.0.1:4748/"));
+        assert!(!local("http://localhost:4747/"));
+        assert!(!local("https://example.atlassian.net/browse/TEST-1"));
+        // The app's own pages never leave it.
+        assert!(local("tauri://localhost/index.html"));
+        assert!(local("about:blank"));
+        assert!(is_local_app_url(
+            &Url::parse("data:text/html,hi").unwrap(),
+            &None
+        ));
+        // Before the sidecar reports its origin, no remote page is the app.
+        assert!(!is_local_app_url(
+            &Url::parse("http://127.0.0.1:4747/").unwrap(),
+            &None
+        ));
+    }
 
     #[test]
     fn only_absolute_http_links_leave_the_app() {

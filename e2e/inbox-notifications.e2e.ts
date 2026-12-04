@@ -189,6 +189,26 @@ test("55. a comment notification opens the issue at that comment", async ({ page
   expect(new URL(page.url()).hash).toBe("#comment-10101");
 });
 
+test("58. a cold notification click opens the exact issue and comment from its URL alone", async ({ page, app, fixtureUrl }) => {
+  await app.seed({ writable: true, threadedComments: true });
+  // A long description puts the comments below the fold, so only the jump to the comment brings it into view.
+  await app.changeInJira({
+    key: "TEST-4",
+    description: Array.from({ length: 40 }, (_, i) => `Made-up paragraph ${i + 1} that pushes the activity down.`).join("\n\n"),
+  });
+
+  // The notification worker opens this URL when no window shows the profile: the exact target is the URL, not worker
+  // memory, so a restarted worker, and a second click of its own, still land here.
+  const target = { id: group(4), key: "TEST-4", head: "fixture-4-1560", commentId: "10101", unread: true };
+  await page.goto(`${fixtureUrl}/inbox#push=${encodeURIComponent(JSON.stringify(target))}`);
+
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 4");
+  await expect(page.getByText("Reply made in Jira")).toBeInViewport();
+  expect(new URL(page.url()).hash).toBe("#comment-10101");
+  // The page consumed the hand-off: reloading does not reopen it.
+  expect(new URL(page.url()).hash).not.toContain("push=");
+});
+
 test("52. a mark Jira couldn't answer survives a page reload and still reaches Jira once", async ({ page, app, fixtureUrl }) => {
   await app.seed({ writable: true, inboxNoAnswer: 2 });
   await inboxLink(page).click();

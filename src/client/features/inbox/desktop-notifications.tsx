@@ -3,9 +3,9 @@ import { appPath, defaultProfileId, fetchApi, profileBasepath, profileId } from 
  *  Notification API and `/sw.js`; the macOS app renders in WKWebView, which always denies that API, so there the page
  *  asks Tauri for a native notification instead. The server already polls Jira's bell and tells open tabs to refetch the
  *  feed; each fetch's new rows are pushed here. */
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { commentAnchor, notificationSource, type InboxItem } from "@/shared/inbox-model";
-import { newPushes, noteIds, pushCategoryOn, pushContent, type Push } from "@/shared/inbox-push";
+import { newPushes, noteIds, parsePushTarget, PUSH_TARGET_PARAM, pushCategoryOn, pushContent, type Push, type PushTarget } from "@/shared/inbox-push";
 import { ME, get, issueBoardId, useStore } from "@/client/state/store";
 import { showNotification } from "@/client/state/app-notifications";
 import { readStored } from "@/client/lib/browser-storage";
@@ -62,31 +62,24 @@ async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | n
   return swRegistration;
 }
 
-/** Asks the notification worker for a push it held for this profile (a click whose profile had no window yet), so a
- *  freshly-opened window opens the exact issue/comment instead of the generic Inbox. */
-async function requestPendingPush(profile: string): Promise<InboxItem | undefined> {
-  return pullPendingPushFrom(await ensureNotificationWorker(), profile);
-}
-
-/** The pull itself, over a MessageChannel so the worker's reply returns the exact item it held. */
-export function pullPendingPushFrom(
-  reg: ServiceWorkerRegistration | null,
-  profile: string,
-  timeoutMs = 10_000,
-): Promise<InboxItem | undefined> {
-  if (!reg?.active || typeof reg.active.postMessage !== "function") return Promise.resolve(undefined);
-  return new Promise((resolve) => {
-    const channel = new MessageChannel();
-    const timeout = setTimeout(() => resolve(undefined), timeoutMs);
-    channel.port1.onmessage = (event) => {
-      clearTimeout(timeout);
-      const data = (event as MessageEvent).data as { type?: string; item?: InboxItem } | undefined;
-      resolve(
-        data?.type === "open-push" && data.item && typeof data.item.id === "string" ? data.item : undefined,
-      );
-    };
-    reg.active!.postMessage({ type: "request-push", profile }, [channel.port2]);
-  });
+/** Takes a cold click's exact target from the Inbox URL the notification worker opened, and removes it so a reload does
+ *  not open it again. The worker keeps no memory of the click: this URL is the whole hand-off, so it survives the worker
+ *  sleeping or restarting, and two clicks never overwrite each other. The target rides in the hash because the router's
+ *  inbox search schema rewrites the query string on load. */
+function takeUrlPush(): PushTarget | undefined {
+  if (typeof window === "undefined") return undefined;
+  const url = new URL(window.location.href);
+  const hash = new URLSearchParams(url.hash.replace(/^#/, ""));
+  const target = parsePushTarget(hash.get(PUSH_TARGET_PARAM));
+  if (!target) return undefined;
+  hash.delete(PUSH_TARGET_PARAM);
+  url.hash = hash.toString();
+  try {
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  } catch {
+    // The URL still names the target; a reload simply opens it again.
+  }
+  return target;
 }
 
 type DesktopNotifyOptions = NotificationOptions & {
@@ -191,8 +184,9 @@ export async function sendTestDesktopNotification() {
   }
 }
 
-/** A notification and the profile that raised it: one origin serves every profile, so a click must open its own. */
-type PushedNotification = { item: InboxItem; profile?: string };
+/** A notification and the profile that raised it: one origin serves every profile, so a click must open its own. A cold
+ *  Service Worker click carries just the exact target; the native bridge carries the whole item. */
+type PushedNotification = { item: InboxItem | PushTarget; profile?: string };
 const pendingPushKey = (profile: string) => `localboard:pending-push:v1:${profile}`;
 const profilePrefix = (profile: string) => profile === defaultProfileId ? "" : `/p/${profile}`;
 
@@ -213,24 +207,26 @@ function openPushed(push: PushedNotification) {
 }
 
 /** The notification a click handed to another profile, once that profile's window has its feed. */
-function takePendingPush(): InboxItem | undefined {
+function takePendingPush(): InboxItem | PushTarget | undefined {
   try {
     const key = pendingPushKey(profileId ?? defaultProfileId);
     const raw = sessionStorage.getItem(key);
     if (!raw) return undefined;
     sessionStorage.removeItem(key);
-    const item = JSON.parse(raw) as InboxItem;
-    return item && typeof item === "object" && typeof item.id === "string" ? item : undefined;
+    const item = JSON.parse(raw) as InboxItem | PushTarget;
+    return item && typeof item === "object" && typeof item.id === "string" && typeof item.key === "string"
+      ? item
+      : undefined;
   } catch {
     return undefined;
   }
 }
 
 /** Opens what a clicked notification is about: the issue, at its comment for a comment, as Jira's link does; a row whose
- *  issue isn't mirrored opens in the inbox. */
-function openPush(item: InboxItem) {
+ *  issue isn't mirrored opens in the inbox. A URL-carried target has exactly the row and anchor this reads. */
+function openPush(item: InboxItem | PushTarget) {
   const issue = get().issues.get(item.key);
-  if (!issue) return selectRow(item);
+  if (!issue) return selectRow(item as InboxItem);
   navigate({
     board: issueBoardId(issue),
     selected: issue.key,
@@ -238,7 +234,7 @@ function openPush(item: InboxItem) {
     view: get().view,
     ...(item.document ? { document: item.document } : {}),
   });
-  const anchor = commentAnchor(item);
+  const anchor = commentAnchor({ commentId: item.commentId ?? "" });
   if (anchor) showAnchorSoon(anchor);
 }
 
@@ -356,29 +352,22 @@ export function InboxPushDelivery() {
   useEffect(() => {
     readyRef.current = ready;
   });
-  useEffect(() => {
-    // A Service Worker notification clicked with no window on its profile opens that profile's Inbox. Pull the item the
-    // worker held for it so the exact issue/comment (not the generic Inbox) opens once this profile's feed is ready.
-    if (nativeNotifications()) return; // the native bridge opens the item itself
-    let cancelled = false;
-    void requestPendingPush(profileId ?? defaultProfileId)
-      .then((item) => {
-        if (cancelled || !item) return;
-        try {
-          sessionStorage.setItem(pendingPushKey(profileId ?? defaultProfileId), JSON.stringify(item));
-        } catch {
-          return;
-        }
-        if (readyRef.current) {
-          const pending = takePendingPush();
-          if (pending) openPush(pending);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
+  // The URL a cold click opened carries its target once; taking it marks it consumed for this page.
+  const urlPush = useRef<PushTarget | null | undefined>(undefined);
+  const takePendingUrlPush = useCallback(() => {
+    if (urlPush.current === undefined) urlPush.current = takeUrlPush() ?? null;
+    const target = urlPush.current;
+    urlPush.current = null;
+    return target;
   }, []);
+  useEffect(() => {
+    // A Service Worker notification clicked with no window on its profile opens that profile's Inbox with the exact
+    // target in its URL. Open it once this profile's feed is ready, when the row can be selected.
+    if (nativeNotifications()) return; // the native bridge opens the item itself
+    if (!readyRef.current) return;
+    const target = takePendingUrlPush();
+    if (target) openPush(target);
+  }, [takePendingUrlPush]);
   useEffect(() => {
     // A native notification click runs this in the window, with the payload the click was shown for.
     const w = desktopWindow();
@@ -391,11 +380,13 @@ export function InboxPushDelivery() {
     };
   }, []);
   useEffect(() => {
-    // A notification clicked while another profile was open lands here, once this profile's feed is ready.
     if (!ready) return;
+    const target = takePendingUrlPush();
+    if (target) return openPush(target);
+    // A cross-profile click (or one whose window opened before this profile) lands here, once its feed is ready.
     const item = takePendingPush();
     if (item) openPush(item);
-  }, [ready]);
+  }, [ready, takePendingUrlPush]);
   useEffect(() => {
     if (!namespace || !ready) return;
     const catchUp = () => void reconcileCatchUp(namespace).catch(() => {});

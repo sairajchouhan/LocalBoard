@@ -32,24 +32,26 @@ const profileOf = (url) => {
     return "default";
   }
 };
-// A clicked notification whose profile has no window yet: its item waits here for the window that opens to pull it,
-// so a cold open still lands on the exact issue/comment rather than the generic Inbox.
-const PENDING_PUSH_MS = 30000;
-const pendingPushes = new Map();
-self.addEventListener("message", (event) => {
-  const data = event.data || {};
-  if (!data || data.type !== "request-push") return;
-  const profile = typeof data.profile === "string" ? data.profile : "default";
-  const pending = pendingPushes.get(profile);
-  if (pending) {
-    pendingPushes.delete(profile);
-    if (pending.release) pending.release();
+// A cold click carries its exact target in the Inbox URL it opens: the page reads it there instead of asking this
+// worker for memory. A worker that sleeps or restarts loses nothing, and each click has its own target.
+const carriesPush = (url) => {
+  try {
+    const parsed = new URL(url);
+    return new URLSearchParams(parsed.hash.replace(/^#/, "")).has("push");
+  } catch {
+    return false;
   }
-  const reply = pending ? { type: "open-push", item: pending.item, profile } : { type: "no-push" };
-  const port = event.ports && event.ports[0];
-  if (port) port.postMessage(reply);
-  else if (event.source && typeof event.source.postMessage === "function") event.source.postMessage(reply);
-});
+};
+const pushTarget = (item) => {
+  const target = { id: item.id, key: item.key };
+  if (typeof item.head === "string" && item.head) target.head = item.head;
+  if (typeof item.commentId === "string" && item.commentId) target.commentId = item.commentId;
+  if (typeof item.document === "string" && item.document) target.document = item.document;
+  if (item.unread === true) target.unread = true;
+  return target;
+};
+const inboxUrl = (path, item) =>
+  path + "/inbox#push=" + encodeURIComponent(JSON.stringify(pushTarget(item)));
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const data = event.notification.data || {};
@@ -62,23 +64,16 @@ self.addEventListener("notificationclick", (event) => {
     }
     const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
     const mine = list.filter((client) => profileOf(client.url) === profile);
-    const shown = mine.find((client) => client.focused) || mine[0];
+    // A window this worker just opened for another click still carries its target: do not post to it until it has
+    // opened that target, or a rapid second click lands on a page that cannot listen yet and is lost.
+    const ready = mine.filter((client) => !carriesPush(client.url));
+    const shown = ready.find((client) => client.focused) || ready[0];
     if (shown) {
       if (item) shown.postMessage({ type: "open-push", item, profile });
       return shown.focus();
     }
-    if (item) {
-      // No window shows this profile yet: open its Inbox and hand the item to it once it loads and pulls it.
-      const pending = { item };
-      const held = new Promise((release) => { pending.release = release; });
-      pendingPushes.set(profile, pending);
-      const opened = await self.clients.openWindow(path + "/inbox");
-      // Keep the worker alive until the fresh window pulls the item (or the pending push expires).
-      await Promise.race([
-        held,
-        new Promise((release) => setTimeout(() => { if (pendingPushes.get(profile) === pending) pendingPushes.delete(profile); release(); }, PENDING_PUSH_MS)),
-      ]);
-      return opened;
+    if (item && typeof item.id === "string" && item.id && typeof item.key === "string") {
+      return self.clients.openWindow(inboxUrl(path, item));
     }
     return self.clients.openWindow(path + "/inbox");
   };

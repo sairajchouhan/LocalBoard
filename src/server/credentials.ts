@@ -28,9 +28,9 @@ function useKeychain(): boolean {
   );
 }
 
-function fromEnvironment(): Credentials | null {
-  const email = process.env.JIRA_EMAIL?.trim();
-  const token = process.env.JIRA_TOKEN?.trim();
+function fromEnvironment(env: NodeJS.ProcessEnv): Credentials | null {
+  const email = env.JIRA_EMAIL?.trim();
+  const token = env.JIRA_TOKEN?.trim();
   return email && token ? { email, token } : null;
 }
 
@@ -60,13 +60,17 @@ async function readFileCredentials(profileKey: string): Promise<Credentials | nu
   return null;
 }
 
-/** The environment wins (headless and CI); else the macOS Keychain, else the profile's `credentials.env`. */
-export async function readCredentials(profileKey: string): Promise<Credentials | null> {
-  const fromEnv = fromEnvironment();
+/**
+ * The given environment wins (headless and CI); else the macOS Keychain, else the profile's `credentials.env`.
+ * Callers pass only their own profile's environment, never the whole shell, so one profile's token cannot serve another.
+ */
+export async function readCredentials(profileKey: string, env: NodeJS.ProcessEnv): Promise<Credentials | null> {
+  const fromEnv = fromEnvironment(env);
   if (fromEnv) return fromEnv;
   if (useKeychain()) {
     const value = await Bun.secrets.get({ service: service(), name: profileKey }).catch(() => null);
-    return value ? decode(value) : null;
+    const stored = value ? decode(value) : null;
+    if (stored) return stored;
   }
   return readFileCredentials(profileKey);
 }

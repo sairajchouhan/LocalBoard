@@ -17,7 +17,7 @@ export async function openServerProfile(
   const userFile = join(home, "user.db");
   const tripsFile = env.JIRA_TRIPS || join(cacheDir, "trips.jsonl");
   let settings = readSettingsSync(home);
-  const stored = await readCredentials(credentialProfileKey(home));
+  const stored = await readCredentials(credentialProfileKey(home), env);
   const credentials: Record<string, string | undefined> = {
     ...env,
     ...(stored ? { JIRA_EMAIL: stored.email, JIRA_TOKEN: stored.token } : {}),

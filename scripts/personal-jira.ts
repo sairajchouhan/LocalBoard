@@ -49,7 +49,8 @@ const RESERVED_PORTS = new Set([3000, 3002, 3003, 6000]);
 /** The personal sandbox instance's site and credentials. Throws if `REAL_JIRA_SITE` is pinned and does not match. */
 export async function personalAuth(): Promise<JiraAuth> {
   const settings = readPersonalSettings();
-  const stored = await readCredentials(credentialProfileKey(PERSONAL));
+  // Only this instance's own store: the shell's JIRA_EMAIL/JIRA_TOKEN belong to the default account.
+  const stored = await readCredentials(credentialProfileKey(PERSONAL), {});
   const auth = jiraAuth(
     { JIRA_URL: SITE, JIRA_EMAIL: stored?.email, JIRA_TOKEN: stored?.token },
     settings,

@@ -32,6 +32,8 @@ import { visibleComments, type IssueComment } from "@/shared/comment-thread";
 import { mentionDraft } from "./mention-draft";
 import { useAnchorHighlight, useLocationAnchor } from "./anchor-highlight";
 import { copyText } from "@/client/lib/clipboard";
+import { setFocusedComment } from "./comment-focus";
+import { useCommand } from "@/client/features/navigation/commands";
 
 /** Copying a comment into a new issue; fetched by the idle walk. */
 const commentCopy = loadable("comment-copy", () => import("./comment-copy"), 100);
@@ -147,10 +149,26 @@ type Props<E extends TimelineEvent = TimelineEvent> = {
   run?: (events: E[], place: RunPlace) => ReactNode;
   /** Keeps the text of an open edit; `null` when the edit closes. */
   trackEdit?: (id: string, body: AdfDocument | null) => void;
+  /** The account's "Send comments on…" preference: Enter (rather than ⌘/Ctrl+Enter) submits a comment. */
+  submitOnEnter?: boolean;
 };
 export function CommentThreads<E extends TimelineEvent>(props: Props<E>) {
   const comments = visibleComments(props.comments, props.issue.commentStates);
   const key = props.issue.key;
+  // The comment under keyboard focus, so `r` replies to it; recomputed on every focus move, cleared when focus leaves a
+  // comment (and when the issue is left).
+  useEffect(() => {
+    const update = (event: FocusEvent) => {
+      const el = event.target as HTMLElement | null;
+      const comment = el?.closest?.("[data-comment]") as HTMLElement | null;
+      setFocusedComment(comment?.dataset.comment ?? null);
+    };
+    document.addEventListener("focusin", update);
+    return () => {
+      document.removeEventListener("focusin", update);
+      setFocusedComment(null);
+    };
+  }, [key]);
   // An edit open on a comment deleted elsewhere keeps its text here, with a note, instead of vanishing (R2-comments-D4).
   const edits = useRef(new Map<string, AdfDocument>()),
     [lost, setLost] = useState<{ key: string; id: string; body: AdfDocument }[]>([]);
@@ -235,6 +253,7 @@ function Thread({
   me,
   timestamp,
   trackEdit = () => {},
+  submitOnEnter = false,
 }: Props & { root: IssueComment; replies: IssueComment[] }) {
   const state = issue.commentStates?.[root.id] ?? {};
   const { hash, entry } = useLocationAnchor();
@@ -292,6 +311,22 @@ function Thread({
     setComposer((n) => n + 1);
     setReplying(true);
   };
+  // Linear's `r` "Reply to comment" (useThreadReplyCollapse.BnvQNb2D.js): focus the reply of a focused comment. Only the
+  // thread that holds the comment takes it; the others decline so the command stays pending for the right one.
+  useCommand("focus-reply", ({ key, commentId }) => {
+    if (key !== issue.key) return;
+    const comment = [root, ...replies].find((c) => c.id === commentId);
+    if (!comment) return false;
+    if (state.resolved && !expanded) setExpanded(true);
+    replyTo(comment);
+    // The reply composer focuses itself (autoFocus); centre it as Linear does once it is open.
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(`[data-thread="${CSS.escape(root.id)}"] .comment-reply-composer`)
+        ?.scrollIntoView({ block: "center" }),
+    );
+    return true;
+  });
   const attachReply = () => {
     setReplying(true);
     let frames = 0;

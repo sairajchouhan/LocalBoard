@@ -3,7 +3,7 @@ import { Select } from "@/client/components/select";
 import { Switch } from "@/client/components/switch";
 import { Text } from "@/client/components/text";
 import { useThemePreference } from "@/client/lib/theme";
-import { automationsKey, homeViewKey } from "@/client/state/browser-preferences";
+import { automationsKey, homeViewKey, sendCommentKey } from "@/client/state/browser-preferences";
 import { useStoredState } from "@/client/state/stored-state";
 import {
   AUTO_ASSIGN_DEFAULTS,
@@ -19,6 +19,13 @@ import {
   type DefaultHomeView,
 } from "@/shared/home-view";
 import { THEME_LABEL, THEME_OPTIONS, type ThemePreference } from "@/shared/theme";
+import {
+  parseSendCommentOn,
+  SEND_COMMENT_ON_DEFAULT,
+  SEND_COMMENT_ON_LABEL,
+  SEND_COMMENT_ON_OPTIONS,
+  type SendCommentOn,
+} from "@/shared/send-comment";
 import { ui } from "./app-navigation";
 
 /** One boolean preference: its name and description beside a Switch; the whole row toggles it. */
@@ -99,6 +106,12 @@ export function Preferences() {
     DEFAULT_HOME_VIEW,
     "Could not save preferences in this browser",
   );
+  const [sendCommentOn, setSendCommentOn] = useStoredState<SendCommentOn>(
+    sendCommentKey(),
+    parseSendCommentOn,
+    SEND_COMMENT_ON_DEFAULT,
+    "Could not save preferences in this browser",
+  );
   const [theme, setTheme] = useThemePreference();
   const [prefs, setPrefs] = useStoredState(
     automationsKey(),
@@ -123,6 +136,12 @@ export function Preferences() {
             value={homeView}
             options={HOME_VIEW_OPTIONS}
             onChange={setHomeView}
+          />
+          <PreferenceSelect
+            {...SEND_COMMENT_ON_LABEL}
+            value={sendCommentOn}
+            options={SEND_COMMENT_ON_OPTIONS}
+            onChange={setSendCommentOn}
           />
         </section>
         <section className="flex flex-col">

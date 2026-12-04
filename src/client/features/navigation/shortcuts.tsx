@@ -61,6 +61,7 @@ import { copyText } from "@/client/lib/clipboard";
 import { keyStepped, pointerLeads } from "@/client/components/pointer-intent";
 import { rowHandsKey } from "@/client/components/virtual-grid-list";
 import { recordKeydownStamp, startKeyboardAction } from "@/client/lib/keyboard-timing";
+import { focusedComment } from "@/client/features/comments/comment-focus";
 
 type State = ReturnType<typeof get>;
 type Shortcut = {
@@ -918,6 +919,24 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Control+M",
     issue: true,
     run: focus("focus-comment"),
+  },
+  {
+    // Linear's hidden "Add comment" (`keyboardShortcut:{key:"r"}, hideInCommandMenu:!0` in
+    // IssueCommentsAndHistory.O0coD7-k.js): `r` focuses the comment box, or a focused comment's reply.
+    id: "add-comment",
+    name: "Add comment",
+    group: "Comments",
+    hotkey: "R",
+    issue: true,
+    hideInCommandMenu: true,
+    run: () => {
+      const issue = target();
+      if (!issue) return;
+      navigate({ selected: issue.key, panel: true });
+      const commentId = focusedComment();
+      if (commentId) post("focus-reply", { key: issue.key, commentId });
+      else post("focus-comment", issue.key);
+    },
   },
   {
     // Linear's `xpn`: ⇧→ (and ⇧←) on an issue with pull requests; one opens, several list from the card's badge.

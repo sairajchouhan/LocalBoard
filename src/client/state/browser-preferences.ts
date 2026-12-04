@@ -13,6 +13,7 @@ import {
   type DefaultHomeView,
   type LastVisitedPlace,
 } from "@/shared/home-view";
+import { parseSendCommentOn, SEND_COMMENT_ON_DEFAULT, type SendCommentOn } from "@/shared/send-comment";
 import type { View } from "./store";
 import { decodeStored, readStorage } from "@/client/lib/browser-storage";
 import { queueSharedPreference, scopeSharedPreferences } from "./shared-preferences";
@@ -30,6 +31,7 @@ const VIEWS = "localboard:views:v1",
   HOME_VIEW = "localboard:home-view:v1",
   LAST_VISITED = "localboard:last-visited:v1",
   FILTERS = "localboard:page-filters:v1",
+  SEND_COMMENT = "localboard:send-comment:v1",
   OWNER = "localboard:preferences-owner";
 let namespace = "";
 const scoped = (key: string) => (namespace ? `${key}:${namespace}` : key);
@@ -146,6 +148,10 @@ export const savedViewsKey = () => scoped(SAVED_VIEWS);
 const detailViews = () =>
   readJson<string[]>(VIEW_DETAILS, [], (ids) => (Array.isArray(ids) ? ids : []));
 /** Whether a custom view's details panel was left open; boards and tab views share one setting instead. */
+export const sendCommentKey = () => scoped(SEND_COMMENT);
+/** The account's "Send comments on…" preference, read at the moment a comment composer opens so a change in Preferences
+ *  (or another tab) applies to the next one. */
+export const savedSendCommentOn = (): SendCommentOn => readJson(SEND_COMMENT, SEND_COMMENT_ON_DEFAULT, parseSendCommentOn);
 export const viewDetailsOpen = (id: string) => detailViews().includes(id);
 export function rememberViewDetails(id: string, open: boolean) {
   try {

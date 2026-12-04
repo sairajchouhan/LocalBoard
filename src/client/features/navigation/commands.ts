@@ -12,6 +12,8 @@ export type Commands = {
   "focus-title": { arg: string; result: true };
   /** Focus the issue's comment box. */
   "focus-comment": { arg: string; result: true };
+  /** Focus the reply of a focused comment (Linear's `r` "Reply to comment"): the comment id is the arg's key. */
+  "focus-reply": { arg: { key: string; commentId: string }; result: true };
   /** Open the issue's subscribers menu from its subscribers button, which keeps focus. */
   "change-subscribers": { arg: string; result: true };
   "focus-find": { arg: void; result: true };
@@ -80,9 +82,12 @@ const issueIntents: Name[] = [
   "open-parent-sub-issues",
 ];
 /** Drops the waiting issue intents for any issue but `open`, the issue now open (null when none is):
- *  an intent lapses when its issue is left before its owner could take it. */
+ *  an intent lapses when its issue is left before its owner could take it. `focus-reply` carries its issue in an
+ *  object arg, so it is checked separately. */
 export function forgetIssueIntents(open: string | null) {
   for (const name of issueIntents) if (pending.has(name) && pending.get(name) !== open) pending.delete(name);
+  if (pending.has("focus-reply") && (pending.get("focus-reply") as { key: string }).key !== open)
+    pending.delete("focus-reply");
 }
 /** The posted command waiting for its owner, for that owner's first render; its handler takes it once mounted. */
 export const kept = <C extends Name>(command: C) =>

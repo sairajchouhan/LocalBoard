@@ -1,55 +1,58 @@
 ---
 name: verify-better-jira
-description: Drive better-jira the way a user does and prove a change works, on a write-enabled instance against a personal sandbox Jira through the browse MCP, or on the fake Jira through the Playwright e2e harness. Use to reproduce a bug, verify a fix or feature, or capture before/after evidence.
+description: Drive better-jira the way a user does and prove a change works, on the writable personal sandbox workspace of the :3000 server through the browse MCP, or on the fake Jira through the Playwright e2e harness. Use to reproduce a bug, verify a fix or feature, or capture before/after evidence.
 ---
 
 # Verify better-jira
 
 Two surfaces. Pick by what the proof needs.
 
-- **Real Jira (primary).** A production build of the app writing only to your personal sandbox Jira instance (`instances/personal/`), driven in a dedicated browser profile with the browse MCP. Proves what real Jira does with the app's writes.
+- **Real Jira (primary).** The one server on `:3000` serves several workspaces. Its default is the read-only work Jira; the **`personal`** workspace is the sandbox you may write to. Drive it in your own browser tab with the browse MCP. Proves what real Jira does with the app's writes.
 - **Fake Jira.** The Playwright suite in `e2e/` against `scripts/fixture-server.ts`. Use it for states real Jira can't make on demand: refused writes, unanswered writes, a change "made in Jira" mid-test, a dropped connection at an exact moment.
 
-Never drive `:3000` (reserved for a read-only work Jira copy).
+## Where it lives
 
-## Launch
+| | URL |
+| --- | --- |
+| app (sandbox) | `http://localhost:3000/p/personal` |
+| API (sandbox) | `http://localhost:3000/api/p/personal/…` |
+| app (work Jira, read-only) | `http://localhost:3000/` |
 
-**Main checkout:** drive `:3002` directly (`bun start personal`, on `instances/personal/`). If `instances/personal/settings.json` is absent and `.env` has no `JIRA_WRITES`, start it with `JIRA_WRITES=<sandbox-origin> bun start personal` so `writable` is `true`. It runs the code it was built from: after a change, the main session restarts it, and nothing reloads on its own. `up` and `down` refuse here.
+One server, one app root (`~/Library/Application Support/Localboard`). The main checkout drives it. It runs the code it was built from: after a change, the main session rebuilds and restarts `:3000`; nothing reloads on its own.
 
-**Worktree:** start a throwaway build of the worktree's code, from its root:
+**Never drive** `/` or `/api/…` without the `/p/personal` prefix, and never start a second server, on another port or from another build. Only the main session starts or stops `:3000`.
 
-```sh
-.agents/skills/verify-better-jira/verify.sh up        # port 3031; or: verify.sh up <port>
-```
+Worktrees don't drive the real sandbox: they have no server of their own any more. Prove a worktree change on the fake Jira (below), or ask the main session to land it and verify there.
 
-It runs `bun scripts/personal-jira.ts serve <port> dist/verify-cache.db dist/personal` in a Rex window `verify-<port>` using `instances/personal/` (or `REAL_JIRA_HOME`). Shell env beats the instance's credentials file, so the pinned values always win. It is ready when `/api/issues` answers a non-empty list, and `up` then runs `doctor`. The state of the running instance is in `.raj/tmp/verify/instance`.
-
-Open your own named browser tab allowed onto the instance only (`3002`, or the worktree's port), and close it when finished.
-
-Teardown: close the tab, and in a worktree run `verify.sh down` (see Cleanup).
-
-## Doctor
+## Check first
 
 ```sh
 .agents/skills/verify-better-jira/verify.sh doctor
 ```
 
-Read-only. In the main checkout it checks `:3002`; in a worktree, the instance `up` started, held by the pid it recorded. It passes only when `/api/client` reports the expected sandbox `site` and `writable: true`, and the instance holds issues. It warns when a file under `src/` is newer than `dist/personal/index.js`. Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that instance.
+Read-only: GETs only, no clicks, no writes. It reads `/api/p/personal/client` and passes only when that workspace's `site` is the sandbox Jira (never `contentstack.atlassian.net`, and not the site the default workspace reports), `writable` is `true`, and its issue list is non-empty. It warns when `src/` is newer than the build `:3000` runs (`dist/Localboard/index.js`). Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that workspace.
 
 ## Drive
 
+- Open your own named browser tab on `http://localhost:3000/p/personal` only, and close it when finished. Never touch the user's tabs.
 - Drive via `browse execute --tab verify-better-jira --file -` (stdin script) or individual `browse` subcommands; inspect with `await snapshot({ within: "body", interactive: true })` and act on refs or roles.
+- Paths below are relative to that tab: `/board/1/all` is `http://localhost:3000/p/personal/board/1/all`.
 - Open an issue by clicking its title text: `page.getByText("<title>", { exact: true }).first().click()`.
 - Save state is the status `Jira save status`: `Saved to Jira`, `Still sending N to Jira: …`, or `Not saved to Jira: …`.
 - Offline: `await browse.emulate({ offline: true })`, and `{ offline: false }` to reconnect.
-- Read back what Jira holds (read-only GET against your sandbox Jira):
+
+## Read back what Jira holds
 
 ```sh
 .agents/skills/verify-better-jira/verify.sh jira '/rest/api/3/issue/SAM1-9?fields=summary,priority,status,updated'
 .agents/skills/verify-better-jira/verify.sh jira '/rest/api/3/issue/SAM1-9/changelog'
+.agents/skills/verify-better-jira/verify.sh jira SAM1-9            # the issue as the app mirrors it
+.agents/skills/verify-better-jira/verify.sh jira SAM1-9 history    # its Jira changelog
 ```
 
-Fake Jira: `bun run test:e2e` runs everything. `bunx playwright test <file> -g "<name>"` runs one flow, and `--repeat-each 30` runs an intermittent one. Traces are off locally; `E2E_TRACE=1` keeps one per failed test. Write a new flow in `e2e/*.e2e.ts` with `test` and `app` from `e2e/app.ts`.
+Read-only GETs on the sandbox Jira, authenticated from the `personal` workspace's own credential store into the request process only: nothing is printed but the JSON. `/rest/…` paths are refused unless the workspace reports the sandbox site, so the work Jira is unreachable from here.
+
+Fake Jira: `bun run test:e2e` runs everything. `bunx playwright test <file> -g "<name>"` runs one flow, and `--repeat-each 30` runs an intermittent one. Traces are off locally; `E2E_TRACE=1` keeps one per failed test. Write a new flow in `e2e/*.e2e.ts` with `test` and `app` from `e2e/app.ts`. `bun run e2e:webkit` runs the targeted WebKit set the desktop shell renders with.
 
 `bun run test:real` (`e2e-real/`) runs real-Jira journeys on a dedicated build at `:3052`, reads each result back from Jira, and puts issues back after every test.
 
@@ -67,12 +70,10 @@ D=$(.agents/skills/verify-better-jira/verify.sh evidence <run-id>)   # .raj/tmp/
 ## Cleanup
 
 1. Put back any Jira data the run changed, through the UI, and confirm with `verify.sh jira`.
-2. In a worktree, `verify.sh down` kills only the pid it recorded, closes the Rex window, and removes `dist/personal` and `dist/verify-cache.db`.
-3. Close your browser tab.
+2. Close your browser tab. Don't stop or restart `:3000`.
 
 ## Gotchas
 
-- One throwaway per worktree: `up` refuses while `.raj/tmp/verify/instance` exists.
-- Set `REX_SESSION` (from `rex session list`) when launching worktree instances in Rex.
 - Two runs editing the same sandbox issue at once clobber each other; pick distinct issues.
-- Never add or remove a board on a worktree's throwaway if it shares `instances/personal/settings.json` with `:3002`.
+- Don't add, rename or remove workspaces in the workspace menu: that edits the app root the work workspace lives in.
+- Don't add or remove Jira boards on the sandbox mid-run if another run is watching the same board.

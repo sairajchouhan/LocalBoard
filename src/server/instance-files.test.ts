@@ -1,8 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { credentialsPath, isValidInstanceName, repoInstanceHome } from "./instance-files";
+import { resolve } from "node:path";
+import { isValidInstanceName, profileDirectories, repoInstanceHome } from "./instance-files";
 
 describe("instance-files", () => {
   test("validates instance names and resolves repo instance homes", () => {
@@ -17,16 +15,11 @@ describe("instance-files", () => {
     expect(() => repoInstanceHome("/repo", "..")).toThrow(/isn't an instance name/);
   });
 
-  test("prefers credentials.env, falls back to existing legacy .env, and defaults new instances to credentials.env", () => {
-    const dir = mkdtempSync(join(tmpdir(), "localboard-instance-files-"));
-    try {
-      expect(credentialsPath(dir)).toBe(join(dir, "credentials.env"));
-      writeFileSync(join(dir, ".env"), "JIRA_TOKEN=legacy\n");
-      expect(credentialsPath(dir)).toBe(join(dir, ".env"));
-      writeFileSync(join(dir, "credentials.env"), "JIRA_TOKEN=preferred\n");
-      expect(credentialsPath(dir)).toBe(join(dir, "credentials.env"));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  test("puts the default profile at the app root and others under profiles/<id>", () => {
+    expect(profileDirectories("/data", "/cache", "default")).toEqual({ dataDir: "/data", cacheDir: "/cache" });
+    expect(profileDirectories("/data", "/cache", "personal")).toEqual({
+      dataDir: "/data/profiles/personal",
+      cacheDir: "/cache/profiles/personal",
+    });
   });
 });

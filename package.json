@@ -22,7 +22,6 @@
   "type": "module",
   "scripts": {
     "dev": "bun scripts/instance.ts dev",
-    "profile:import": "bun scripts/import-profile.ts",
     "start": "bun scripts/instance.ts start",
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",
@@ -39,7 +38,8 @@
     "test:real": "playwright test -c playwright.real.config.ts",
     "speed": "bun scripts/speed.ts",
     "scan:documents": "bun scripts/scan-documents.ts",
-    "trips": "bun scripts/trips.ts"
+    "trips": "bun scripts/trips.ts",
+    "import": "bun scripts/import.ts"
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",

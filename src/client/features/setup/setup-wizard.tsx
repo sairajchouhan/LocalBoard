@@ -24,7 +24,7 @@ const BOARD_ID_RE = /^\d+$/;
 function SetupMark() {
   return (
     <svg aria-hidden="true" viewBox="0 0 16 16" className="size-7 shrink-0">
-      <path d="M8 1A7 7 0 1 0 15 8H8Z" fill="var(--logo-ink)" />
+      <path d="M8 1.519A0.5 0.5 0 0 0 7.462 1.021A7 7 0 1 0 14.979 8.538A0.5 0.5 0 0 0 14.481 8H8.5A0.5 0.5 0 0 1 8 7.5Z" fill="var(--logo-ink)" />
       <rect x="10" y="1" width="5" height="5" rx="1.25" fill="var(--logo-accent)" />
     </svg>
   );

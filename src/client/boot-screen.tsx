@@ -6,7 +6,7 @@ import { ProfileSwitcher } from "@/client/features/navigation/profile-switcher";
 function BootMark() {
   return (
     <svg aria-hidden width="32" height="32" viewBox="0 0 16 16" className="fill-fg-4">
-      <path d="M8 1A7 7 0 1 0 15 8H8Z" />
+      <path d="M8 1.519A0.5 0.5 0 0 0 7.462 1.021A7 7 0 1 0 14.979 8.538A0.5 0.5 0 0 0 14.481 8H8.5A0.5 0.5 0 0 1 8 7.5Z" />
       <rect x="10" y="1" width="5" height="5" rx="1.25" />
     </svg>
   );

@@ -6,7 +6,7 @@
 const UNREAD_FAVICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">' +
   "<style>.i{fill:#141417}.d{fill:#EF4444}@media (prefers-color-scheme:dark){.i{fill:#EDEDF0}.d{fill:#FF5555}}</style>" +
-  '<path class="i" d="M8 1A7 7 0 1 0 15 8H8Z"/>' +
+  '<path class="i" d="M8 1.519A0.5 0.5 0 0 0 7.462 1.021A7 7 0 1 0 14.979 8.538A0.5 0.5 0 0 0 14.481 8H8.5A0.5 0.5 0 0 1 8 7.5Z"/>' +
   '<circle class="d" cx="12.5" cy="3.5" r="3.3"/>' +
   "</svg>";
 

@@ -576,9 +576,36 @@ function ConfluenceOutlineSection({
   );
 }
 
-/** Rich Jira notification summary banner (works for both mirrored issues in InboxIssuePane and unmirrored issues). */
-export function JiraRichCard({ ctx, compact = false }: { ctx: JiraContext; compact?: boolean }) {
-  const [showDiffs, setShowDiffs] = useState(!compact);
+function FieldDiffTable({ diffs }: { diffs: readonly JiraFieldDiff[] }) {
+  return (
+    <table className="mt-1.5 w-full border-collapse text-[11.5px]">
+      <thead>
+        <tr className="border-b border-line text-left text-[10.5px] text-fg-3">
+          <th className="py-1 pr-2 font-medium">Field</th>
+          <th className="py-1 pr-2 font-medium">Before</th>
+          <th className="py-1 pr-2 font-medium">After</th>
+          <th className="py-1 font-medium">When</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-line">
+        {diffs.slice(0, 10).map((d, i) => (
+          <tr key={i} className={d.netZero ? "opacity-65" : undefined}>
+            <td className="py-1 pr-2 font-medium text-fg-2">{d.field}</td>
+            <td className="py-1 pr-2 text-fg-3">{d.before}</td>
+            <td className="py-1 pr-2 text-fg">{d.after}</td>
+            <td className="py-1 text-fg-3" title={fullTime(d.at)}>
+              {d.actor} · {activityTime(d.at)}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Rich Jira notification summary banner (unmirrored issues, inside their notification document). */
+export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
+  const [showDiffs, setShowDiffs] = useState(true);
   const hasContent =
     !!ctx.suppressedReason ||
     !!ctx.mention ||
@@ -592,7 +619,7 @@ export function JiraRichCard({ ctx, compact = false }: { ctx: JiraContext; compa
   return (
     <section
       data-inbox-jira-context
-      className={`flex flex-col gap-2 rounded-lg border border-line bg-card/55 ${compact ? "mx-4 mt-3 mb-1 px-3 py-2.5" : "mt-3 p-3.5"} text-[12px]`}
+      className="mt-3 flex flex-col gap-2 rounded-lg border border-line bg-card/55 p-3.5 text-[12px]"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
@@ -673,30 +700,7 @@ export function JiraRichCard({ ctx, compact = false }: { ctx: JiraContext; compa
           >
             {showDiffs ? "▾ Hide" : "▸ Show"} {ctx.fieldDiffs.length} field change{ctx.fieldDiffs.length === 1 ? "" : "s"}
           </button>
-          {showDiffs && (
-            <table className="mt-1.5 w-full border-collapse text-[11.5px]">
-              <thead>
-                <tr className="border-b border-line text-left text-[10.5px] text-fg-3">
-                  <th className="py-1 pr-2 font-medium">Field</th>
-                  <th className="py-1 pr-2 font-medium">Before</th>
-                  <th className="py-1 pr-2 font-medium">After</th>
-                  <th className="py-1 font-medium">When</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {ctx.fieldDiffs.slice(0, 10).map((d, i) => (
-                  <tr key={i} className={d.netZero ? "opacity-65" : undefined}>
-                    <td className="py-1 pr-2 font-medium text-fg-2">{d.field}</td>
-                    <td className="py-1 pr-2 text-fg-3">{d.before}</td>
-                    <td className="py-1 pr-2 text-fg">{d.after}</td>
-                    <td className="py-1 text-fg-3" title={fullTime(d.at)}>
-                      {d.actor} · {activityTime(d.at)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          {showDiffs && <FieldDiffTable diffs={ctx.fieldDiffs} />}
         </div>
       )}
     </section>

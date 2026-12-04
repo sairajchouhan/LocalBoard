@@ -8,7 +8,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import { QueryObserver } from "@tanstack/query-core";
 import { readSessionStored } from "@/client/lib/browser-storage";
 import { queryClient } from "@/client/state/store";
-import type { InboxContext } from "@/shared/inbox-context";
+import type { InboxContext, JiraContext } from "@/shared/inbox-context";
+import { summarizeJiraGroup } from "@/shared/inbox-jira-context";
 import { notificationSource, type InboxItem, type InboxNote } from "@/shared/inbox-model";
 
 const COMMENT_CACHE_KEY = profileKey("localboard:inbox-comment-prev:v1");
@@ -49,6 +50,22 @@ export function previousCommentBodyOf(key: string, commentId: string, currentBod
   ensureCommentCache();
   const prev = prevCommentBodies.get(`${key}:${commentId}`);
   return prev && prev !== currentBody ? prev : undefined;
+}
+
+/** The notification context the row already carries, before `/api/inbox/context` answers. Its notes hold the status move,
+ *  the mention and the comment, so the pane's summary can paint with the issue; the request only fills in what the mirror
+ *  adds (pull requests, field diffs, the live status). */
+export function rowJiraContext(item: InboxItem): JiraContext {
+  const prevBody =
+    item.key && item.commentId && /updated the comment/i.test(item.message)
+      ? previousCommentBodyOf(item.key, item.commentId, item.preview)
+      : undefined;
+  return summarizeJiraGroup({
+    item,
+    notes: item.group?.notes ?? [],
+    history: [],
+    ...(prevBody ? { previousCommentBody: prevBody } : {}),
+  });
 }
 
 const contextKey = (item: Pick<InboxItem, "id" | "head">, noteCount: number) =>

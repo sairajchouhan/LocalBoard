@@ -16,10 +16,9 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 # Sites and servers
 
 - Each dev copy of the app is an instance: its `credentials.env` (or legacy `.env`), `settings.json`, and `cache.db` live in `instances/<name>/`, and `bun start <name>` builds it to `dist/<name>/` and runs it in production.
-- **:3000** (`bun start work`, if configured) is a read-only work Jira instance: open and read it, but never edit, drag, create, or delete anything there.
-- **:3002** (`bun start personal`) and **:3003** (`bun start second`, two-user checks) point at your personal sandbox Jira site: safe to edit and test against.
-- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:3000`, `:3002`, and `:3003` (e.g. via `.raj/restart-3000.sh` when present). Never use port 6000.
-- After making code updates in the main session, automatically rebuild and restart any currently running instances (`:3000`, `:3002`, `:3003`) in Rex without asking the user to restart them.
+- One server only: **:3000** (`bun start work`). Its default workspace is the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (a personal sandbox Jira) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
+- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:3000` (e.g. via `.raj/restart-3000.sh` when present). Never use port 6000.
+- After making code updates in the main session, automatically rebuild and restart `:3000` in Rex without asking the user to restart it.
 - Never write to a work/production Jira site through any app instance, script, or tool. All write tests use a personal sandbox Jira or the disposable Playwright fixture (`scripts/fixture-server.ts`).
 
 # Safety

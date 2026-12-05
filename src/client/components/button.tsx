@@ -224,12 +224,13 @@ export function IconButton(all: IconButtonProps) {
 export function SendButton({
   tooltip,
   disabledReason,
+  shortcut = "Mod+Enter",
   ...props
-}: Omit<IconButtonProps, "variant" | "size" | "shortcut" | "alternate" | "children">) {
+}: Omit<IconButtonProps, "variant" | "size" | "alternate" | "children">) {
   return (
     <IconButton
       tooltip={tooltip}
-      shortcut="Mod+Enter"
+      shortcut={shortcut}
       variant="send"
       size="small"
       disabledReason={disabledReason}

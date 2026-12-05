@@ -108,6 +108,7 @@ export function EditorActions({
           <SendButton
             label={props.saveLabel ?? "Save description"}
             tooltip="Submit comment"
+            shortcut={props.submitOnEnter ? "Enter" : "Mod+Enter"}
             disabled={busy || empty}
             disabledReason={busy ? BUSY : undefined}
             onClick={save}

@@ -156,7 +156,7 @@ export function CommentThreads<E extends TimelineEvent>(props: Props<E>) {
   const comments = visibleComments(props.comments, props.issue.commentStates);
   const key = props.issue.key;
   // The comment under keyboard focus, so `r` replies to it; recomputed on every focus move, cleared when focus leaves a
-  // comment (and when the issue is left).
+  // comment (and, on unmount, when the issue is left — every issue view mounts CommentThreads afresh, keyed by issue).
   useEffect(() => {
     const update = (event: FocusEvent) => {
       const el = event.target as HTMLElement | null;
@@ -168,7 +168,7 @@ export function CommentThreads<E extends TimelineEvent>(props: Props<E>) {
       document.removeEventListener("focusin", update);
       setFocusedComment(null);
     };
-  }, [key]);
+  }, []);
   // An edit open on a comment deleted elsewhere keeps its text here, with a note, instead of vanishing (R2-comments-D4).
   const edits = useRef(new Map<string, AdfDocument>()),
     [lost, setLost] = useState<{ key: string; id: string; body: AdfDocument }[]>([]);
@@ -558,6 +558,7 @@ function Thread({
                   label="Reply to thread"
                   placeholder="Leave a reply…"
                   autoFocus
+                  submitOnEnter={submitOnEnter}
                   initial={reply.read()}
                   issueKey={issue.key}
                   attachments={issue.attachments}
@@ -599,7 +600,12 @@ function Thread({
                   >
                     <Icon name="paperclip" />
                   </IconButton>
-                  <SendButton label="Submit reply" tooltip="Submit comment" onClick={() => setReplying(true)} />
+                  <SendButton
+                    label="Submit reply"
+                    tooltip="Submit comment"
+                    shortcut={submitOnEnter ? "Enter" : "Mod+Enter"}
+                    onClick={() => setReplying(true)}
+                  />
                 </div>
               )}
             </div>

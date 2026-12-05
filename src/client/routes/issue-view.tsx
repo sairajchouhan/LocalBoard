@@ -54,6 +54,8 @@ import { PersonalIssueDetails } from "@/client/features/issue/personal-controls"
 import { SubIssues, TitleParentLine } from "@/client/features/issue/sub-issues";
 import { Avatar } from "@/client/components/avatar";
 import { DocumentBodyEditor, CommentComposer } from "@/client/features/editor/rich-editor-loader";
+import { savedSendCommentOn } from "@/client/state/browser-preferences";
+import { submitsOnEnter } from "@/shared/send-comment";
 import { useTitleLimit } from "@/client/features/editor/title-limit";
 import {
   EMPTY_TITLE_TOAST,
@@ -838,6 +840,9 @@ function ActivityEventItem({
 function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
   const composerFiles = useDraftFiles(issue.key),
     draft = useCommentDraft(issue.key);
+  // The account's "Send comments on…" preference, read when the composer opens (or this render re-reads it), so a change
+  // in Preferences or another tab applies to the next composer, never mid-type.
+  const submitOnEnter = submitsOnEnter(savedSendCommentOn());
   const subscribersRef = useRef<HTMLButtonElement>(null),
     // The section, not the comment box: the box mounts only once the Activity has loaded, and focus waits for that mount.
     commentRef = useRef<HTMLElement>(null);
@@ -1011,6 +1016,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
               avatar={(c) => <Avatar user={jiraUser(c.author)} size={18} />}
               me={<Avatar user={ME} size={18} />}
               timestamp={timestamp}
+              submitOnEnter={submitOnEnter}
               events={items}
               run={(run, place) => <ActivityRun key={run[0]!.anchor} events={run} place={place} />}
             />
@@ -1031,6 +1037,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
             label="Leave a comment…"
             placeholder="Leave a comment…"
             autoFocus={draft.autoFocus}
+            submitOnEnter={submitOnEnter}
             saveLabel="Submit comment"
             onChange={(doc) => {
               composerFiles.changed(doc);

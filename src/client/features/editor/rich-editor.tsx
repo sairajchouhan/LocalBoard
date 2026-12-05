@@ -123,6 +123,9 @@ export type RichEditorProps = {
   /** Tab outside a list, table or code block moves focus on (Linear's create composer) instead of staying in the editor. */ tabLeaves?: boolean;
   /** The title above this description (Linear's `previousInputRef`): ↑ at the very start goes back to its end. */
   previousInput?: PreviousInput;
+  /** Enter (rather than ⌘/Ctrl+Enter) submits, from the account's "Send comments on…" preference. Shift+Enter still breaks
+   *  the line, and Enter still opens a new line inside a code block, list or checklist. */
+  submitOnEnter?: boolean;
 };
 
 /** The menus that open at the caret, each with its Esc. */
@@ -325,6 +328,14 @@ export function RichEditor(props: EditorEngineProps) {
               dividerKey(true),
               taskEnter,
               splitListItem(richSchema.nodes.listItem!),
+              // "Send comments on… Enter" submits a comment; in a code block, list or checklist, Enter keeps its structure
+              // (codeEnter/taskEnter/splitListItem above take it first), so the submit only replaces the plain paragraph break.
+              // Read at key-press time so a change applies to the next press, not just the editor's first render.
+              () => {
+                if (!latest.current.submitOnEnter) return false;
+                save();
+                return true;
+              },
               baseKeymap.Enter!,
             ),
             "Shift-Enter": lineBreak,

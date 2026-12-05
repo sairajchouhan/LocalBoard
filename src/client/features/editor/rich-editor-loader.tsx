@@ -66,7 +66,11 @@ function EditorStandIn({ props, early, setEarly }: { props: EditorEngineProps; e
           onBlur={() => setEarly((e) => ({ ...e, focus: false }))}
           onKeyDown={(event) => {
             const key = event.key;
-            if (key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            if (
+              key === "Enter" &&
+              ((event.metaKey || event.ctrlKey) ||
+                (props.submitOnEnter && !event.shiftKey && !event.nativeEvent.isComposing))
+            ) {
               event.preventDefault();
               setEarly((e) => ({ ...e, submit: true }));
               return;

@@ -10,6 +10,7 @@ const storageKeys = (ns: string): Record<UserStateKey, string> => ({
   "home-view": `localboard:home-view:v1:${ns}`,
   "spaces-order": `localboard:sidebar-order:v1:${ns}:spaces`,
   "views-order": `localboard:sidebar-order:v1:${ns}:views`,
+  "send-comment": `localboard:send-comment:v1:${ns}`,
 });
 const pendingKey = (ns: string, key: UserStateKey) => `localboard:user-state-pending:v1:${ns}:${key}`;
 type Pending = { id: string; value: unknown };

@@ -209,3 +209,94 @@ test("44. the comment composer hints at slash commands on an empty line, and a r
   await expect(reply).toBeVisible();
   await expect(reply.locator("xpath=../..").locator(".rich-placeholder")).toHaveText("Leave a reply…");
 });
+
+test("45. comment composer: Enter breaks the line, ⌘↵ submits (the default)", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+
+  await commentBox(page).click();
+  await page.keyboard.type("First line");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Second line");
+  // Enter made a new line, it did not submit: both lines are still in the box and no thread appeared.
+  await expect(commentBox(page)).toContainText("First line");
+  await expect(commentBox(page)).toContainText("Second line");
+  await expect(page.getByRole("listitem").filter({ hasText: "First line" })).toHaveCount(0);
+
+  // ⌘↵ submits the whole comment.
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(thread(page, "First line")).toBeVisible();
+  await saved(page);
+});
+
+test("46. comment composer: Enter submits once 'Send comments on… Enter' is chosen, Shift+Enter still breaks", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ writable: true, jiraComments: true });
+
+  // Choose "Enter" for "Send comments on…" before the composer opens, as a change applies to the next composer.
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  const dialog = page.getByRole("dialog", { name: "Preferences" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: /^Send comments on…:/ }).click();
+  await page.getByRole("option", { name: "Enter", exact: true }).click();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+
+  // Shift+Enter puts a soft break in the box, still composing.
+  await commentBox(page).click();
+  await page.keyboard.type("Hello");
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.type("world");
+  await expect(commentBox(page)).toContainText("Hello");
+  await expect(page.getByRole("listitem").filter({ hasText: "Hello" })).toHaveCount(0);
+
+  // Enter submits.
+  await page.keyboard.press("Enter");
+  await expect(thread(page, "Hello")).toBeVisible();
+  await saved(page);
+
+  // ⌘↵ still submits too (the next comment).
+  await commentBox(page).type("Command submits too");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(thread(page, "Command submits too")).toBeVisible();
+  await saved(page);
+});
+
+test("47. 'r' focuses the comment box, and never types into it", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+
+  // With focus off any field, r opens/focuses the comment box.
+  await page.getByRole("heading", { name: "Activity" }).click();
+  await page.keyboard.press("r");
+  await expect(commentBox(page)).toBeFocused();
+
+  // Inside the box, r is ordinary typing: it appends "r" instead of re-focusing or replying.
+  await commentBox(page).type("note");
+  await page.keyboard.press("r");
+  await expect(commentBox(page)).toContainText("noter");
+  await expect(page.getByRole("listitem").filter({ hasText: "noter" })).toHaveCount(0);
+});
+
+test("48. 'r' replies to the comment under focus", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraComments: true, threadedComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  const root = thread(page, "Thread root from Jira");
+
+  // Focus a comment's reply button, which makes that comment the focused one.
+  await root.getByRole("button", { name: "Reply to comment" }).first().focus();
+  await page.keyboard.press("r");
+  await expect(root.getByRole("textbox", { name: "Reply to thread" })).toBeVisible();
+
+  // The reply submits into the thread it answered, as the button does.
+  await root.getByRole("textbox", { name: "Reply to thread" }).fill("Replying from r");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(root.getByText("Replying from r")).toBeVisible();
+  await saved(page);
+});

@@ -1,6 +1,7 @@
 import type { Full, Issue, JiraOptions } from "../src/shared/issue-model";
 import type { PropertyEntries, PropertyProgress, SyncHealth } from "../src/shared/property-poll";
 import { Database } from "bun:sqlite";
+import { createWriteJournal } from "../src/server/write-journal";
 import { openUserData } from "../src/server/user-state";
 import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "../src/server/notification-activity";
 import { feedActivity } from "../src/server/atlassian-notification-activity";
@@ -20,7 +21,7 @@ import { boardOps } from "./fixture-ops";
 import { boardFromInput } from "../src/server/config";
 import { filterAvailableBoards, type AvailableBoardsResult } from "../src/shared/available-board";
 import { avatarProxy, memoryAvatarCache } from "../src/shared/avatar-proxy";
-import { DESCRIPTION_CONFLICT } from "../src/shared/jira-ops";
+import { DESCRIPTION_CONFLICT, type Op } from "../src/shared/jira-ops";
 import { adfToText, descriptionBases, textToAdf } from "../src/shared/document";
 import { searchFixture } from "./fixtures/search";
 import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
@@ -713,7 +714,7 @@ const jiraIssue = (key: string) =>
   deletedKeys.has(key) ? { issue: null, full: null } : { issue: listed().find((i) => i.key === key), full: full(key) };
 /** Stands in for the server's applyOps: type changes follow live Jira, which refuses Subtask ↔ standard types. */
 function applyOps(key: string, ops: any[]) {
-  writes.push({ key, ops });
+  if (ops.length) writes.push({ key, ops });
   const refused = refusal(key, ops);
   if (refused)
     return Response.json(
@@ -1511,6 +1512,36 @@ async function upload(req: Request, key: string) {
 function push(kind: string) {
   for (const listener of eventListeners) listener.enqueue(new TextEncoder().encode(`data: ${kind}\n\n`));
 }
+let serverWrites = false;
+let journal = makeJournal();
+function makeJournal() {
+  return createWriteJournal({ db: userData.db, scope: "fixture", canWrite: () => writable, retryMs: 50,
+    execute: async (input, bytes) => {
+      if (input.kind === "ops") {
+        if (unanswered.count > 0) {
+          unanswered.count--;
+          if (unanswered.applied) applyOps(input.key, input.ops);
+          return { error: "Jira did not answer.", retry: true };
+        }
+        const ops = input.resend ? input.ops.flatMap((op): Op[] => {
+          if (op.op !== "fields") return [op];
+          const current = jiraIssue(input.key), fields = Object.fromEntries(Object.entries(op.fields).filter(([field, value]) => {
+            if (field === "descriptionBase") return false;
+            const present = field === "description" ? current.full?.fields.description : current.issue?.[field];
+            return JSON.stringify(present) !== JSON.stringify(value);
+          }));
+          if ("description" in fields && op.fields.descriptionBase !== undefined) fields.descriptionBase = op.fields.descriptionBase;
+          return Object.keys(fields).length ? [{ op: "fields", fields }] : [];
+        }) : input.ops;
+        return (await applyOps(input.key, ops).json());
+      }
+      const form = new FormData();
+      form.append("file", new File([new Uint8Array(bytes ?? [])], input.name, { type: input.type }));
+      form.append("client", input.client);
+      return (await (await upload(new Request("http://fixture/", { method: "POST", body: form }), input.key)).json());
+    } });
+}
+const acceptedWrite = (id: string) => Response.json({ id }, { status: 202, headers: { "X-Localboard-Write": id } });
 async function handle(req: Request) {
   const url = new URL(req.url),
     path = url.pathname;
@@ -1522,7 +1553,11 @@ async function handle(req: Request) {
     viewDb.run("DELETE FROM notification_activity");
     writeFileSync(tripsFile, "");
     inboxVersion = 0;
+    await journal.stop();
+    userData.db.run("DELETE FROM write_jobs; DELETE FROM write_aliases");
+    journal = makeJournal();
     const settings: FixtureSettings = await req.json();
+    serverWrites = settings.serverWrites ?? true;
     clientFailures = settings.clientFailures ?? 0;
     syncErrors = settings.syncErrors ?? [];
     syncingReads = settings.syncingReads ?? 0;
@@ -1697,10 +1732,25 @@ async function handle(req: Request) {
   }
   let status = 200,
     body: unknown;
+  const writeStatus = path.match(/^\/api\/writes\/([^/]+)(\/request)?$/);
+  if (writeStatus) {
+    const id = decodeURIComponent(writeStatus[1]!);
+    if (writeStatus[2]) return journal.request(id) ? Response.json(journal.request(id)) : new Response(null, { status: 404 });
+    const job = journal.status(id);
+    return !job ? new Response(null, { status: 404 }) : job.state === "pending" ? acceptedWrite(id)
+      : Response.json(job.result, { status: job.result.error ? 422 : 200 });
+  }
+  if (path === "/api/writes") return Response.json(journal.pending());
   const ops = path.match(/^\/api\/issues\/([^/]+)\/ops$/);
   if (writable && ops && req.method === "POST") {
     const key = decodeURIComponent(ops[1]!),
       sent = (await req.json()).ops;
+    if (serverWrites && sent.length) {
+      const id = req.headers.get("X-Localboard-Write-Id") ?? crypto.randomUUID();
+      journal.submit(id, { kind: "ops", key, ops: sent, settle: true, resend: false });
+      requests.push({ method: req.method, path, status: 202, body: { ops: sent } });
+      return acceptedWrite(id);
+    }
     let answer: Response;
     // Jira didn't answer, or its answer was lost (`applied`): the server says to send again later (src/server/jira-writes.ts).
     if (unanswered.count > 0) {
@@ -1716,6 +1766,17 @@ async function handle(req: Request) {
   }
   const attachments = path.match(/^\/api\/issues\/([^/]+)\/attachments$/);
   if (writable && attachments && req.method === "POST") {
+    if (serverWrites) {
+      const key = decodeURIComponent(attachments[1]!);
+      const form = await req.formData(), file = form.get("file"), client = form.get("client");
+      if (!(file instanceof File)) return new Response(null, { status: 400 });
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const id = req.headers.get("X-Localboard-Write-Id") ?? crypto.randomUUID();
+      journal.submit(id, { kind: "upload", key, name: file.name, type: file.type, client: typeof client === "string" ? client : id,
+        digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") }, bytes);
+      requests.push({ method: req.method, path, status: 202 });
+      return acceptedWrite(id);
+    }
     const answer = await upload(req, decodeURIComponent(attachments[1]!));
     requests.push({ method: req.method, path, status: answer.status });
     return answer;

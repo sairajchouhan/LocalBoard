@@ -59,6 +59,7 @@ async function postAttachment(
   client: string,
 ): Promise<Uploaded> {
   uploading++;
+  let awaitingAcceptance = true;
   try {
     const body = new FormData();
     body.append("file", file, name);
@@ -66,7 +67,7 @@ async function postAttachment(
     const outcome = await sendWriteRequest<Uploaded>(
       apiURL(`/api/issues/${encodeURIComponent(key)}/attachments`),
       { method: "POST", body },
-      { fallbackError: "Could not upload the file to Jira." },
+      { fallbackError: "Could not upload the file to Jira.", onAccepted: () => { awaitingAcceptance = false; uploading--; } },
     );
     switch (outcome.kind) {
       case "ok":
@@ -81,7 +82,7 @@ async function postAttachment(
         return assertNever(outcome);
     }
   } finally {
-    uploading--;
+    if (awaitingAcceptance) uploading--;
   }
 }
 /** Local files an editor is still placing (uploading, measuring): a write that places one waits for it (outbox `uploading`). */

@@ -2,7 +2,7 @@ import { copyIssueField, isIssueField } from "@/shared/issue-model";
 import { navigate, ui } from "@/client/features/navigation/app-navigation";
 import { dismissNotificationsWithout } from "./app-notifications";
 import { send } from "./jira-sync";
-import { currentKey, hasPendingWrite, touch } from "./browser-outbox";
+import { currentKey, hasPendingWrite } from "./browser-outbox";
 import type { LocalEdit, Snapshot } from "./local-data";
 import { queueSave } from "./local-database";
 import { countEdit, isLocalIssue, markStale, restoreSnapshots, snapshot } from "./local-edits";
@@ -52,7 +52,7 @@ function restore(edit: LocalEdit, snapshots: Snapshot[]) {
       for (const name of Object.keys(localStorage))
         if (name.startsWith(prefix)) localStorage.removeItem(name);
     } catch {}
-  touch(...edit.keys);
+
   for (const key of edit.keys) countEdit(key);
   restoreSnapshots(edit.keys, snapshots);
   ui.send({ type: "overlay.close" });

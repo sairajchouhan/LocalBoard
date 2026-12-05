@@ -80,6 +80,8 @@ export async function startRuntime(profile: ServerProfile, getServer: () => Serv
     tripLog: tripLog(() => profile.tripsFile),
     views: mirror.views,
     userData: mirror.userData,
+    writeDb: mirror.userData.db,
+    writeScope: JSON.stringify({ site: configuration.site, email: configuration.email }),
     boards: {
       list: mirror.boards,
       add: mirror.addBoard,

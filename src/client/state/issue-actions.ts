@@ -5,7 +5,6 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  * locally first (local-database.ts), or uploaded to Jira at once on a writable site.
  */
 import { cancelWrites, send } from "./jira-sync";
-import { touch } from "./browser-outbox";
 import { startKeyboardAction } from "@/client/lib/keyboard-timing";
 import { fetchJson, loadFull, loadSearchText } from "./server-data";
 import { issueDescription } from "@/shared/issue-search-text";
@@ -96,7 +95,7 @@ export function record(
       markChanged(key);
       countEdit(key);
     }
-    touch(...changed);
+
     if (!quiet) send(changed.map((key) => [key, transaction!.before.get(key)!, snapshot(key)]));
     recordHistoryStep(
       {
@@ -292,7 +291,7 @@ export const actions = {
     const next = delivered(issue);
     patchIssue(key, document ? { resources: next.resources } : { reminder: next.reminder });
     markChanged(key);
-    touch(key);
+
     queueSave();
     const title = document ? (target as IssueResource).title || "New document" : issue.summary;
     showNotification({ text: `Reminder: ${title}`, key });
@@ -447,7 +446,10 @@ export const actions = {
         return;
       }
       // Jira already has this version: queued edits are dropped and nothing is written (R2-D3).
-      cancelWrites(key);
+      if (!cancelWrites(key)) {
+        showNotification({ text: "This change is already saved to Localboard.", detail: "Wait for Jira to finish, then use Undo to reverse it." });
+        return;
+      }
       record(
         key,
         `restore Jira version of ${key}`,
@@ -637,7 +639,7 @@ export const actions = {
       const { descriptionRejected: _r, descriptionError: _e, ...rest } = f;
       set({ full: new Map(get().full).set(key, rest) });
       if (get().writeError?.key === key) set({ writeError: null });
-      touch(key);
+
       queueSave();
     }
     if (sameDocument(document, previous)) return;
@@ -687,7 +689,7 @@ export const actions = {
       });
     }
     if (get().writeError?.key === key) set({ writeError: null });
-    touch(key);
+
     queueSave();
   },
   /** `replyTo` may be any comment in a thread; the reply is filed under the thread's Jira parent. */

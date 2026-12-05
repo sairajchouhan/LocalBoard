@@ -9,7 +9,7 @@ import type { Attachment } from "@/shared/attachment-media";
  */
 import { createActor, fromPromise, waitFor } from "xstate";
 import { inspector, storageMachine } from "./machines";
-import { emptyLocalState, LocalDatabase, type LocalChange, type LocalState } from "./local-data";
+import { emptyLocalState, LocalDatabase, type LocalState } from "./local-data";
 import { commit, get, set } from "./store";
 
 type Opened =
@@ -106,18 +106,6 @@ export function unsavedLocalChanges() {
   const s = storage.getSnapshot();
   return s.matches("saving") || s.matches("failed");
 }
-
-// --- Other tabs: what they saved, and claiming the changes of tabs that closed (see outbox.ts) ---
-/** Whether there is shared saved data at all (other tabs can leave changes in it). */
-export const localDataOpen = () => database !== undefined;
-export const storedChanges = async () => database?.stored();
-export async function claimChanges(tab: string, live: Set<string>, only?: Set<string>) {
-  const claimed = await database!.claim(tab, live, only);
-  return { claimed, changes: (await database!.stored()).changes };
-}
-/** Changes `claimChanges` read, with what this tab changed since kept: the copy read may lack an edit made after it. */
-export const withOwnChanges = (stored: LocalChange[]) =>
-  database && contents ? database.merged(contents.snapshot().changes, stored) : stored;
 
 // --- Local numbers ---
 /** Local numbers (PREFIX-NEWn keys, local comment ids) come from blocks this tab reserves in IndexedDB, one transaction per

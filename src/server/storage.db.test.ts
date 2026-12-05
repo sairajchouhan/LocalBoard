@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { openUserData } from "./user-state";
 import { issueStore } from "./issue-store";
-import { LEDGER_MAX_AGE_MS, writeLedger } from "./write-ledger";
+import { writeLedger } from "./write-ledger";
 import { viewRepository } from "./view-repository";
 import { DETAIL_CACHE_VERSION, detailCache } from "./detail-cache";
 import { HISTORY_CACHE_VERSION, historyCache } from "./issue-history";
@@ -233,9 +233,8 @@ describe("writeLedger (real SQLite)", () => {
     ledger = writeLedger(db, () => now);
     expect(ledger.made("upload:file-1")).toEqual({ key: "205", at: now, data: ["100"], found: true });
 
-    now += LEDGER_MAX_AGE_MS + 1;
-    ledger.prune();
-    expect(ledger.made("upload:file-1")).toBeUndefined();
+    now += (90 * 24 * 3600_000) + 1;
+    expect(ledger.made("upload:file-1")?.key).toBe("205");
     db.close();
   });
 });
@@ -610,4 +609,26 @@ describe("mediaCaches and clientProfile (real SQLite persistence across reopen)"
     expect(await offline()).toEqual(a);
     db.close();
   });
+});
+
+test("write receipts migrate without modifying the source and survive rebuilding the entire cache", () => {
+  const cachePath = tempDbPath("durable-receipts"), userPath = join(dirname(cachePath), "user.db");
+  let cache = new Database(cachePath);
+  const old = writeLedger(cache);
+  old.intend("upload:old", ["10"]);
+  old.remember("upload:old", "20", true);
+  const first = openUserData(userPath, cachePath, cache, () => {}, "site/account");
+  expect(first.ledger.made("upload:old")).toMatchObject({ key: "20", found: true, data: ["10"] });
+  first.ledger.remember("new-create", "TEST-42");
+  expect(old.made("new-create")).toBeUndefined();
+  expect(old.made("upload:old")?.key).toBe("20");
+  first.db.close(); cache.close();
+  rmSync(cachePath);
+  cache = new Database(cachePath);
+  const next = openUserData(userPath, cachePath, cache, () => {}, "site/account");
+  expect(next.ledger.made("new-create")?.key).toBe("TEST-42");
+  const other = openUserData(userPath, cachePath, cache, () => {}, "other/account");
+  expect(other.ledger.made("new-create")).toBeUndefined();
+  expect(other.ledger.owned("upload:", "20", "another-upload")).toBe(false);
+  other.db.close(); next.db.close(); cache.close();
 });

@@ -256,28 +256,9 @@ test("R2-create-D1: a tab never writes back a create another tab already sent an
   one.close();
   two.close();
 });
-test("R1-D6/D7: only changes of closed tabs are claimed, and only once", async () => {
-  const factory = new IDBFactory(),
-    db = await LocalDatabase.open("claims", factory);
-  const change = (key: string, tab?: string): LocalChange => ({
-    key,
-    issue: { ...issue, key },
-    issueFields: ["summary"],
-    fullFields: [],
-    created: true,
-    ...(tab ? { tab } : {}),
-  });
-  await db.save({
-    ...emptyLocalState(),
-    changes: [change("A-1", "alive"), change("A-2", "closed"), change("A-3")],
-  });
-  expect([...(await db.claim("me", new Set(["alive"])))]).toEqual(["A-2", "A-3"]);
-  expect([...(await db.claim("other", new Set(["alive", "me"])))]).toEqual([]);
-  db.close();
-});
-test("changes another tab saved, read back to take over, point their kept files at this page's links", async () => {
+test("retained browser drafts reopen their files with this page's blob URLs", async () => {
   const factory = new IDBFactory();
-  let db = await LocalDatabase.open("takeover-files", factory);
+  let db = await LocalDatabase.open("retained-files", factory);
   const file = await db.addFile(new File(["bytes"], "picked.png", { type: "image/png" }));
   await db.save({
     ...emptyLocalState(),
@@ -285,34 +266,12 @@ test("changes another tab saved, read back to take over, point their kept files 
   });
   // That page is gone, and its links with it.
   db.close();
-  db = await LocalDatabase.open("takeover-files", factory);
+  db = await LocalDatabase.open("retained-files", factory);
   await db.load();
-  const [change] = (await db.stored()).changes;
+  const [change] = (await db.load()).state.changes;
   const url = change!.issue!.attachments![0]!.url;
   expect(url).not.toBe(file.url);
   expect(await (await fetch(url)).text()).toBe("bytes");
-  db.close();
-});
-test("changes read back to take over keep what this tab changed since, even when its save lands after the read", async () => {
-  const db = await LocalDatabase.open("takeover-merge", new IDBFactory());
-  const change = (summary: string, tab?: string): LocalChange => ({
-    key: "TEST-2",
-    issue: { ...issue, key: "TEST-2", summary },
-    issueFields: ["summary"],
-    fullFields: [],
-    created: false,
-    ...(tab ? { tab } : {}),
-  });
-  await db.save({ ...emptyLocalState(), changes: [change("Saved by the closed tab", "closed")] });
-  await db.load();
-  // This tab edits the issue: its save goes out just after the read for the takeover, so the copy read lacks it.
-  const mine = [change("Typed here")];
-  const read = db.stored(),
-    saved = db.save({ ...emptyLocalState(), changes: mine });
-  const { changes } = await read;
-  await saved;
-  expect(changes[0]!.issue!.summary).toBe("Saved by the closed tab");
-  expect(db.merged(mine, changes)[0]!.issue!.summary).toBe("Typed here");
   db.close();
 });
 test("corrupt raw data is backed up and an unknown schema remains protected", async () => {

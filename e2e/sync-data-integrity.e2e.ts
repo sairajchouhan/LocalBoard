@@ -29,8 +29,9 @@ async function setPriority(page: Page, from: string, to: string) {
   await expect(priorityButton(page, to)).toBeVisible();
 }
 /** The statuses Jira answered the app's writes with, in order. */
-const opsAnswers = async (app: { requests(): Promise<{ path: string; status: number }[]> }) =>
-  (await app.requests()).filter((r) => r.path.endsWith("/ops")).map((r) => r.status);
+const opsAnswers = async (app: { requests(): Promise<{ path: string; status: number; body?: unknown }[]> }) =>
+  (await app.requests()).filter((r) => r.path.endsWith("/ops") && r.body && typeof r.body === "object" &&
+    "ops" in r.body && Array.isArray(r.body.ops) && r.body.ops.length > 0).map((r) => r.status);
 /** The last edit a test makes, on TEST-4. The outbox sends one write at a time, in order: once Jira has this one, any write
  *  an earlier step sent, or wrongly sent again, is in the log too. */
 const SENTINEL: JiraWrite = { key: "TEST-4", ops: prioritize("High") };
@@ -500,7 +501,7 @@ test("57 a new issue's file whose upload the connection cut off is sent once bac
   );
   await create.click();
 
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Sending");
   expect(await app.uploads()).toEqual([]);
 
   await page.context().setOffline(false);
@@ -631,7 +632,7 @@ test("58 an edit whose send Jira never answered is sent again and lands once", a
 
   await retitle(page, "Sent after no answer");
 
-  await expect.poll(() => opsAnswers(app), RESEND).toEqual([503, 200]);
+  await expect.poll(() => opsAnswers(app), RESEND).toEqual([202]);
   await expect(saveStatus(page)).toHaveText("Saved to Jira");
   expect(await app.jiraWrites()).toEqual([{ key: "TEST-2", ops: rename("Sent after no answer") }]);
   expect((await app.jiraIssue("TEST-2")).issue.summary).toBe("Sent after no answer");
@@ -639,7 +640,7 @@ test("58 an edit whose send Jira never answered is sent again and lands once", a
   await page.reload();
   await expect(issueTitle(page)).toHaveValue("Sent after no answer");
   await sendSentinel(page, app);
-  expect(await opsAnswers(app)).toEqual([503, 200, 200]);
+  expect(await opsAnswers(app)).toEqual([202, 202]);
   expect(await app.jiraWrites()).toEqual([{ key: "TEST-2", ops: rename("Sent after no answer") }, SENTINEL]);
 });
 
@@ -652,7 +653,7 @@ test("58 a new issue whose answer Jira lost is sent again and made once, never t
   await page.getByRole("textbox", { name: "Issue title" }).fill("Made once");
   await page.getByRole("button", { name: "Create issue" }).click();
 
-  await expect.poll(() => opsAnswers(app), RESEND).toEqual([503, 200]);
+  await expect.poll(() => opsAnswers(app), RESEND).toEqual([202]);
   await expect(saveStatus(page)).toHaveText("Saved to Jira");
   const made = async () => (await app.jiraIssues()).filter((i) => i.summary === "Made once").map((i) => i.key);
   expect(await made()).toEqual(["TEST-90"]);
@@ -664,10 +665,10 @@ test("58 a new issue whose answer Jira lost is sent again and made once, never t
   await expect(page.getByRole("row", { name: /Made once$/ })).toHaveCount(1);
   await sendSentinel(page, app);
   expect(await made()).toEqual(["TEST-90"]);
-  expect(await opsAnswers(app)).toEqual([503, 200, 200]);
+  expect(await opsAnswers(app)).toEqual([202, 202]);
 });
 
-test("an open tab finishes creating an issue when the originating tab closes before sending it", async ({ page, app }) => {
+test("an unsent legacy draft is preserved and submitted on the next browser load", async ({ page, app }) => {
   await app.seed({ writable: true, createSuccess: true });
   const other = await page.context().newPage();
   await other.goto(page.url());
@@ -688,6 +689,7 @@ test("an open tab finishes creating an issue when the originating tab closes bef
   const dialog = await asked;
   expect(dialog.type()).toBe("beforeunload");
   await dialog.accept();
+  await other.reload();
 
   await expect(other.getByRole("row", { name: `TEST-90 ${summary}`, exact: true })).toBeVisible(RESEND);
   expect((await app.jiraIssues()).filter((issue) => issue.summary === summary).map((issue) => issue.key)).toEqual(["TEST-90"]);
@@ -703,7 +705,7 @@ test("58 a new issue's file whose upload Jira didn't answer is sent again and at
   await app.unanswered(1, { applied: true, uploads: true });
   await (await composeWithFile(page)).click();
 
-  await expect.poll(() => uploadAnswers(app), RESEND).toEqual([503, 200]);
+  await expect.poll(() => uploadAnswers(app), RESEND).toEqual([202]);
   await expect(saveStatus(page)).toHaveText("Saved to Jira", RESEND);
   const [upload, ...more] = await app.uploads();
   expect(more).toEqual([]);
@@ -722,7 +724,7 @@ test("58 an existing issue's file whose upload Jira didn't answer is sent again 
   // file the first send made.
   await attachImage(page, "first");
   await expect(descriptionImage(page)).toBeVisible();
-  await expect.poll(() => uploadAnswers(app), RESEND).toEqual([503, 200]);
+  await expect.poll(() => uploadAnswers(app), RESEND).toEqual([202]);
   await expect(page.getByRole("button", { name: "Retry" })).toHaveCount(0);
   const [upload, ...more] = await app.uploads();
   expect(more).toEqual([]);
@@ -733,7 +735,7 @@ test("58 an existing issue's file whose upload Jira didn't answer twice leaves t
   page,
   app,
 }) => {
-  await app.seed({ writable: true, jiraEdits: true });
+  await app.seed({ writable: true, jiraEdits: true, serverWrites: false });
   await app.changeInJira({ key: "TEST-2", description: "Steps to reproduce" });
   await openIssue(page, "TEST-2", "Browser fixture 2");
   await expect(description(page)).toHaveText("Steps to reproduce");
@@ -752,7 +754,7 @@ test("58 a description file Jira took but never answered leaves Jira once the us
   page,
   app,
 }) => {
-  await app.seed({ writable: true, jiraEdits: true });
+  await app.seed({ writable: true, jiraEdits: true, serverWrites: false });
   await app.changeInJira({ key: "TEST-2", description: "Steps to reproduce" });
   await openIssue(page, "TEST-2", "Browser fixture 2");
   await expect(description(page)).toHaveText("Steps to reproduce");
@@ -788,7 +790,7 @@ test("59 local edits survive a reload and replay only what Jira lacks", async ({
   // Jira takes the rename, but its answer never comes back.
   await app.unanswered(1, { applied: true });
   await retitle(page, "Jira took this");
-  await expect.poll(() => opsAnswers(app)).toEqual([503]);
+  await expect.poll(() => opsAnswers(app)).toEqual([202]);
   // The server can't be reached for the next edit, so Jira lacks it.
   let reachable = false;
   await page.route("**/api/issues/*/ops", (route) => (reachable ? route.continue() : route.abort()));

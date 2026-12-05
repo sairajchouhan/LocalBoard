@@ -22,7 +22,6 @@ import {
   remoteLinkData,
   watcherList,
 } from "./issue-projection";
-import { writeLedger } from "./write-ledger";
 import { createNotificationActivity } from "./notification-activity";
 import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
@@ -79,7 +78,6 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   // Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
   db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
   const propertyCache = createPropertyCache({ db, jira, boards: () => boards(), maxAgeMs: FULL_SYNC_EVERY_MS });
-  const ledger = writeLedger(db);
   const notificationActivity = createNotificationActivity(db);
   const inboxEnrichment = createInboxEnrichmentStore(db);
 
@@ -107,8 +105,9 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       "This cache belongs to another Jira site or account. Choose a different JIRA_CACHE or rerun setup.",
     );
   setMeta("source", source);
-  const userData = openUserData(userFile, cacheFile, db, (kind) => notify(kind));
+  const userData = openUserData(userFile, cacheFile, db, (kind) => notify(kind), source);
   const views = userData.views;
+  const ledger = userData.ledger;
   /** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
    *  is kept on none. */
   const saveContent = (raw: any) => {
@@ -502,8 +501,6 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   async function start() {
     projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null));
     ESTIMATES = projection.estimates;
-    // Each day, so a server left running prunes too.
-    setInterval(ledger.prune, 24 * 3600_000).unref?.();
     // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
     if (getMeta("slim-version") !== SLIM_VERSION) {
       db.transaction(() => {

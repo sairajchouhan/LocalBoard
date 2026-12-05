@@ -1,4 +1,4 @@
-export const title = "better-jira sync protocol (stale reads, takeover, lost-answer uploads)";
+export const title = "better-jira sync protocol (stale reads, lost-answer uploads)";
 
 export const state = (v) => ({
   ReadWrite:
@@ -7,12 +7,6 @@ export const state = (v) => ({
       : v.readState === "in_flight"
         ? `Reading v${v.readSnapVer} (shown v${v.tabShown}, Jira v${v.jiraVer})`
         : `Shown v${v.tabShown}, Jira v${v.jiraVer}`,
-  Takeover:
-    v.takeoverState === "idle"
-      ? "Closed tab v1 stored"
-      : v.takeoverState === "read_stored"
-        ? "Takeover read in flight"
-        : "Takeover merged",
   Upload:
     v.uploadState === "none"
       ? "No upload"
@@ -29,9 +23,7 @@ export const step = (action) => {
     WriteAnswersV1: "Jira answers write v1",
     FastWriteAnswersV1: "Jira fast-returns write v1",
     CompleteFullRead: "full issue read returns",
-    StartTakeoverRead: "read closed-tab changes",
     LocalEditV2: "user edits locally to v2",
-    FinishTakeoverMerge: "merge takeover changes",
     PlaceAndStartUpload: "place file and start upload",
     UploadAnsweredOk: "Jira answers upload",
     UploadLostAnswer: "Jira takes file, answer lost",
@@ -48,6 +40,6 @@ export const step = (action) => {
 };
 
 export const group = (v) =>
-  v.uploadState === "refused" || v.splitFileLost ? "error" : v.takeoverState === "done" ? "done" : "active";
+  v.uploadState === "refused" || v.splitFileLost ? "error" : "active";
 
 export const colors = { active: "blue", done: "teal", error: "pink" };

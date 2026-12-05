@@ -246,3 +246,51 @@ describe("CLI listener table", () => {
     }
   });
 });
+
+test("source and installed launchers concurrently discover one existing owner without opening another runtime", async () => {
+  const home = mkdtempSync(join(tmpdir(), "localboard-shared-start-"));
+  const owner = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => Response.json({
+    serverId: String(Bun.hash(home)), profiles: [{ id: "default", label: "Fixture" }],
+  }) });
+  await Bun.write(join(home, "settings.json"), JSON.stringify({ port: owner.port }));
+  const children = [
+    Bun.spawn([process.execPath, "--no-env-file", "src/server/index.ts"], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", NODE_ENV: "development", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "src/cli/index.ts", "start", "--no-open", "--home", home], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
+  ];
+  try {
+    expect(await Promise.all(children.map(child => child.exited))).toEqual([0, 0]);
+    for (const child of children) expect(await new Response(child.stdout).text()).toContain(`already running on http://127.0.0.1:${owner.port}`);
+    expect(await Bun.file(join(home, "user.db")).exists()).toBe(false);
+    expect(await Bun.file(join(home, "cache.db")).exists()).toBe(false);
+  } finally {
+    for (const child of children) if (child.exitCode === null) { child.kill(); await child.exited; }
+    owner.stop(true); rmSync(home, { recursive: true, force: true });
+  }
+}, 10000);
+
+test("simultaneous fresh source and CLI launches bind one server for the same home", async () => {
+  const home = mkdtempSync(join(tmpdir(), "localboard-one-owner-"));
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = reservation.port; reservation.stop(true);
+  await Bun.write(join(home, "settings.json"), JSON.stringify({ port }));
+  const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", PORT: String(port) };
+  const children = [
+    Bun.spawn([process.execPath, "--no-env-file", "src/server/index.ts"], { env: { ...env, NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "src/cli/index.ts", "start", "--no-open", "--home", home], { env, stdout: "pipe", stderr: "pipe" }),
+  ];
+  const output = ["", ""];
+  const readers = children.map(async (child, index) => {
+    for await (const chunk of child.stdout) output[index] += new TextDecoder().decode(chunk);
+  });
+  try {
+    for (let n = 0; n < 500 && !output.some(text => text.includes("already running")); n++) await Bun.sleep(10);
+    expect(output.filter(text => text.includes("localboard on http://"))).toHaveLength(1);
+    expect(output.filter(text => text.includes(`already running on http://127.0.0.1:${port}`))).toHaveLength(1);
+    const profile = await (await fetch(`http://127.0.0.1:${port}/api/client`)).json();
+    expect(profile.needsSetup).toBe(true);
+  } finally {
+    for (const child of children) { if (child.exitCode === null) child.kill(); await child.exited; }
+    await Promise.all(readers);
+    rmSync(home, { recursive: true, force: true });
+  }
+}, 15000);

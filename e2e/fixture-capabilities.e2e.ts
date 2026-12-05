@@ -85,7 +85,7 @@ test("a comment whose answer Jira lost is sent again and lands once", async ({ p
   const comments = async () =>
     (await app.jiraIssue("TEST-2")).full.fields.comment.comments.filter((c: any) => JSON.stringify(c.body).includes("Sent once"));
   expect(await comments()).toHaveLength(1);
-  expect((await app.requests()).filter((r) => r.path === "/api/issues/TEST-2/ops").map((r) => r.status)).toEqual([503, 200]);
+  expect((await app.requests()).filter((r) => r.path === "/api/issues/TEST-2/ops").map((r) => r.status)).toEqual([202]);
   await page.reload();
   await expect(page.getByText("Sent once")).toHaveCount(1);
 });

@@ -19,8 +19,6 @@ export type DraftUpload = {
 };
 /** Another open tab may still be uploading or placing a file, so only entries this old are cleaned. */
 export const SETTLE_MS = 2 * 60_000;
-/** An upload whose send still has no answer after this long is given up on: the server can't say what it made. */
-export const PENDING_MAX_MS = 24 * 3600_000;
 const store = (namespace: string) => `localboard:draft-uploads:${namespace}`;
 export function readDraftUploads(namespace: string): DraftUpload[] {
   return readStored(store(namespace), (list) => (Array.isArray(list) ? (list as DraftUpload[]) : []), []);
@@ -134,7 +132,7 @@ export async function cleanDraftUploads(
         else {
           const made = await jira.uploaded(entry.id);
           // Still uploading (a slow or large file): look again later rather than lose track of it.
-          if (made?.pending && now - entry.at < PENDING_MAX_MS) continue;
+          if (made?.pending) continue;
           ({ id, found } = made ?? {});
         }
       } catch {

@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { createOutbox, type Answer, type OutboxPorts } from "./outbox";
 import { Unreachable } from "./jira-media";
 import { DESCRIPTION_CONFLICT, type Side } from "@/shared/jira-ops";
-import type { LocalChange } from "./local-data";
 
 
 const issue = (key: string, extra: Partial<Issue> = {}): Issue => ({
@@ -29,16 +28,14 @@ const edit = (base: Issue, patch: Partial<Issue>): [string, Side, Side] => [
 function harness({
   reply = () => ({}),
   prepare = async (_key, ops) => ops,
-  tabs = {},
 }: {
-  reply?: (key: string, body: any) => object | Response | Promise<object | Response>;
+  reply?: (key: string, body: any, accepted?: () => void) => object | Response | Promise<object | Response>;
   prepare?: OutboxPorts["prepare"];
-  tabs?: Partial<OutboxPorts["tabs"]>;
 } = {}) {
   let now = 0,
     ids = 0;
   const timers = new Map<number, { at: number; fn: () => void }>();
-  const sent: { key: string; at: number; ops: any[]; settle?: boolean; resend?: boolean }[] = [],
+  const sent: { key: string; at: number; ops: any[]; board?: number; settle?: boolean; resend?: boolean }[] = [],
     answers: Answer[] = [],
     log: string[] = [];
   const settle = async () => {
@@ -46,9 +43,9 @@ function harness({
   };
   const outbox = createOutbox(
     {
-      post: async (key, body: any) => {
+      post: async (key, body: any, accepted) => {
         sent.push({ key, at: now, ...body });
-        const answer = await reply(key, body);
+        const answer = await reply(key, body, accepted);
         return answer instanceof Response
           ? answer
           : Response.json({ key, created: {}, others: [], ...answer });
@@ -59,13 +56,7 @@ function harness({
         setTimeout: (fn, ms) => (timers.set(++ids, { at: now + Math.max(0, ms), fn }), ids),
         clearTimeout: (id) => void timers.delete(id as number),
       },
-      tabs: {
-        id: "this-tab",
-        stored: async () => undefined,
-        save: async () => {},
-        claim: async () => ({ claimed: new Set(), changes: [] }),
-        ...tabs,
-      },
+
     },
     {
       pending: (count) => log.push(`pending ${count}`),
@@ -73,13 +64,10 @@ function harness({
       unreachable: (key) => log.push(`unreachable ${key}`),
       retrying: (key, text, shown) => log.push(`retrying ${key} ${text}${shown ? " (shown)" : ""}`),
       uploadsOnly: (key) => log.push(`uploadsOnly ${key}`),
-      answered: (answer) => answers.push(answer),
+      answered: (answer) => { answers.push(answer); },
       moved: (from, to) => log.push(`moved ${from} → ${to}`),
-      discarded: (key) => log.push(`discarded ${key}`),
-      takeOver: (change) => takeOver(change),
     },
   );
-  let takeOver = (_change: LocalChange) => {};
   const issues = new Map<string, Issue>();
   return {
     outbox,
@@ -87,7 +75,6 @@ function harness({
     answers,
     log,
     issues,
-    onTakeOver: (fn: (change: LocalChange) => void) => (takeOver = fn),
     send(...changes: [string, Side, Side][]) {
       const idle = outbox.queue(changes, issues);
       outbox.flush();
@@ -510,84 +497,6 @@ test("Restore drops an issue's queued writes, and the one being retried stops", 
   expect(h.outbox.has("RS-1")).toBe(false);
 });
 
-test("tab hand-off: a write naming an issue another open tab is creating waits for that tab's Jira key", async () => {
-  let keys: Record<string, string> = {};
-  const h = harness({
-    tabs: {
-      stored: async () => ({ keys, created: new Set(["KAN-NEW7"]) }),
-      exclusive: async (fn) => fn(new Set(["other-tab"])),
-    },
-  });
-  h.outbox.own("KAN-NEW7", "other-tab", true);
-  h.outbox.own("TH-1", "other-tab", false);
-  expect(h.outbox.tab("TH-1")).toBe("other-tab");
-  // Edited here: this tab sends it now. The issue the other tab is creating stays that tab's.
-  h.outbox.touch("TH-1", "KAN-NEW7");
-  expect([h.outbox.tab("TH-1"), h.outbox.tab("KAN-NEW7")]).toEqual(["this-tab", "other-tab"]);
-  h.send(edit(issue("TH-1"), { parent: "KAN-NEW7" }), edit(issue("TH-2"), { priority: "High" }));
-  await h.advance(2_500);
-  expect(h.sent.map((s) => s.key)).toEqual(["TH-2"]);
-  expect(h.outbox.unsent()).toBe(false);
-  expect(h.log).toContain("status Waiting for another tab to create KAN-NEW7 in Jira…");
-  keys = { "KAN-NEW7": "KAN-60" };
-  await h.advance(1_000);
-  expect(h.log).toContain("moved KAN-NEW7 → KAN-60");
-  expect(h.sent.map((s) => [s.key, s.ops])).toEqual([
-    ["TH-2", [{ op: "fields", fields: { priority: "High" } }]],
-    ["TH-1", [{ op: "fields", fields: { parent: "KAN-60" } }]],
-  ]);
-});
-
-test("tab hand-off: when the creating tab has closed, this tab claims the create and sends it first", async () => {
-  const made = issue("KAN-NEW8", { summary: "Saved by the closed tab" });
-  const claims: Set<string>[] = [];
-  const h = harness({
-    tabs: {
-      stored: async () => ({ keys: {}, created: new Set([made.key]) }),
-      exclusive: async (fn) => fn(new Set(["this-tab"])),
-      claim: async (_live, only) => (
-        claims.push(only!),
-        {
-          claimed: new Set([made.key]),
-          changes: [
-            {
-              key: made.key,
-              issue: made,
-              issueFields: [],
-              fullFields: [],
-              created: true,
-              tab: "closed-tab",
-            },
-          ],
-        }
-      ),
-    },
-    reply: (key, body) => (body.ops[0]?.op === "create" ? { created: { [key]: "KAN-61" } } : {}),
-  });
-  h.onTakeOver((change) => h.send([change.key, {}, { issue: change.issue! }]));
-  h.outbox.own(made.key, "closed-tab", true);
-  h.send(edit(issue("TC-1"), { parent: made.key }));
-  await h.advance(0);
-  expect(claims).toEqual([new Set([made.key])]);
-  expect(h.outbox.tab(made.key)).toBe("this-tab");
-  expect(h.sent.map((s) => [s.key, s.ops[0]])).toEqual([
-    [made.key, expect.objectContaining({ op: "create", fields: expect.objectContaining({ summary: "Saved by the closed tab" }) })],
-    ["TC-1", { op: "fields", fields: { parent: "KAN-61" } }],
-  ]);
-});
-
-test("tab hand-off: an issue its tab discarded takes this tab's edits of it along", async () => {
-  const h = harness({
-    tabs: { stored: async () => ({ keys: {}, created: new Set() }), exclusive: async (fn) => fn(new Set()) },
-  });
-  h.outbox.own("KAN-NEW9", "other-tab", true);
-  h.send(edit(issue("KAN-NEW9"), { priority: "High" }));
-  await h.advance(0);
-  expect(h.log).toContain("discarded KAN-NEW9");
-  expect(h.log).toContain("status ");
-  expect([h.sent, h.outbox.pending()]).toEqual([[], 0]);
-});
-
 test("BJ-20: a replayed create whose description edit met a changed Jira copy answers as a refused description", async () => {
   const made = issue("KAN-NEW10");
   const h = harness({
@@ -605,68 +514,12 @@ test("BJ-19: a create queued after jobs that name it goes first, so they get its
     reply: (key, body) => (body.ops[0]?.op === "create" ? { created: { [key]: "KAN-63" } } : {}),
   });
   // Another tab was creating it; this tab's edit naming it waits. The tab closes and this one takes the create over.
-  h.outbox.own(made.key, "closed-tab", true);
-  h.send(edit(issue("TO-1"), { parent: made.key }));
-  h.outbox.release(made.key);
-  h.send([made.key, {}, { issue: made }]);
+  h.send(edit(issue("TO-1"), { parent: made.key }), [made.key, {}, { issue: made }]);
   await h.advance(0);
   expect(h.sent.map((s) => [s.key, s.ops[0]?.op === "create" ? "create" : s.ops[0]])).toEqual([
     [made.key, "create"],
     ["TO-1", { op: "fields", fields: { parent: "KAN-63" } }],
   ]);
-});
-
-test("a create taken over from a closed tab goes before this tab's queued edits of that issue, never after them", async () => {
-  const made = issue("KAN-NEW12");
-  const h = harness({
-    reply: (key, body) => (body.ops[0]?.op === "create" ? { created: { [key]: "KAN-64" } } : {}),
-  });
-  // Another tab was creating it; this tab's edit of the issue itself waits. The tab closes and this one takes the create over.
-  h.outbox.own(made.key, "closed-tab", true);
-  h.send(edit(made, { priority: "High" }));
-  h.outbox.release(made.key);
-  h.send([made.key, {}, { issue: made }]);
-  await h.advance(0);
-  expect(h.sent.map((s) => [s.key, s.ops.map((op) => op.op)])).toEqual([
-    [made.key, ["create"]],
-    ["KAN-64", ["fields"]],
-  ]);
-});
-
-test("BJ-22: a takeover saves this tab's edits first, then builds the create from the saved copy every tab merged into", async () => {
-  // The browser's saved data: the closed tab's new issue, with its summary edit.
-  const saved: LocalChange = {
-    key: "KAN-NEW12",
-    issue: issue("KAN-NEW12", { summary: "Closed tab's title" }),
-    issueFields: ["summary"],
-    fullFields: [],
-    created: true,
-    tab: "closed-tab",
-  };
-  const steps: string[] = [];
-  const h = harness({
-    tabs: {
-      stored: async () => ({ keys: {}, created: new Set([saved.key]) }),
-      // Saving merges this tab's priority edit into the shared copy, as LocalDatabase.save does.
-      save: async () => {
-        steps.push("save");
-        saved.issue = { ...saved.issue!, priority: "High" };
-      },
-      exclusive: async (fn) => fn(new Set(["this-tab"])),
-      claim: async () => (steps.push("claim"), { claimed: new Set([saved.key]), changes: [structuredClone(saved)] }),
-    },
-    reply: (key, body) => (body.ops[0]?.op === "create" ? { created: { [key]: "KAN-64" } } : {}),
-  });
-  h.onTakeOver((change) => h.send([change.key, {}, { issue: change.issue! }]));
-  h.outbox.own(saved.key, "closed-tab", true);
-  // This tab's edit of the new issue waits for the create.
-  h.send(edit(issue(saved.key, { summary: "Closed tab's title" }), { priority: "High" }));
-  await h.advance(0);
-  expect(steps).toEqual(["save", "claim"]);
-  expect(h.sent[0]?.ops[0]).toMatchObject({
-    op: "create",
-    fields: { summary: "Closed tab's title", priority: "High" },
-  });
 });
 
 test("R3-relations-D1: Change to… undone and redone while the issue's write waits sends no link twice", async () => {
@@ -688,57 +541,6 @@ test("R3-relations-D1: Change to… undone and redone while the issue's write wa
       { op: "link", target: "RL-2", kind: "duplicate", remove: true },
     ],
   ]);
-});
-
-test("R3-relations-D2: the page a reload replaced still holds its lock at the claim; once it lets go, its saved link is sent", async () => {
-  const replaced = gate();
-  let live = new Set(["this-tab", "replaced-page"]);
-  const handed: Set<string>[] = [];
-  const h = harness({
-    tabs: {
-      exclusive: async (fn) => fn(live),
-      closed: async (tab) => (tab === "replaced-page" ? replaced.held : undefined),
-      claim: async (open) => ({
-        claimed: open.has("replaced-page") ? new Set<string>() : new Set(["RP-1"]),
-        changes: [],
-      }),
-    },
-  });
-  h.outbox.own("RP-1", "replaced-page", false);
-  await h.outbox.claimClosed(async () => undefined, async (claimed) => {
-    handed.push(claimed);
-    for (const key of claimed) h.outbox.release(key);
-  });
-  expect(handed).toEqual([new Set()]);
-  live = new Set(["this-tab"]);
-  replaced.open();
-  await h.advance(0);
-  expect(handed).toEqual([new Set(), new Set(["RP-1"])]);
-});
-
-test("takeover keeps durable ownership with the closed tab until Jira's baseline can be read", async () => {
-  let attempts = 0, claims = 0;
-  const adopted: string[] = [];
-  const h = harness({
-    tabs: {
-      exclusive: async (fn) => fn(new Set(["this-tab"])),
-      claim: async () => {
-        claims++;
-        return { claimed: new Set(["RP-1"]), changes: [] };
-      },
-    },
-  });
-  await h.outbox.claimClosed(
-    async () => {
-      if (++attempts === 1) throw new Error("Mirror unavailable");
-      return "Current Jira state";
-    },
-    async (_, __, baseline) => { adopted.push(baseline); },
-  );
-  expect(claims).toBe(0);
-  await h.advance(5000);
-  expect(claims).toBe(1);
-  expect(adopted).toEqual(["Current Jira state"]);
 });
 
 test("R3-palette-shortcuts-D7: a write Jira has but whose copy was slow to read counts as saved, and the copy is read again apart from the queue", async () => {
@@ -783,5 +585,23 @@ test("BJ-341: an edit to an issue no board holds (one linked from a board issue)
   const h = harness();
   h.send(edit(issue("OTHER-1", { boards: [] }), { priority: "High" }));
   await h.advance(0);
-  expect(h.sent).toEqual([{ key: "OTHER-1", at: 0, ops: [{ op: "fields", fields: { priority: "High" } }] }]);
+  expect(h.sent).toMatchObject([{ key: "OTHER-1", at: 0, ops: [{ op: "fields", fields: { priority: "High" } }] }]);
+  expect(h.sent[0]?.board).toBeUndefined();
+});
+
+test("durable acceptance releases the unload guard and another issue can submit while Jira is still working", async () => {
+  let finish!: (answer: object) => void;
+  const pending = new Promise<object>(resolve => { finish = resolve; });
+  const h = harness({ reply: (key, _body, accepted) => {
+    if (key === "TEST-1") { accepted?.(); return pending; }
+    return {};
+  } });
+  h.send(edit(issue("TEST-1"), { summary: "First" }), edit(issue("TEST-2"), { summary: "Second" }));
+  await h.advance(0);
+  expect(h.sent.map(sent => sent.key)).toEqual(["TEST-1", "TEST-2"]);
+  expect(h.outbox.unsent()).toBe(false);
+  expect(h.outbox.cancel("TEST-1")).toBe(false);
+  finish({ key: "TEST-1" });
+  await h.advance(0);
+  expect(h.outbox.pending()).toBe(0);
 });

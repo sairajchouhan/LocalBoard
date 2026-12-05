@@ -46,7 +46,7 @@
 
 - **Local-first speed** — Mirrors your Jira Cloud boards into a local SQLite database (`cache.db`), so switching spaces, opening issues, filtering, and searching thousands of tickets happens in milliseconds instead of waiting on Jira page loads.
 - **Keyboard-first ergonomics** — Command palette (<kbd>⌘K</kbd>), single-key triage (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>P</kbd>, <kbd>L</kbd>), instant peek (<kbd>Space</kbd>), and saved views designed around Linear's workflow.
-- **Reliable two-way sync (or read-only mode)** — Edits save optimistically in your browser and sync to Jira with offline retry, conflict detection, and [TLA+-verified](./specs) sync and inbox invariants. Prefer browsing without writes? Toggle **Send edits to Jira** off anytime.
+- **Reliable two-way sync (or read-only mode)** — Edits display optimistically, then a durable local server journal syncs them to Jira with restart recovery and conflict detection, and [TLA+-verified](./specs) sync and inbox invariants. Prefer browsing without writes? Toggle **Send edits to Jira** off anytime.
 - **100% local, zero cloud proxy** — Ships as a single standalone binary that binds strictly to `127.0.0.1`. Your Jira API token never leaves your machine except directly to your own Atlassian Cloud site.
 
 ---
@@ -149,7 +149,7 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 | `~/Library/Application Support/Localboard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
 | `~/Library/Application Support/Localboard/user.db` | Views, preferences and recovery copies | Durable local data |
 | `~/Library/Application Support/Localboard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
-| `~/Library/Caches/Localboard/cache.db` | Local SQLite mirror of your boards | Safe to delete anytime for a clean re-sync |
+| `~/Library/Caches/Localboard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
 | `~/Library/Caches/Localboard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
 
 On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses `credentials.env` with owner-only (`0600`) permissions. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
@@ -159,6 +159,8 @@ On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localb
 - See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting instructions.
 
 ---
+
+See [How Localboard runs](./ARCHITECTURE.md) for startup, storage and write recovery.
 
 ## Development
 

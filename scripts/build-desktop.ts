@@ -35,5 +35,15 @@ const tauriArgs = dev
   ? ["tauri", "dev"]
   : ["tauri", "build", "--bundles", withDmg ? "app,dmg" : "app"];
 console.log(`Running bunx ${tauriArgs.join(" ")}...`);
-const tauri = spawnSync("bunx", tauriArgs, { stdio: "inherit" });
-process.exit(tauri.status ?? 1);
+const tauri = spawnSync("bunx", tauriArgs, {
+  stdio: "inherit",
+  env: { ...process.env, ...(!dev && process.platform === "darwin" && !process.env.APPLE_SIGNING_IDENTITY
+    ? { APPLE_SIGNING_IDENTITY: "-" } : {}) },
+});
+if (tauri.status !== 0) process.exit(tauri.status ?? 1);
+if (!dev && process.platform === "darwin") {
+  const app = path.resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", "release/bundle/macos/Localboard.app");
+  const signature = spawnSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
+  if (signature.status !== 0) process.exit(signature.status ?? 1);
+}
+process.exit(0);

@@ -33,6 +33,12 @@ type ModelRun = {
 };
 
 const MODELS: ModelRun[] = [
+  { name: "write_journal", spec: join(ROOT, "specs/write_journal.tla"), config: join(ROOT, "specs/write_journal.cfg"),
+    brokenVariants: [
+      { name: "ack-before-commit", bugFlag: "BUG_ACK_BEFORE_COMMIT", expectedInvariant: "AcceptedStillDurable", pastCommit: "new journal mutation" },
+      { name: "lost-durable-intent", bugFlag: "BUG_LOST_INTENT", expectedInvariant: "NoDuplicateMutation", pastCommit: "new journal mutation" },
+      { name: "drop-pending-bytes", bugFlag: "BUG_DROP_BYTES", expectedInvariant: "PendingUploadHasBytes", pastCommit: "new journal mutation" },
+    ] },
   {
     name: "sync_protocol",
     spec: join(ROOT, "specs/sync_protocol.tla"),
@@ -43,12 +49,6 @@ const MODELS: ModelRun[] = [
         bugFlag: "BUG_STALE_READ",
         expectedInvariant: "NoStaleReadRegression",
         pastCommit: "a0a7477c",
-      },
-      {
-        name: "takeover-overwrites-concurrent-edit",
-        bugFlag: "BUG_TAKEOVER_OVERWRITE",
-        expectedInvariant: "TakeoverKeepsConcurrentEdit",
-        pastCommit: "ab2de404",
       },
       {
         name: "lost-answer-upload-refused",

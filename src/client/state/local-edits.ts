@@ -34,7 +34,7 @@ import { JIRA_ISSUE_FIELDS, namesKey, renameIds, type Op } from "@/shared/jira-o
 import type { LocalChange, Snapshot } from "./local-data";
 import type { WriteResult } from "./outbox";
 import { get, ME, set } from "./store";
-import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, touch, writeTab } from "./browser-outbox";
+import { creatingIssue, hasPendingWrite, holdsCommentDelete, holdsCommentDeletes, draftEditorId } from "./browser-outbox";
 import { queueSave } from "./local-database";
 import { internIssue } from "./issue-intern";
 
@@ -292,7 +292,7 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
         // Gone from Jira, so its local overrides go too; a saved tombstone would otherwise send a delete after reload.
         (issues ??= new Map(state.issues)).delete(key);
         changedKeys.delete(key);
-        touch(key);
+
         localFields.delete(key);
         fullFields.delete(key);
         deleted.push(key);
@@ -426,7 +426,7 @@ function settleRefusal(key: string, error: string, describes: boolean) {
     set({
       full: new Map(get().full).set(key, { ...full, descriptionBase: undefined, descriptionRejected: mine, descriptionError: error }),
     });
-  touch(key);
+
   queueSave();
 }
 const sameDocument = (a: unknown, b: unknown) =>
@@ -486,7 +486,7 @@ export function adoptJira(
     return adoptJira(key, { ...result, error: result.error ?? refusal }, true, created, describes);
   }
   if (!force && hasPendingWrite(key)) return;
-  touch(key);
+
   const state = get(),
     issue = state.issues.get(key);
   if (result.issue === null) {
@@ -728,6 +728,6 @@ export function savedChanges(): LocalChange[] {
       issueFields: [...(localFields.get(key) ?? [])],
       fullFields: [...(fullFields.get(key) ?? [])],
       created: createdKeys.has(key),
-      tab: writeTab(key),
+      tab: draftEditorId(),
     }));
 }

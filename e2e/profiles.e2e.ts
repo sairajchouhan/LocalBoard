@@ -90,8 +90,10 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
 
     const edit = { ops: [{ op: "fields", fields: { summary: "Personal edit" } }], settle: false };
     expect((await request.post(`${origin}/api/issues/TEST-1/ops`, { data: edit })).status()).toBe(403);
-    const accepted = await request.post(`${origin}${personalApi}/issues/TEST-1/ops`, { data: edit });
-    expect(accepted.ok(), await accepted.text()).toBeTruthy();
+    const accepted = await request.post(`${origin}${personalApi}/issues/TEST-1/ops`, { data: edit, headers: { "X-Localboard-Write-Id": "profile-write" } });
+    expect(accepted.status()).toBe(202);
+    expect((await request.get(`${origin}/api/writes/profile-write`)).status()).toBe(404);
+    await expect.poll(async () => (await request.get(`${origin}${personalApi}/writes/profile-write`)).status()).toBe(200);
     await expect.poll(writes).toEqual(["Personal"]);
 
     await stop(child);
@@ -100,6 +102,12 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
     expect(await saved.json()).toMatchObject({ profiles: [{ id: "default" }, { id }] });
     const after = await request.get(`${restarted.origin}${personalApi}/client`);
     expect(await after.json()).toMatchObject({ profileId: id, user: { name: "Personal" } });
+    expect((await request.get(`${restarted.origin}${personalApi}/writes/profile-write`)).status()).toBe(200);
+    expect((await request.post(`${restarted.origin}${personalApi}/issues/TEST-1/ops`, {
+      data: edit, headers: { "X-Localboard-Write-Id": "profile-write" },
+    })).status()).toBe(202);
+    expect((await request.get(`${restarted.origin}${personalApi}/writes/profile-write`)).status()).toBe(200);
+    expect(restarted.writes()).toEqual([]);
   } finally {
     await Promise.all(children.map(stop));
     rmSync(bundle, { force: true, recursive: true });

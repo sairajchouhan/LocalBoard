@@ -236,12 +236,13 @@ function openBrowser(url: string) {
   } catch {}
 }
 
-async function startOrDiscover(
-  paths: ReturnType<typeof resolveInstancePaths>,
-  port: number,
-  fallback: boolean,
-  profileId: string,
-) {
+export async function startOrDiscover({ paths, port, fallback, profileId, development = false }: {
+  paths: ReturnType<typeof resolveInstancePaths>;
+  port: number;
+  fallback: boolean;
+  profileId: string;
+  development?: boolean;
+}) {
   const root = paths.appRoot;
   mkdirSync(root, { recursive: true });
   using listener = new Database(join(root, "listener.sqlite"));
@@ -260,7 +261,7 @@ async function startOrDiscover(
   mkdirSync(paths.cacheDir, { recursive: true });
   process.env.LOCALBOARD_HOME = root;
   process.env.PORT = String(port);
-  process.env.NODE_ENV = "production";
+  process.env.NODE_ENV = development ? "development" : "production";
   if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;
   if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
 
@@ -295,7 +296,7 @@ async function main() {
 
   if (parsed.command === "start") {
     const fallback = explicitPort(parsed) === undefined;
-    const { url, started } = await startOrDiscover(paths, port, fallback, parsed.instance);
+    const { url, started } = await startOrDiscover({ paths, port, fallback, profileId: parsed.instance });
     if (started) {
       console.log(`Config: ${paths.instanceDir}`);
       console.log(`Cache:  ${paths.cacheDir}`);

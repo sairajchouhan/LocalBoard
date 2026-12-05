@@ -2,14 +2,37 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { USER_STATE_KEYS, parseUserState, type UserState } from "@/shared/user-state";
+import { writeLedger } from "./write-ledger";
 import { viewRepository } from "./view-repository";
 
-export function openUserData(path: string, cachePath: string, cache: Database, changed: (kind: "views" | "user-state") => void) {
+export function openUserData(path: string, cachePath: string, cache: Database, changed: (kind: "views" | "user-state") => void, writeScope = "") {
   if (resolve(path) === resolve(cachePath)) throw new Error("User data and cache must use separate databases.");
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const db = new Database(path, { create: true, strict: true });
   db.run("PRAGMA busy_timeout = 5000");
   db.run("PRAGMA journal_mode = WAL");
+  db.run("PRAGMA synchronous = FULL");
+  const receipts = writeLedger(db);
+  const clientKey = (client: string) => writeScope ? `${encodeURIComponent(writeScope)}|${client}` : client;
+  const ledger: ReturnType<typeof writeLedger> = {
+    made: client => receipts.made(clientKey(client)),
+    intend: (client, data) => receipts.intend(clientKey(client), data),
+    remember: (client, id, found) => receipts.remember(clientKey(client), id, found),
+    owned: (prefix, id, client) => receipts.owned(clientKey(prefix), id, clientKey(client)),
+    forget: client => receipts.forget(clientKey(client)),
+  };
+  // Copy receipts before any writes run. The marker and imported rows commit together; the source stays intact.
+  db.run("CREATE TABLE IF NOT EXISTS durable_write_migrations (id TEXT PRIMARY KEY)");
+  db.transaction(() => {
+    if (db.query("SELECT id FROM durable_write_migrations WHERE id=?").get(`cache-ledger:${writeScope}:${resolve(cachePath)}`)) return;
+    if (cache.query("SELECT name FROM sqlite_master WHERE type='table' AND name='created_issues'").get()) {
+      writeLedger(cache);
+      const copy = db.query("INSERT OR IGNORE INTO created_issues(client,key,at,data,found) VALUES (?,?,?,?,?)");
+      for (const row of cache.query<{client: string; key: string; at: number; data: string | null; found: number}, []>(
+        "SELECT client,key,at,data,found FROM created_issues").all()) copy.run(clientKey(row.client),row.key,row.at,row.data,row.found);
+      db.query("INSERT INTO durable_write_migrations VALUES (?)").run(`cache-ledger:${writeScope}:${resolve(cachePath)}`);
+    }
+  }).immediate();
   const views = viewRepository(db, () => changed("views"));
   db.run(`CREATE TABLE IF NOT EXISTS user_data_migrations (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS user_state (
@@ -57,6 +80,7 @@ export function openUserData(path: string, cachePath: string, cache: Database, c
     return { modified, state: snapshot(ns) };
   });
   return {
+    db, ledger,
     views,
     async handle(req: Request, ns: string): Promise<Response> {
       if (req.method === "GET") return Response.json(snapshot(ns), { headers: { "Cache-Control": "no-store" } });

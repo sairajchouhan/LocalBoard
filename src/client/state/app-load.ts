@@ -228,7 +228,7 @@ async function loadApplication() {
     }, 30_000);
     startNavigation();
     window.addEventListener("beforeunload", (event) => {
-      // Jobs waiting on another tab's create are saved, and replayed by whichever tab sends that create.
+      // Only drafts not yet accepted by the server need an unload warning.
       if (!writesSettled()) {
         event.preventDefault();
         event.returnValue = "";

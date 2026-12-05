@@ -1,10 +1,13 @@
+import type { Database } from "bun:sqlite";
+import { isWriteOps } from "./write-request";
+import { createWriteJournal, WriteIdentityConflict } from "./write-journal";
 import type { BunRequest } from "bun";
 import type { AvailableBoardsResult } from "@/shared/available-board";
 import type { InboxFeed, InboxGroupPage, InboxItem, InboxNote } from "@/shared/inbox-model";
 import type { InboxContext } from "@/shared/inbox-context";
 import type { Board, JiraAttachment, JiraOptions, User } from "@/shared/issue-model";
 import { localApiRoutes, localOnly } from "@/shared/local-request";
-import type { Op } from "@/shared/jira-ops";
+import { isAppKey, type Op } from "@/shared/jira-ops";
 import type { PropertyPoll, ServerEvent } from "@/shared/property-poll";
 import { columnInScope, isBacklog } from "@/shared/view-model";
 import { ISSUE_STREAM_TYPE } from "@/shared/issue-boot";
@@ -146,6 +149,8 @@ export type RuntimeRoutesDeps<Index> = {
   views: {
     handle: (req: Request, namespace: string, id?: string) => Response | Promise<Response>;
   };
+  writeDb: Database;
+  writeScope: string;
   userData?: { handle: (req: Request, namespace: string) => Promise<Response> };
   boards: {
     list: () => Board[];
@@ -210,6 +215,35 @@ export type RuntimeRoutesDeps<Index> = {
 };
 
 export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
+  const journal = createWriteJournal({ db: deps.writeDb, scope: deps.writeScope, canWrite: deps.canWrite, execute: async (input, bytes) => {
+    if (input.kind === "ops") return deps.issues.applyOps(input.key, input.ops, input.board, input.settle, input.resend);
+    try {
+      const file = new File([new Uint8Array(bytes ?? [])], input.name, { type: input.type });
+      const made = await deps.issues.uploadAttachment(input.key, file, input.client);
+      return await completeUploadedAttachment({ key: input.key, file, made,
+        identify: deps.issues.media.identify, readIssueAttachments: deps.issues.readIssueAttachments });
+    } catch (error) { return deps.issues.uploadFailure(error); }
+  } });
+  const accepted = (id: string) => Response.json(journal.status(id) ?? { id }, { status: 202, headers: { "X-Localboard-Write": id, "Cache-Control": "no-store" } });
+  const writeId = (req: Request) => req.headers.get("X-Localboard-Write-Id") ?? crypto.randomUUID();
+  const submit = async (req: Request, id: string, input: Parameters<typeof journal.submit>[1], bytes?: Uint8Array) => {
+    if (!/^[a-zA-Z0-9:_-]{1,160}$/.test(id)) return Response.json({ error: "Invalid write ID." }, { status: 400 });
+    try {
+      journal.submit(id, input, bytes);
+      if (req.headers.has("X-Localboard-Write-Id")) return accepted(id);
+      // An already-open older client or a simple HTTP caller can await the same durable job.
+      deps.disableTimeout(req);
+      for (;;) {
+        const job = journal.status(id);
+        if (job?.state === "completed") return writeJsonResponse(job.result);
+        await Bun.sleep(250);
+      }
+    }
+    catch (error) {
+      if (error instanceof WriteIdentityConflict) return Response.json({ error: error.message }, { status: 409 });
+      throw error;
+    }
+  };
   const writable = <R extends Request>(handler: (req: R) => Response | Promise<Response>) =>
     localWritableOnly(deps.canWrite, handler);
 
@@ -518,6 +552,18 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         );
       }
     }),
+    "/api/writes": localOnly(() => Response.json(journal.pending(), { headers: { "Cache-Control": "no-store" } })),
+    "/api/writes/:id/request": localOnly((req: BunRequest<"/api/writes/:id/request">) => {
+      if (req.method !== "GET") return new Response(null, { status: 405 });
+      const input = journal.request(req.params.id);
+      return input ? Response.json(input, { headers: { "Cache-Control": "no-store" } }) : new Response(null, { status: 404 });
+    }),
+    "/api/writes/:id": localOnly((req: BunRequest<"/api/writes/:id">) => {
+      if (req.method !== "GET") return new Response(null, { status: 405 });
+      const job = journal.status(req.params.id);
+      if (!job) return Response.json({ error: "No such write." }, { status: 404 });
+      return job.state === "pending" ? accepted(job.id) : writeJsonResponse(job.result);
+    }),
     "/api/issues/:key/ops": {
       POST: writable(async (req: BunRequest<"/api/issues/:key/ops">) => {
         let body: { ops: unknown; board?: unknown; settle?: unknown; resend?: unknown };
@@ -526,16 +572,15 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         } catch {
           return Response.json({ error: "Invalid request" }, { status: 400 });
         }
-        if (!Array.isArray(body.ops))
+        if (!isWriteOps(body.ops) || (body.ops[0]?.op === "create" && !isAppKey(req.params.key)))
           return Response.json({ error: "Invalid request" }, { status: 400 });
-        const result = await deps.issues.applyOps(
-          req.params.key,
-          body.ops as Op[],
-          typeof body.board === "number" ? body.board : undefined,
-          body.settle !== false,
-          body.resend === true,
-        );
-        return writeJsonResponse(result);
+        if (!body.ops.length) return writeJsonResponse(await deps.issues.applyOps(req.params.key, [], typeof body.board === "number" ? body.board : undefined));
+        const id = writeId(req);
+        const ops = body.ops.map((op, index) =>
+          (op.op === "create" || op.op === "comment") && !op.client ? { ...op, client: `request:${id}:${index}` } : op);
+        return submit(req, id, { kind: "ops", key: req.params.key, ops,
+          ...(typeof body.board === "number" ? { board: body.board } : {}),
+          settle: body.settle !== false, resend: body.resend === true });
       }),
     },
     "/api/issues/:key/attachments": {
@@ -544,29 +589,18 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
           file = form?.get("file"),
           client = form?.get("client");
         if (!(file instanceof File)) return Response.json({ error: "Choose a file." }, { status: 400 });
-        try {
-          const made = await deps.issues.uploadAttachment(
-            req.params.key,
-            file,
-            typeof client === "string" && client ? client : undefined,
-          );
-          return Response.json(
-            await completeUploadedAttachment({
-              key: req.params.key,
-              file,
-              made,
-              identify: deps.issues.media.identify,
-              readIssueAttachments: deps.issues.readIssueAttachments,
-            }),
-          );
-        } catch (e) {
-          return writeJsonResponse(deps.issues.uploadFailure(e));
-        }
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const id = writeId(req);
+        return submit(req, id, { kind: "upload", key: req.params.key, name: file.name, type: file.type,
+          client: typeof client === "string" && client ? client : id,
+          digest: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") }, bytes);
       }),
     },
     // The attachment an upload made, by the app's id for it, so a cut-off draft upload is removed by id, never guessed (R2-comments-D5).
     "/api/uploads/:client": localOnly((req: BunRequest<"/api/uploads/:client">) => {
       // No id yet: the upload was sent and its answer hasn't come (or was lost).
+      const queued = journal.pending().some(job => job.input.kind === "upload" && job.input.client === req.params.client);
+      if (queued) return Response.json({ pending: true });
       const made = deps.issues.uploadRecord(req.params.client);
       return made
         ? Response.json(

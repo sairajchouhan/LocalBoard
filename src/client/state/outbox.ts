@@ -1,21 +1,11 @@
 import { type Full, type Issue } from "@/shared/issue-model";
-import { DESCRIPTION_CONFLICT, mergeOps, opsFor, renameCommentIds, namesKey, renameIds, type Op, type Side } from "@/shared/jira-ops";
+import { DESCRIPTION_CONFLICT, mergeOps, opsFor, renameCommentIds, renameIds, type Op, type Side } from "@/shared/jira-ops";
 import { assertNever, classifyWriteResponse } from "@/shared/write-transport";
 import { NoAnswer, Unreachable, withoutLocalMedia } from "./jira-media";
-import type { LocalChange } from "./local-data";
 
 
-/**
- * The Jira write outbox: the user's edits that Jira doesn't have yet.
- *
- * Changes go in (`queue`, then `flush`); the outbox turns them into one job per issue, merges a job's later edits into it
- * while it waits, orders creates before the writes that name them, holds the rest of a burst of status changes and
- * comment deletes, sends one job at a time, retries what Jira couldn't settle with backoff, follows new issues to the keys
- * Jira gives them, and waits for (or takes over) issues other tabs are creating. What happens comes out through `OutboxEvents`.
- *
- * Seams: the server's write route, time, and the saved data and lock this browser's tabs share are passed in
- * (`OutboxPorts`). The store passes the browser's; tests pass fakes.
- */
+/** Browser submission staging. Merges optimistic edits, preserves the undo window and prepares local files.
+ * After the server acknowledges a request, its durable journal owns retries; this module only follows the receipt. */
 
 /** `hold`: a status change made soon after the issue's last waits until then, so the rest of a burst reaches Jira as one
  *  transition (R2-issue-fields-D13). */
@@ -25,6 +15,10 @@ type Job = {
   board?: number;
   ops: Op[];
   started?: boolean;
+  accepted?: boolean;
+  receiving?: boolean;
+  response?: Response;
+  requestId?: string;
   cancelled?: boolean;
   hold?: number;
   /** Jira couldn't tell yet whether an earlier send went through: tries so far, and when to send it again. */
@@ -55,10 +49,11 @@ export type Answer = {
   created: Map<string, string>;
   refused: boolean;
   describes: boolean;
+  requestId?: string;
 };
 export type OutboxPorts = {
   /** `POST /api/issues/:key/ops`. Rejects when the server can't be reached; a 503 means Jira couldn't settle the write yet. */
-  post(key: string, body: object): Promise<Response>;
+  post(key: string, body: object, accepted?: () => void): Promise<Response>;
   /** Uploads the files a job places and returns the ops to send (jira-media's prepareOps). Rejects with `Unreachable` when
    *  the server can't be reached, with `NoAnswer` when Jira didn't answer an upload, and with any other error when a file
    *  can't be sent (Jira refused it). */
@@ -70,23 +65,7 @@ export type OutboxPorts = {
     setTimeout(fn: () => void, ms: number): unknown;
     clearTimeout(timer: unknown): void;
   };
-  tabs: {
-    /** This tab, as saved changes and tab locks name it. */
-    id: string;
-    /** The saved data every tab shares; undefined when there is none. */
-    stored(): Promise<{ keys: Record<string, string>; created: Set<string> } | undefined>;
-    /** Saves this tab's own edits, and waits for the save. */
-    save(): Promise<void>;
-    /** Runs `fn` holding the browser-wide outbox lock, with the ids of the tabs still open. Absent without Web Locks. */
-    exclusive?: (fn: (live: Set<string>) => Promise<void>) => Promise<void>;
-    /** Resolves once `tab` has closed (its tab lock is free). Absent without Web Locks. */
-    closed?: (tab: string) => Promise<unknown>;
-    /** Takes the saved changes of closed tabs (`only` these keys) for this tab; returns the keys taken and the saved changes. */
-    claim(
-      live: Set<string>,
-      only?: Set<string>,
-    ): Promise<{ claimed: Set<string>; changes: LocalChange[] }>;
-  };
+
 };
 export type OutboxEvents = {
   /** The number of queued writes changed. */
@@ -99,13 +78,10 @@ export type OutboxEvents = {
   retrying(key: string, text: string, shown: boolean): void;
   /** A job of only attachment changes left nothing to send: its files were uploaded before they were placed. */
   uploadsOnly(key: string): void;
-  answered(answer: Answer): void;
+  answered(answer: Answer): void | Promise<void>;
   /** Another tab saved the Jira key of an issue it created. */
   moved(from: string, to: string): void;
-  /** Another tab discarded an issue it was creating (or Jira refused it): its edits here go with it. */
-  discarded(key: string, edited: boolean): void;
-  /** A closed tab's create, now this tab's to send: show the saved copy and `queue` it. */
-  takeOver(change: LocalChange): void;
+
 };
 
 // ponytail: fixed backoff (5 s doubling to 1 min) and error after 4 tries; tune if outages need other pacing.
@@ -121,9 +97,9 @@ const STATUS_HOLD = 400;
  */
 const COMMENT_UNDO_WINDOW = 8000;
 
-// ponytail: the outbox lives in memory; closing the tab with writes pending is guarded by beforeunload only.
+// Unsubmitted drafts are guarded on unload; accepted requests no longer depend on this window.
 export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
-  const { clock, tabs } = ports;
+  const { clock } = ports;
   const sleep = (ms: number) => new Promise<void>((resolve) => clock.setTimeout(resolve, ms));
   const outbox: Job[] = [];
   /** App ids (new issue keys, new comment ids) that Jira has since replaced. Kept apart: comment ids are plain numbers. */
@@ -132,27 +108,10 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
   const heldDeletes = new Map<string, unknown>();
   /** When each issue's status last changed, to tell a burst's later changes from a lone one. */
   const statusChanged = new Map<string, number>();
-  /** Which open tab sends each saved change (absent: this tab). */
-  const owners = new Map<string, string>();
-  /** Issues another open tab made and is still creating in Jira, with that tab's id: edits here wait for the Jira key it gets. */
-  const othersCreating = new Map<string, string>();
-  /** Tabs whose close this tab waits for, to send what they leave. */
-  const watched = new Set<string>();
   const currentKey = (key: string) => jiraKeys.get(key) ?? key;
   const drop = (key: string) => {
     for (let i = outbox.length - 1; i >= 0; i--) if (outbox[i]!.key === key) outbox.splice(i, 1);
   };
-
-  function discardCreate(key: string) {
-    if (!othersCreating.has(key)) return;
-    const edited = outbox.some(job => job.key === key);
-    othersCreating.delete(key);
-    owners.delete(key);
-    drop(key);
-    events.discarded(key, edited);
-    events.pending(outbox.length);
-    if (!othersCreating.size) events.status("");
-  }
 
   function holdCommentDeletes(key: string, board: number | undefined, ops: Op[]): Op[] {
     return ops.filter((op) => {
@@ -175,13 +134,6 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     });
   }
 
-  /** Whether `job` is for, or names, an issue another tab is still creating in Jira. */
-  const waitsForCreate = (job: Job) =>
-    othersCreating.size > 0 &&
-    [...othersCreating.keys()].some(
-      (key) => currentKey(job.key) === key || namesKey(job.ops, key),
-    );
-
   function learnKeys(keys: Record<string, string> = {}) {
     let learned = false;
     for (const [from, to] of Object.entries(keys))
@@ -193,63 +145,6 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     return learned;
   }
 
-  /**
-   * Waits for the tabs creating issues this tab's jobs name: takes up the Jira keys they saved; sends a create itself once
-   * its tab has closed; and lets go of an issue its tab discarded (sync check 7, sync review 3).
-   */
-  async function waitForCreators() {
-    const stored = await tabs.stored().catch(() => undefined);
-    if (!stored) {
-      othersCreating.clear();
-      return;
-    }
-    learnKeys(stored.keys);
-    for (const key of othersCreating.keys())
-      if (jiraKeys.has(key)) othersCreating.delete(key);
-      else if (!stored.created.has(key)) {
-        // Discarded in the tab that made it (or Jira refused the create): its edits here go with it.
-        discardCreate(key);
-      }
-    if (othersCreating.size && tabs.exclusive) {
-      // This tab's own edits go into the saved copy first, so a create sent from that copy carries them.
-      await tabs.save();
-      await tabs.exclusive(async (live) => {
-        const orphaned = new Set(
-          [...othersCreating].flatMap(([key, tab]) => (live.has(tab) ? [] : [key])),
-        );
-        if (!orphaned.size) return;
-        // Its tab closed before Jira had it. Exactly one open tab claims it and sends the create (sync review 2-3).
-        const { claimed, changes } = await tabs.claim(live, orphaned);
-        for (const key of orphaned) {
-          const change = changes.find((c) => c.key === key);
-          if (!claimed.has(key)) {
-            // Another open tab claimed it: wait for that tab's create instead.
-            if (change?.tab) othersCreating.set(key, change.tab);
-            continue;
-          }
-          owners.delete(key);
-          othersCreating.delete(key);
-          drop(key);
-          if (!change?.issue) continue;
-          // The saved copy merges every tab's edits: the create carries them all, and this tab shows it. The create's
-          // client id is the issue's, so if the closed tab's send did reach Jira this one gets the same issue back.
-          events.takeOver(change);
-          // First: jobs waiting on it (links, parents, ranks naming it) must find its Jira key (sync review 2-5).
-          const index = outbox.findIndex((job) => job.key === key && job.ops[0]?.op === "create");
-          if (index > 0) outbox.unshift(...outbox.splice(index, 1));
-        }
-      });
-    }
-    events.pending(outbox.length);
-    if (othersCreating.size) {
-      events.status(
-        `Waiting for another tab to create ${[...othersCreating.keys()].join(", ")} in Jira…`,
-      );
-      await sleep(1000);
-    }
-  }
-
-  /** Ends the wait before resending to a server that couldn't be reached (the browser is back online). */
   let reconnect: (() => void) | undefined;
   /** An unreachable server means nothing reached Jira: the same send goes again until it answers, every 5 s or as soon as
    *  `retryNow` says the connection is back. Any other failure rejects. */
@@ -295,21 +190,18 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     flushing = true;
     try {
       while (outbox.length) {
-        // A job for an issue another tab is still creating waits for its Jira key; one Jira couldn't settle yet waits for
-        // its retry, and one placing a file still uploading here waits for the upload; each holds its issue's later jobs
-        // behind it. Every other issue's jobs go on (sync review 3, 3-2).
+        // A pending receipt, retry or file preparation holds only its own issue's later drafts.
         const now = clock.now(),
           cooling = new Set(
             outbox.flatMap((job) =>
-              job.retryAt! > now || ports.uploading?.(job.ops) ? [currentKey(job.key)] : [],
+              job.retryAt! > now || (job.receiving && !job.response) || ports.uploading?.(job.ops) ? [currentKey(job.key)] : [],
             ),
           );
         const index = outbox.findIndex(
-          (job) => !waitsForCreate(job) && !cooling.has(currentKey(job.key)),
+          (job) => !cooling.has(currentKey(job.key)),
         );
         if (index < 0) {
-          if (outbox.some(waitsForCreate)) await waitForCreators();
-          else {
+          {
             // The issue's later jobs, behind the one cooling, have no retry time of their own: they don't make the wait 0 ms.
             const next = Math.min(...outbox.map((job) => job.retryAt ?? Infinity));
             await new Promise<void>((resolve) => {
@@ -360,18 +252,21 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           });
         }
         // A cancelled job (Restore mirrored Jira version) stops retrying instead of sending discarded edits (R2-D3).
+        let acceptedSignal: (() => void) | undefined;
         const post = async (ops: Op[]) =>
           job.cancelled
             ? Response.json({})
             : ports.post(job.key, {
                 ops,
+                requestId: (job.requestId ??= crypto.randomUUID()),
+                ...(job.accepted ? { accepted: true } : {}),
                 board: job.board,
                 // A later write for this issue re-reads it anyway: don't wait for Jira's copy twice (R2-create-D2).
                 ...(ops.length && outbox.some((other) => other !== job && other.key === job.key)
                   ? { settle: false }
                   : {}),
                 ...(job.tries ? { resend: true } : {}),
-              }).catch((cause) => {
+              }, () => { job.accepted = true; acceptedSignal?.(); }).catch((cause) => {
                 throw new Unreachable(cause);
               });
         // Jira didn't answer, or can't tell yet whether an earlier send went through. The same job (same client ids) goes
@@ -384,7 +279,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
         let result: WriteResult, ops: Op[] | undefined;
         try {
           // A server that can't be reached got none of the files: they go again, as a write to it does.
-          ops = await reach(job.key, () => (job.cancelled ? Promise.resolve(job.ops) : ports.prepare(job.key, job.ops)));
+          ops = job.response ? job.ops : await reach(job.key, () => (job.cancelled || job.accepted ? Promise.resolve(job.ops) : ports.prepare(job.key, job.ops)));
         } catch (e) {
           // Jira didn't answer an upload, so it may have the file: the job goes again, and the server matches it.
           if (e instanceof NoAnswer) {
@@ -411,7 +306,20 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
         }
         if (ops) {
           const prepared = ops;
-          const response = await reach(job.key, () => post(prepared));
+          let response = job.response;
+          if (!response) {
+            const accepted = new Promise<null>(resolve => { acceptedSignal = () => resolve(null); });
+            const answer = reach(job.key, () => post(prepared));
+            const first = await Promise.race([answer, accepted]);
+            if (first === null) {
+              job.receiving = true;
+              void answer.then(result => { job.response = result; flush(); });
+              continue;
+            }
+            response = first;
+          }
+          job.receiving = false;
+          job.response = undefined;
           const outcome = await classifyWriteResponse<WriteResult>(
             response,
             `Server returned ${response.status}`,
@@ -459,13 +367,14 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
                 return Object.keys(fields).length ? [{ op: "fields", fields }] : [];
               });
         answers.set(currentKey(job.key), (answers.get(currentKey(job.key)) ?? 0) + 1);
-        events.answered({
+        await events.answered({
           key: job.key,
           ops: job.ops,
           result: result!,
           created,
           refused,
           describes,
+          requestId: job.requestId,
         });
         for (const key of result!.unsettled ?? [])
           void reread(key, key === currentKey(job.key) ? job.board : undefined);
@@ -480,38 +389,18 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     void run();
   }
 
-  let retryClaim: unknown;
-  async function claimClosed<T>(
-    prepare: (live: Set<string>) => Promise<T>,
-    adopt: (claimed: Set<string>, changes: LocalChange[], baseline: T) => Promise<void>,
-  ): Promise<void> {
-    clock.clearTimeout(retryClaim);
-    let retry = false;
-    await tabs.exclusive!(async (live) => {
-      // Read before transferring durable ownership. A failed read leaves the edits available to any open tab.
-      const prepared = await prepare(live).then((value) => ({ value }), () => undefined);
-      if (!prepared) {
-        retry = true;
-        return;
-      }
-      const { claimed, changes } = await tabs.claim(live);
-      await adopt(claimed, changes, prepared.value);
-    });
-    if (retry) {
-      retryClaim = clock.setTimeout(() => void claimClosed(prepare, adopt), UNREACHABLE_WAIT);
-      return;
-    }
-    // A tab that still looks open may be the page a reload replaced, letting go of its lock a moment after this page
-    // claimed: once it closes, what it saved is this tab's to send, not left until the next load (R3-relations-D2).
-    if (tabs.closed)
-      for (const tab of new Set(owners.values()))
-        if (tab !== tabs.id && !watched.has(tab)) {
-          watched.add(tab);
-          void tabs.closed(tab).then(() => claimClosed(prepare, adopt));
-        }
-  }
-
   return {
+    restore(requestId: string, key: string, ops: Op[], board?: number) {
+      if (outbox.some(job => job.requestId === requestId)) return;
+      outbox.push({ key, ops, board, requestId, accepted: true, started: true });
+    },
+    enqueue(key: string, ops: Op[]) {
+      if (!ops.length) return;
+      const waiting = outbox.findLast(job => job.key === key && !job.started && !job.accepted);
+      if (waiting) waiting.ops = mergeOps(waiting.ops, ops);
+      else outbox.push({ key, ops });
+      flush();
+    },
     /** The connection is back: a write waiting to resend to an unreachable server goes now. */
     retryNow: () => reconnect?.(),
     /**
@@ -553,12 +442,11 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           afterCreate = outbox.some(
             (job) => job.key !== key && job.ops[0]?.op === "create" && text.includes(`"${job.key}"`),
           );
-        // A create never folds into an earlier job: one taken over from a closed tab finds this tab's edits of the issue
-        // already queued, and Jira must make the issue before they run.
+        // Creates stay separate and precede the drafts that reference their local key.
         const create = ops[0]?.op === "create";
         const waiting = afterCreate || create
           ? undefined
-          : outbox.findLast((job) => job.key === key && !job.started);
+          : outbox.findLast((job) => job.key === key && !job.started && !job.accepted);
         // A status change goes at once, as Linear's does; one soon after the issue's last waits for the rest of the burst.
         const status = ops.some((op) => op.op === "status"),
           last = statusChanged.get(key),
@@ -571,8 +459,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           if (!waiting.ops.length) outbox.splice(outbox.indexOf(waiting), 1);
         } else {
           const job = { key, board, ops, ...(hold ? { hold } : {}) };
-          // A create queued late (taken over from a closed tab) goes before the queued jobs for or naming it, so they get its
-          // Jira key (BJ-19).
+          // A late create precedes drafts that reference its local key.
           const naming = create
             ? outbox.findIndex(
                 (other) =>
@@ -586,7 +473,6 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
       return jobs.flatMap(({ key }) => (outbox.some((job) => job.key === key) ? [] : [key]));
     },
     flush,
-    discardCreate,
     /** Queued writes, including one being sent. */
     pending: () => outbox.length,
     /** Whether a write for `key` is queued or being sent. */
@@ -596,19 +482,21 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     /** Whether a create is queued or being sent. */
     creating: () => outbox.some((job) => job.ops[0]?.op === "create"),
     /** Whether closing the tab now would lose a write: one this tab must send, or a comment delete still held for undo.
-     *  Jobs waiting on another tab's create are saved, and replayed by whichever tab sends that create. */
-    unsent: () => outbox.some((job) => !waitsForCreate(job)) || heldDeletes.size > 0,
+     *  Accepted requests continue on the server. */
+    unsent: () => outbox.some((job) => !job.accepted) || heldDeletes.size > 0,
     /** Whether the comment's delete waits out the undo window (not in Jira yet). */
     holdsDelete: (id: string) => heldDeletes.has(id),
     holdsDeletes: () => heldDeletes.size > 0,
     /** Drops the issue's queued writes; one already being sent stops retrying (an unreachable server never got it). */
     cancel(key: string) {
+      if (outbox.some(job => job.key === key && job.accepted)) return false;
       for (let i = outbox.length - 1; i >= 0; i--)
         if (outbox[i]!.key === key) {
           if (outbox[i]!.started) outbox[i]!.cancelled = true;
           else outbox.splice(i, 1);
         }
       events.pending(outbox.length);
+      return true;
     },
     /** Moves queued writes from an issue's app key to its Jira key. */
     rename(from: string, to: string) {
@@ -633,33 +521,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
     },
     /** Takes up key moves another tab saved (`moved` fires for each new one). Returns whether any was new. */
     learnKeys,
-    /** The tab that sends `key`'s saved change. */
-    tab: (key: string) => owners.get(key) ?? tabs.id,
-    /** Edited here: this tab sends the change now. An issue another tab is creating stays that tab's to send, so two
-     *  editing tabs never wait on each other (sync review 2-3). */
-    touch(...keys: string[]) {
-      for (const key of keys) if (!othersCreating.has(key)) owners.delete(key);
-    },
-    /** A saved change belongs to `tab`; `created`: that tab is creating the issue in Jira. */
-    own(key: string, tab: string, created: boolean) {
-      owners.set(key, tab);
-      if (created) othersCreating.set(key, tab);
-    },
-    /** This tab takes the change over. */
-    release(key: string) {
-      owners.delete(key);
-      othersCreating.delete(key);
-    },
-    /** Forgets every tab's claim; `othersOnly` keeps which tab sends what. */
-    reset(othersOnly = false) {
-      othersCreating.clear();
-      if (!othersOnly) {
-        owners.clear();
-        clock.clearTimeout(retryClaim);
-      }
-    },
-    /** Under the outbox lock, reads a baseline, then adopts the saved changes of tabs that have closed. */
-    claimClosed,
+
   };
 }
 export type Outbox = ReturnType<typeof createOutbox>;

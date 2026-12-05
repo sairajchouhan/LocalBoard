@@ -2,7 +2,7 @@
  *  An instance is a folder holding everything one Jira site and account needs: `settings.json` (site, boards, the edits
  *  switch), `user.db` and `cache.db`; its Jira token lives in the Keychain on macOS (or `credentials.env` elsewhere).
  *  A name is `instances/<name>`; anything with a `/` is a folder path.
- *  `start` builds the instance to `dist/<folder name>` and runs it in production; `dev` runs it with hot reload; `setup`
+ *  `start` builds the instance to `dist/<folder name>` and runs it in production; `dev` restarts its backend on source changes; `setup`
  *  makes the folder and connects it to Jira. The shell's env still lands on top, so `PORT=3031 bun start personal` moves
  *  the port. `LOCALBOARD_DIST` moves the build, so a second copy of an instance doesn't overwrite the one already running. */
 import { mkdirSync, readdirSync, statSync } from "node:fs";
@@ -64,6 +64,6 @@ const code =
     ? (await run([process.execPath, "scripts/build-server.ts", "src/server/index.ts", out])) ||
       (await run([process.execPath, path.join(out, "index.js")], { NODE_ENV: "production" }))
     : command === "dev"
-      ? await run([process.execPath, "--hot", "src/server/index.ts"])
+      ? await run([process.execPath, "--watch", "src/server/index.ts"], { NODE_ENV: "development" })
       : await run([process.execPath, "scripts/setup.ts", ...rest]);
 process.exit(code);

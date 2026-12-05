@@ -39,7 +39,7 @@ export type LocalChange = {
   issueFields: IssueField[];
   fullFields: FullEditableField[];
   created: boolean;
-  /** The tab that sends this change to Jira; a change whose tab has closed is replayed by the next tab to load. */
+  /** Original editor identity, retained when importing older browser data. Writes are owned by the server. */
   tab?: string;
 };
 export type LocalState = {
@@ -474,7 +474,6 @@ export class LocalDatabase {
   /** This tab's changes as of its last load or save: the common base for merging with other tabs. */
   private base = new Map<string, LocalChange>();
   /** The base as of each `stored` read, for merging that read later (`merged`). */
-  private readBases = new WeakMap<LocalChange[], Map<string, LocalChange>>();
   /** The key moves (app key → Jira key) as of this tab's last load or save. */
   moved: Record<string, string> = {};
   private constructor(private db: IDBDatabase) {}
@@ -544,11 +543,6 @@ export class LocalDatabase {
       }
     return missing;
   }
-  /** `stored` (changes `stored()` read) merged with `mine` as a save then would have merged them: what this tab changed
-   *  since stays, a save of its own landing meanwhile included. */
-  merged(mine: LocalChange[], stored: LocalChange[]) {
-    return mergeChanges(this.readBases.get(stored) ?? this.base, mine, stored, this.moved);
-  }
   /** Writes `state`, merged with whatever other tabs saved since this tab's last load or save (see mergeChanges), so no tab's write is lost (R2-issue-fields-D1). This tab's undo history wins. Returns the sequence written; `moved` then holds the key moves. */
   async save(state: LocalState): Promise<number> {
     if (!this.writable)
@@ -590,25 +584,6 @@ export class LocalDatabase {
       throw error;
     }
   }
-  /** The key moves other tabs saved: app key → Jira key. */
-  /** The saved key moves (app key → Jira key), and the keys of saved issues made here that Jira doesn't have yet. */
-  async stored(): Promise<{
-    keys: Record<string, string>;
-    created: Set<string>;
-    changes: LocalChange[];
-  }> {
-    const tx = this.db.transaction("state", "readonly"),
-      done = completed(tx),
-      [raw] = await Promise.all([request(tx.objectStore("state").get("workspace")), done]),
-      { state } = parseLocalState(raw);
-    this.readBases.set(state.changes, this.base);
-    await this.relink(state.changes.map((change) => change.issue));
-    return {
-      keys: state.keys ?? {},
-      created: new Set(state.changes.filter((c) => c.created).map((c) => c.key)),
-      changes: state.changes,
-    };
-  }
   /**
    * Reserves `count` local numbers (for PREFIX-NEWn keys and local comment ids) above `floor`, in one readwrite
    * transaction, which IndexedDB runs one at a time across tabs: no two tabs get the same number (sync review 2).
@@ -623,43 +598,6 @@ export class LocalDatabase {
     store.put(first + count - 1, "numbers");
     await done;
     return first;
-  }
-  /** Takes over changes whose tab is no longer open (`live` lists the open ones), so exactly one tab replays each, or
-   * only those of `only`. Returns their keys. */
-  async claim(
-    tab: string,
-    live: ReadonlySet<string>,
-    only?: ReadonlySet<string>,
-  ): Promise<Set<string>> {
-    const tx = this.db.transaction("state", "readwrite"),
-      done = completed(tx),
-      store = tx.objectStore("state"),
-      current = await request(store.get("workspace")),
-      claimed = new Set<string>();
-    if (object(current) && current.version === 1 && Array.isArray(current.changes)) {
-      for (const change of current.changes)
-        if (
-          object(change) &&
-          (!only || only.has(change.key as string)) &&
-          // Already this tab's (it edited the issue): taking it over is this tab's to do.
-          (typeof change.tab !== "string" ||
-            !live.has(change.tab) ||
-            (!!only && change.tab === tab))
-        ) {
-          change.tab = tab;
-          claimed.add(change.key);
-        }
-      if (claimed.size)
-        store.put(
-          {
-            ...current,
-            revision: (Number.isSafeInteger(current.revision) ? current.revision : 0) + 1,
-          },
-          "workspace",
-        );
-    }
-    await done;
-    return claimed;
   }
   async addFiles(files: File[]): Promise<NonNullable<Issue["attachments"]>> {
     if (!this.writable) throw new Error("Local storage is read-only");

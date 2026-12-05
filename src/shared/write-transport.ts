@@ -53,8 +53,29 @@ export async function fetchWriteEndpoint(
   url: string,
   init: RequestInit,
   fetchFn: typeof fetch = fetch,
+  onAccepted?: () => void,
 ): Promise<Response> {
-  return fetchFn(url, init);
+  const headers = new Headers(init.headers);
+  if (!headers.has("X-Localboard-Write-Id")) headers.set("X-Localboard-Write-Id", crypto.randomUUID());
+  let response = await fetchFn(url, { ...init, headers });
+  const id = response.status === 202 ? response.headers.get("X-Localboard-Write") : null;
+  if (!id) return response;
+  if (!/^[a-zA-Z0-9:_-]{1,160}$/.test(id)) throw new Error("Invalid server write receipt.");
+  onAccepted?.();
+  const statusURL = url.replace(/\/issues\/[^/]+\/(?:ops|attachments)(?:\?.*)?$/, `/writes/${encodeURIComponent(id)}`);
+  if (statusURL === url) throw new Error("Invalid write status route.");
+  return pollWriteReceipt(statusURL, fetchFn);
+}
+
+export async function pollWriteReceipt(statusURL: string, fetchFn: typeof fetch = fetch): Promise<Response> {
+  // After durable acceptance, reconnect by receipt. Never resend the mutation or call it refused on a network failure.
+  for (;;) {
+    try {
+      const response = await fetchFn(statusURL, { cache: "no-store" });
+      if (response.status !== 202 && response.status !== 503) return response;
+    } catch { /* The server still owns this write after a restart. */ }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
 }
 
 export async function sendWriteRequest<T>(
@@ -64,12 +85,13 @@ export async function sendWriteRequest<T>(
     fallbackError?: string;
     fetchFn?: typeof fetch;
     ignoreUnreachable?: () => boolean;
+    onAccepted?: () => void;
   } = {},
 ): Promise<WriteTransportOutcome<T>> {
   const { fallbackError = "Jira refused", fetchFn = fetch, ignoreUnreachable } = options;
   let response: Response;
   try {
-    response = await fetchWriteEndpoint(url, init, fetchFn);
+    response = await fetchWriteEndpoint(url, init, fetchFn, options.onAccepted);
   } catch (cause) {
     if (ignoreUnreachable?.()) return new Promise<never>(() => {});
     return {

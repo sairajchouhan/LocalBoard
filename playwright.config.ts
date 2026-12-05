@@ -17,6 +17,7 @@ const webkitSpecs = [
   "inbox-layout-shift.e2e.ts",
   "setup-wizard.e2e.ts",
   "profiles.e2e.ts",
+  "server-writes.e2e.ts",
 ];
 
 /** WebKit is opt-in: it renders the desktop shell, so it is proven on `webkitSpecs` alone (`bun run e2e:webkit`).

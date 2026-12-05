@@ -1,48 +1,28 @@
-import { fetchWriteEndpoint } from "@/shared/write-transport";
-import { apiURL, profileKey } from "@/client/lib/profile";
+import { pollWriteReceipt, fetchWriteEndpoint } from "@/shared/write-transport";
+import { apiURL, fetchApi } from "@/client/lib/profile";
 import { prepareOps, uploadingIn } from "./jira-media";
-import { claimChanges, flushLocalChanges, queueSave, storedChanges } from "./local-database";
 import { createOutbox, type OutboxEvents } from "./outbox";
+import type { Op } from "@/shared/jira-ops";
 import { get, set } from "./store";
+import { forgetWriteReceipt, rememberWriteReceipt, writeReceiptIds, writeStatusURL } from "./write-receipts";
 
-const tabId = crypto.randomUUID(),
-  TAB_LOCK = `${profileKey("localboard-tab")}:`;
-/** Held while this tab is open, so other tabs know its saved changes are still being sent. */
-let tabLock: Promise<void> | undefined;
-/** Claims the saved changes of closed tabs and sends them (set once loaded, on a writable site with Web Locks). */
-let takeOverClosed: (() => Promise<void>) | undefined;
-// A closing tab says goodbye, so an open tab sends what it left unsent (a create still on its way) at once, not at its
-// next load. Its lock goes with the tab: waiting for it means the claim sees the tab closed (BJ-19).
-const tabChannel =
-  typeof window !== "undefined" && typeof BroadcastChannel === "function"
-    ? new BroadcastChannel(profileKey("localboard-tabs"))
-    : undefined;
-tabChannel?.addEventListener("message", ({ data }) => {
-  if (typeof data?.discarded === "string") writes.discardCreate(data.discarded);
-  const takeOver = takeOverClosed;
-  if (typeof data?.closed === "string" && takeOver)
-    void navigator.locks.request(TAB_LOCK + data.closed, () => {}).then(takeOver);
-});
-if (tabChannel)
-  window.addEventListener("pagehide", (event) => {
-    if (!event.persisted) tabChannel.postMessage({ closed: tabId });
-  });
-const holdTabLock = () =>
-  (tabLock ??= new Promise((resolve) =>
-    navigator.locks.request(TAB_LOCK + tabId, () => (resolve(), new Promise(() => {}))),
-  ));
-type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved" | "discarded" | "takeOver">;
-let issueEffects: IssueWriteEffects;
+const tabId = crypto.randomUUID();
+type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved">;
+let issueEffects: IssueWriteEffects & { beforeRecovered: (answer: import("./outbox").Answer) => Promise<void> };
+const recovering = new Map<string, string>();
 
 const UNREACHABLE = "Can't reach the localboard server. Retrying…";
 const writes = createOutbox(
   {
-    post: (key, body) =>
-      fetchWriteEndpoint(apiURL(`/api/issues/${encodeURIComponent(key)}/ops`), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+    post: (key, body, accepted) => {
+      const id = "requestId" in body && typeof body.requestId === "string" ? body.requestId : undefined;
+      if (id) rememberWriteReceipt(id);
+      if (id && "accepted" in body && body.accepted === true) { accepted?.(); return pollWriteReceipt(writeStatusURL(id)); }
+      return fetchWriteEndpoint(apiURL(`/api/issues/${encodeURIComponent(key)}/ops`), {
+        method: "POST", headers: { "Content-Type": "application/json", ...(id ? { "X-Localboard-Write-Id": id } : {}) },
         body: JSON.stringify(body),
-      }),
+      }, fetch, accepted);
+    },
     prepare: (key, ops) => prepareOps(key, ops),
     uploading: (ops) => uploadingIn(ops),
     clock: {
@@ -50,28 +30,7 @@ const writes = createOutbox(
       setTimeout: (fn, ms) => setTimeout(fn, ms),
       clearTimeout: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
     },
-    tabs: {
-      id: tabId,
-      stored: () => storedChanges(),
-      save: () => (queueSave(), flushLocalChanges()),
-      ...(typeof navigator !== "undefined" && navigator.locks
-        ? {
-            exclusive: (fn: (live: Set<string>) => Promise<void>) =>
-              navigator.locks.request(profileKey("localboard-outbox"), async () => {
-                const held = (await navigator.locks.query()).held ?? [];
-                await fn(
-                  new Set(
-                    held.flatMap((l) =>
-                      l.name?.startsWith(TAB_LOCK) ? [l.name.slice(TAB_LOCK.length)] : [],
-                    ),
-                  ),
-                );
-              }),
-            closed: (tab: string) => navigator.locks.request(TAB_LOCK + tab, () => {}),
-          }
-        : {}),
-      claim: (live, only) => claimChanges(tabId, live, only),
-    },
+
   },
   {
     pending: (count) => set({ pendingWrites: count }),
@@ -87,28 +46,41 @@ const writes = createOutbox(
         ...(shown ? { writeError: { key, text, retrying: true } } : {}),
       }),
     uploadsOnly: (key) => issueEffects.uploadsOnly(key),
-    answered: (answer) => issueEffects.answered(answer),
+    answered: async (answer) => {
+      if (answer.requestId && recovering.delete(answer.requestId) &&
+        ![...recovering.values()].some(key => writes.currentKey(key) === writes.currentKey(answer.key)))
+        await issueEffects.beforeRecovered(answer);
+      issueEffects.answered(answer);
+    },
     moved: (from, to) => issueEffects.moved(from, to),
-    discarded: (key, edited) => issueEffects.discarded(key, edited),
-    takeOver: (change) => issueEffects.takeOver(change),
   },
 );
 
 // A queued write waiting on an unreachable server goes as soon as the browser is back online, not at its next 5 s try (R3-chrome-D2).
 if (typeof addEventListener === "function") addEventListener("online", () => {
   writes.retryNow();
-  void takeOverClosed?.();
 });
 
-export function connectBrowserOutbox(effects: IssueWriteEffects) {
+export function connectBrowserOutbox(effects: typeof issueEffects) {
   issueEffects = effects;
   return {
     writes,
-    holdTabLock,
-    setTabTakeover(takeOver: (() => Promise<void>) | undefined) {
-      takeOverClosed = takeOver;
+    async recoverWrites() {
+      const keys = new Set<string>();
+      // Receipts contain no operations. Reopen the server's immutable request even when its response was lost on reload.
+      for (const id of writeReceiptIds()) {
+        const response = await fetchApi(`/api/writes/${encodeURIComponent(id)}/request`);
+        if (response.status === 404) { forgetWriteReceipt(id); continue; }
+        if (!response.ok) throw new Error("Could not recover saved Jira writes.");
+        const input: { kind: string; key: string; ops?: Op[]; board?: number } = await response.json();
+        if (input.kind === "ops" && input.ops) {
+          keys.add(input.key); recovering.set(id, input.key);
+          writes.restore(id, input.key, input.ops, input.board);
+        }
+      }
+      return keys;
     },
-    broadcastDiscardedCreate: (key: string) => tabChannel?.postMessage({ discarded: key }),
+
   };
 }
 
@@ -119,7 +91,7 @@ export const {
   holdsDelete: holdsCommentDelete,
   holdsDeletes: holdsCommentDeletes,
   creating: creatingIssue,
-  tab: writeTab,
-  touch,
   retryNow: retryWritesNow,
 } = writes;
+
+export const draftEditorId = () => tabId;

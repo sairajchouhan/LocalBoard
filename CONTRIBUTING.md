@@ -8,23 +8,22 @@ You can develop and test almost everything against the built-in disposable fake 
 
 ```sh
 bun install
-bun scripts/fixture-server.ts
+FIXTURE_PORT=3200 bun scripts/fixture-server.ts
 ```
 
-Open http://127.0.0.1:4747 to drive the full app with synthetic fixture issues and zero external network calls.
+Open http://127.0.0.1:3200 to drive the full app with synthetic fixture issues and zero external network calls.
 
 ## Developing Against a Real Jira Sandbox
 
-1. Create a free personal Jira Cloud site (never test writes against a production/work Jira site).
-2. Run:
-   ```sh
-   bun run setup sandbox
-   bun run dev sandbox   # hot reload; always read-only (never writes to Jira)
-   ```
-3. To test production builds with writes enabled against your sandbox:
-   ```sh
-   bun start sandbox
-   ```
+Use the app's workspace menu to add a personal sandbox. Keep the work workspace read-only. All workspaces share the existing server; a sandbox does not need another port or process.
+
+For source development on macOS, stop the existing server in Rex before switching launch modes, then run in its Rex window:
+
+```sh
+bun run dev "$HOME/Library/Application Support/Localboard"
+```
+
+This mode restarts the backend on source changes and keeps Jira writes disabled. To test the production build, use `bun start` with the same home, then select the personal workspace. Existing named folders below `instances/` are legacy import sources, not new sandbox profiles. See [the architecture guide](./ARCHITECTURE.md).
 
 ## Checks Before Opening a PR
 

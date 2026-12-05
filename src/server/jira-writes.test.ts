@@ -1028,3 +1028,11 @@ test("deleting an issue names the sub-issues Jira deleted with it, so the tab dr
   expect(result.unsettled).toBe(undefined);
   refreshing = () => turn(() => undefined);
 });
+
+test("a replay whose fields and description Jira already applied settles without another PUT or a false base conflict", async () => {
+  const description = doc("Already saved");
+  answer = () => ({ fields: { summary: "Saved", description, labels: ["existing", "added"] } });
+  const result = await applyOps("K-1", [{ op: "fields", fields: { summary: "Saved", description, descriptionBase: "Old text", labelEdits: { add: ["added"], remove: ["gone"] } } }], undefined, false, true);
+  expect(result.error).toBeUndefined();
+  expect(calls.filter(call => call.startsWith("PUT"))).toEqual([]);
+});

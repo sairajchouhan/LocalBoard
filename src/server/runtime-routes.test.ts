@@ -15,7 +15,7 @@ function localRequest<T extends string = string>(
   params: Record<string, string> = {},
 ): BunRequest<T> {
   const req = new Request(`http://127.0.0.1:3002${path}`, {
-    headers: { host: "127.0.0.1:3002", origin: "http://127.0.0.1:3002", ...(init.headers as Record<string, string>) },
+    headers: { "X-Localboard-Write-Id": crypto.randomUUID(), host: "127.0.0.1:3002", origin: "http://127.0.0.1:3002", ...(init.headers as Record<string, string>) },
     ...init,
   });
   return Object.assign(req, { params }) as unknown as BunRequest<T>;
@@ -35,6 +35,8 @@ function crossOriginRequest<T extends string = string>(
 
 function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRoutesDeps<string> {
   return {
+    writeDb: new Database(":memory:"),
+    writeScope: "fixture",
     index: "index.html",
     site: () => "https://team.atlassian.net",
     canWrite: () => true,
@@ -105,6 +107,17 @@ function makeDeps(overrides: Partial<RuntimeRoutesDeps<string>> = {}): RuntimeRo
     smartLinkDetails: async () => null,
     ...overrides,
   };
+}
+
+async function completed(routes: ReturnType<typeof createRuntimeRoutes>, response: Response) {
+  if (response.status !== 202) return response;
+  const id = response.headers.get("X-Localboard-Write")!;
+  for (let n = 0; n < 100; n++) {
+    const result = await routes["/api/writes/:id"](localRequest(`/api/writes/${id}`, {}, { id }));
+    if (result.status !== 202) return result;
+    await Bun.sleep(2);
+  }
+  throw new Error("Write did not complete");
 }
 
 describe("createRuntimeRoutes", () => {
@@ -498,9 +511,11 @@ describe("createRuntimeRoutes", () => {
     const form = new FormData();
     form.append("file", new File([new Uint8Array([1, 2, 3])], "clip.png", { type: "image/png" }));
     form.append("client", "client-123");
-    const ok = await routes["/api/issues/:key/attachments"].POST(
+    const accepted = await routes["/api/issues/:key/attachments"].POST(
       localRequest("/api/issues/TEST-1/attachments", { method: "POST", body: form }, { key: "TEST-1" }),
     );
+    expect(accepted.status).toBe(202);
+    const ok = await completed(routes, accepted);
     expect(ok.status).toBe(200);
     expect(seenClients).toEqual(["client-123"]);
     expect(await ok.json()).toEqual({
@@ -522,7 +537,7 @@ describe("createRuntimeRoutes", () => {
     const retryMissingId = await routes["/api/issues/:key/attachments"].POST(
       localRequest("/api/issues/TEST-1/attachments", { method: "POST", body: missingForm }, { key: "TEST-1" }),
     );
-    expect(retryMissingId.status).toBe(503);
+    expect(retryMissingId.status).toBe(202);
 
     // Refused upload → 422.
     missingIssueId = false;
@@ -530,10 +545,11 @@ describe("createRuntimeRoutes", () => {
     const refusedForm = new FormData();
     refusedForm.append("file", new File(["abc"], "clip.txt", { type: "text/plain" }));
     const refused = await routes["/api/issues/:key/attachments"].POST(
-      localRequest("/api/issues/TEST-1/attachments", { method: "POST", body: refusedForm }, { key: "TEST-1" }),
+      localRequest("/api/issues/TEST-2/attachments", { method: "POST", body: refusedForm }, { key: "TEST-2" }),
     );
-    expect(refused.status).toBe(422);
-    expect(await refused.json()).toEqual({ error: "File is too large." });
+    const refusal = await completed(routes, refused);
+    expect(refusal.status).toBe(422);
+    expect(await refusal.json()).toEqual({ error: "File is too large." });
   });
 
   test("handles SSE events, upload ledger lookup, media method guard, and inbox kept 204", async () => {
@@ -625,4 +641,21 @@ describe("createRuntimeRoutes", () => {
     expect(resolved.status).toBe(200);
     expect(resolved.headers.get("Cache-Control")).toBe("private, no-store");
   });
+});
+
+test("journal APIs reject foreign origins, malformed operations and conflicting reuse of a receipt", async () => {
+  const routes = createRuntimeRoutes(makeDeps());
+  const submit = (ops: unknown) => routes["/api/issues/:key/ops"].POST(localRequest("/api/issues/TEST-1/ops", {
+    method: "POST", headers: { "X-Localboard-Write-Id": "one-request" }, body: JSON.stringify({ ops }),
+  }, { key: "TEST-1" }));
+  expect((await submit([{ op: "fields", fields: { priority: 42 } }])).status).toBe(400);
+  expect((await submit([{ op: "not-a-write" }])).status).toBe(400);
+  expect(await (await routes["/api/writes"](localRequest("/api/writes"))).json()).toEqual([]);
+  const response = await submit([{ op: "fields", fields: { summary: "One" } }]);
+  expect(response.status).toBe(202);
+  await completed(routes, response);
+  expect((await submit([{ op: "fields", fields: { summary: "Different" } }])).status).toBe(409);
+  expect((await routes["/api/writes"](crossOriginRequest("/api/writes"))).status).toBe(403);
+  expect((await routes["/api/writes/:id"](crossOriginRequest("/api/writes/one-request", "GET", { id: "one-request" }))).status).toBe(403);
+  expect((await routes["/api/writes/:id/request"](crossOriginRequest("/api/writes/one-request/request", "GET", { id: "one-request" }))).status).toBe(403);
 });

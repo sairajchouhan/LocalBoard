@@ -117,8 +117,8 @@ function comparable(field: string, value: any): unknown {
   // Empty is empty however it's spelt: Jira answers [] for no labels or fix versions, a payload leaves them out.
   if (value === null || value === undefined || (Array.isArray(value) && !value.length))
     return undefined;
-  if (field === "description") return value.content?.length ? adfShape(value) : undefined;
-  if (field === "priority") return value.name;
+  if (field === "description") return typeof value === "string" ? value : value.content?.length ? adfShape(value) : undefined;
+  if (field === "priority" || field === "issuetype") return value.name;
   if (field === "assignee") return value.accountId;
   if (field === "parent") return value.key;
   if (field === "fixVersions") return value.map((v: any) => String(v.id)).sort();
@@ -465,19 +465,32 @@ export function createJiraWrites({
         if (op.fields.priority === null) throw new UserError(PRIORITY_REQUIRED);
         const { labelEdits, descriptionBase, ...rest } = op.fields,
           fields = fieldPayload(rest, estimates);
-        // Jira has no conditional update, so compare first: an edit made from an older text must not overwrite someone else's newer one.
-        if (descriptionBase !== undefined) {
-          const current = (await jira(`${at(key)}?fields=description`)).fields?.description,
+        let edits = labelEdits;
+        let observed: Record<string, unknown> | undefined;
+        if (ctx.replay) {
+          const names = [...Object.keys(fields), ...(labelEdits ? ["labels"] : [])];
+          const current = names.length ? (await jira<{ fields?: Record<string, unknown> }>(`${at(key)}?fields=${names.join(",")}`)).fields ?? {} : {};
+          observed = current;
+          for (const field of Object.keys(fields)) if (sameValue(field, current[field], fields[field])) delete fields[field];
+          if (labelEdits) {
+            const labels = Array.isArray(current.labels) ? current.labels : [];
+            edits = { add: labelEdits.add.filter(label => !labels.includes(label)), remove: labelEdits.remove.filter(label => labels.includes(label)) };
+          }
+          if (!Object.keys(fields).length && !edits?.add.length && !edits?.remove.length) return;
+        }
+        // An already-applied replay is settled above, before comparing its old description base.
+        if (descriptionBase !== undefined && Object.hasOwn(fields, "description")) {
+          const current = observed?.description ?? (await jira(`${at(key)}?fields=description`)).fields?.description,
             squash = (text: string) => text.replace(/\s+/g, " ").trim();
           // Bases are compared as text, not ADF: Jira rewrites ADF it stores. Any form a build may have sent counts (#2).
           if (!descriptionBases(current).some((text) => squash(text) === squash(descriptionBase)))
             throw new UserError(DESCRIPTION_CONFLICT);
         }
         // Single adds and removes, so labels someone else added meanwhile survive.
-        const update = labelEdits && {
+        const update = edits && {
           labels: [
-            ...labelEdits.add.map((add) => ({ add })),
-            ...labelEdits.remove.map((remove) => ({ remove })),
+            ...edits.add.map((add) => ({ add })),
+            ...edits.remove.map((remove) => ({ remove })),
           ],
         };
         // Jira refuses a type in another workflow or hierarchy (Subtask ↔ Task); only Jira's Move can do that.

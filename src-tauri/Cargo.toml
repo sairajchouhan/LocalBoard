@@ -1,6 +1,6 @@
 [package]
 name = "localboard-desktop"
-version = "0.1.2"
+version = "0.1.3"
 description = "Localboard macOS desktop shell wrapping the localboard Bun server"
 edition = "2021"
 

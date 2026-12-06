@@ -1,6 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@/client/components/button";
-import { Dialog } from "@/client/components/dialog";
+import { Icon } from "@/client/components/icons";
 import { Select } from "@/client/components/select";
 import { Switch } from "@/client/components/switch";
 import { Text } from "@/client/components/text";
@@ -32,7 +32,28 @@ import {
 } from "@/shared/send-comment";
 import { ui } from "./app-navigation";
 
-/** One boolean preference: its name and description beside a Switch; the whole row toggles it. */
+export type SettingsSection = "preferences" | "connection";
+
+let pendingSection: SettingsSection = "preferences";
+
+/** Opens the full-page Settings view directly to a specific section (e.g. from the 401 footer banner). */
+export function openSettings(section: SettingsSection = "preferences") {
+  pendingSection = section;
+  ui.send({ type: "overlay.open", overlay: "preferences" });
+}
+
+function SettingsCard({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="flex flex-col">
+      <Text as="h3" variant="regularPlus" className="mb-3 text-[15px] font-medium text-fg">
+        {title}
+      </Text>
+      <div className="divide-y divide-line rounded-lg border border-line bg-card">{children}</div>
+    </section>
+  );
+}
+
+/** One boolean preference row inside a Linear Settings card. */
 function PreferenceSwitch({
   name,
   description,
@@ -45,7 +66,12 @@ function PreferenceSwitch({
   onChange: () => void;
 }) {
   return (
-    <Switch aria-label={name} isSelected={checked} onChange={onChange} className="flex cursor-default items-center justify-between gap-4 py-2">
+    <Switch
+      aria-label={name}
+      isSelected={checked}
+      onChange={onChange}
+      className="flex cursor-default items-center justify-between gap-4 px-4 py-3.5"
+    >
       <span className="flex min-w-0 flex-col gap-0.5">
         <Text variant="smallPlus">{name}</Text>
         <Text variant="mini" color="muted">
@@ -57,7 +83,7 @@ function PreferenceSwitch({
   );
 }
 
-/** One choice preference: its name and description beside a Select. */
+/** One choice preference row inside a Linear Settings card. */
 function PreferenceSelect<T extends string>({
   name,
   description,
@@ -72,7 +98,7 @@ function PreferenceSelect<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 py-2">
+    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
       <span className="flex min-w-0 flex-col gap-0.5">
         <Text variant="smallPlus">{name}</Text>
         <Text variant="mini" color="muted">
@@ -115,27 +141,25 @@ function formatTokenAge(iso?: string): string | null {
   return `Updated ${days} days ago`;
 }
 
-function JiraTokenSection() {
-  const [info, setInfo] = useState<AuthTokenInfo | null>(null);
+function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; onUpdated: (at?: string) => void }) {
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    void fetchApi("/api/auth/token")
-      .then((res) => (res.ok ? (res.json() as Promise<AuthTokenInfo>) : null))
-      .then((data) => {
-        if (active && data?.site && data?.email) setInfo(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
+  if (!info) {
+    return (
+      <div className="flex flex-col gap-8">
+        <div>
+          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Jira connection</h1>
+          <Text as="p" variant="small" color="muted" className="mt-1">
+            Jira API token management is not available in this environment.
+          </Text>
+        </div>
+      </div>
+    );
+  }
 
-  if (!info) return null;
   const host = (() => {
     try {
       return new URL(info.site).host;
@@ -171,7 +195,7 @@ function JiraTokenSection() {
         return;
       }
       setToken("");
-      setInfo((prev) => (prev ? { ...prev, tokenUpdatedAt: data.tokenUpdatedAt ?? prev.tokenUpdatedAt } : prev));
+      onUpdated(data.tokenUpdatedAt);
       setSavedMessage("API token updated. Sync resumed.");
       void refetchProperties();
     } catch {
@@ -182,62 +206,106 @@ function JiraTokenSection() {
   };
 
   return (
-    <section className="flex flex-col gap-2 border-t border-line pt-4">
-      <div className="flex items-center justify-between gap-2">
-        <Text as="h3" variant="smallPlus" color="muted">
-          Jira connection
+    <div className="flex flex-col gap-8">
+      <div>
+        <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Jira connection</h1>
+        <Text as="p" variant="small" color="muted" className="mt-1">
+          Manage your connected Jira Cloud workspace and rotate expired API tokens without restarting.
         </Text>
-        <a
-          href={info.tokenPage}
-          target="_blank"
-          rel="noreferrer"
-          className="text-[12px] text-accent hover:underline"
-        >
-          Create new token ↗
-        </a>
       </div>
-      <Text variant="mini" color="muted">
-        {host} · {info.email}
-        {age ? ` · ${age}` : ""}
-      </Text>
-      <form onSubmit={(e) => void onSubmit(e)} className="mt-1 flex items-center gap-2">
-        <input
-          type="password"
-          value={token}
-          onChange={(e) => {
-            setToken(e.target.value);
-            if (error) setError("");
-            if (savedMessage) setSavedMessage("");
-          }}
-          placeholder="Paste new Jira API token"
-          aria-label="New Jira API token"
-          autoComplete="off"
-          className="h-8 min-w-0 flex-1 rounded-md border border-line bg-bg px-2.5 text-[13px] text-fg placeholder:text-fg-3 focus:border-accent focus:outline-none"
-        />
-        <Button type="submit" size="small" disabled={saving || !token.trim()}>
-          {saving ? "Verifying…" : "Update token"}
-        </Button>
-      </form>
-      {error && (
-        <Text as="p" role="alert" variant="mini" className="text-red-500">
-          {error}
-        </Text>
-      )}
-      {savedMessage && (
-        <Text as="p" role="status" variant="mini" className="text-emerald-500">
-          {savedMessage}
-        </Text>
-      )}
-    </section>
+
+      <SettingsCard title="Connected account">
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <Text variant="smallPlus">Jira site</Text>
+            <Text variant="mini" color="muted">
+              {host}
+            </Text>
+          </span>
+          <a
+            href={info.site}
+            target="_blank"
+            rel="noreferrer"
+            className="text-[12px] text-accent hover:underline"
+          >
+            Open Jira ↗
+          </a>
+        </div>
+        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <Text variant="smallPlus">Account email</Text>
+            <Text variant="mini" color="muted">
+              {info.email}
+            </Text>
+          </span>
+          {age && (
+            <Text variant="mini" color="muted">
+              {age}
+            </Text>
+          )}
+        </div>
+      </SettingsCard>
+
+      <SettingsCard title="API token">
+        <div className="flex flex-col gap-3 px-4 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <Text variant="mini" color="muted">
+              Paste a new Atlassian API token to hot-swap credentials in Keychain.
+            </Text>
+            <a
+              href={info.tokenPage}
+              target="_blank"
+              rel="noreferrer"
+              className="shrink-0 text-[12px] text-accent hover:underline"
+            >
+              Create new token ↗
+            </a>
+          </div>
+          <form onSubmit={(e) => void onSubmit(e)} className="flex items-center gap-2">
+            <input
+              type="password"
+              value={token}
+              onChange={(e) => {
+                setToken(e.target.value);
+                if (error) setError("");
+                if (savedMessage) setSavedMessage("");
+              }}
+              placeholder="Paste new Jira API token"
+              aria-label="New Jira API token"
+              autoComplete="off"
+              className="h-8 min-w-0 flex-1 rounded-md border border-line bg-bg px-2.5 text-[13px] text-fg placeholder:text-fg-3 focus:border-accent focus:outline-none"
+            />
+            <Button type="submit" size="small" disabled={saving || !token.trim()}>
+              {saving ? "Verifying…" : "Update token"}
+            </Button>
+          </form>
+          {error && (
+            <Text as="p" role="alert" variant="mini" className="text-red-500">
+              {error}
+            </Text>
+          )}
+          {savedMessage && (
+            <Text as="p" role="status" variant="mini" className="text-emerald-500">
+              {savedMessage}
+            </Text>
+          )}
+        </div>
+      </SettingsCard>
+    </div>
   );
 }
 
 /**
- * Linear's Preferences (⌘K "Preferences", G then S: `showPreferencesModal` in startup-root.CnUSfl4j.js), covering
- * General (`X3.general`), Interface and theme (`X3.interfaceAndTheme`), and Automations and workflows
- * (`X3.automationsAndWorkflows`).
+ * Full-page Linear-style Settings shell (⌘K "Preferences", G then S), with left navigation rail,
+ * "Back to app" escape hatch, and grouped Settings cards for Preferences and Jira connection.
  */
 export function Preferences() {
+  const [section, setSection] = useState<SettingsSection>(() => {
+    const initial = pendingSection;
+    pendingSection = "preferences";
+    return initial;
+  });
+  const [authInfo, setAuthInfo] = useState<AuthTokenInfo | null>(null);
   const [homeView, setHomeView] = useStoredState<DefaultHomeView>(
     homeViewKey(),
     parseHomeView,
@@ -257,57 +325,137 @@ export function Preferences() {
     AUTO_ASSIGN_DEFAULTS,
     "Could not save preferences in this browser",
   );
+
   const close = () => ui.send({ type: "overlay.close" });
+
+  useEffect(() => {
+    let active = true;
+    void fetchApi("/api/auth/token")
+      .then((res) => (res.ok ? (res.json() as Promise<AuthTokenInfo>) : null))
+      .then((data) => {
+        if (active && data?.site && data?.email) setAuthInfo(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      // Let open popovers/selects consume Escape first.
+      if (document.querySelector('[role="listbox"], [role="menu"]')) return;
+      event.preventDefault();
+      ui.send({ type: "overlay.close" });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const navItem = (id: SettingsSection, label: string, icon: "display" | "link") => {
+    const active = section === id;
+    return (
+      <button
+        type="button"
+        onClick={() => setSection(id)}
+        aria-current={active ? "page" : undefined}
+        className={`flex h-7 w-full cursor-default items-center gap-2 rounded-md px-2.5 text-[13px] transition-colors ${
+          active ? "bg-sel font-medium text-fg" : "text-fg-2 hover:bg-hover hover:text-fg"
+        }`}
+      >
+        <span className={active ? "text-fg" : "text-fg-3"}>
+          <Icon name={icon} size={14} />
+        </span>
+        <span className="truncate">{label}</span>
+      </button>
+    );
+  };
+
   return (
-    <Dialog label="Preferences" close={close} width={560}>
-      <Dialog.Header className="p-6">
-        <Dialog.Title>Preferences</Dialog.Title>
-        <Dialog.Close />
-      </Dialog.Header>
-      <Dialog.Body className="flex flex-col gap-5 px-6 pt-0 pb-6">
-        <section className="flex flex-col">
-          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
-            General
-          </Text>
-          <PreferenceSelect
-            {...HOME_VIEW_LABEL}
-            value={homeView}
-            options={HOME_VIEW_OPTIONS}
-            onChange={setHomeView}
-          />
-          <PreferenceSelect
-            {...SEND_COMMENT_ON_LABEL}
-            value={sendCommentOn}
-            options={SEND_COMMENT_ON_OPTIONS}
-            onChange={setSendCommentOn}
-          />
-        </section>
-        <section className="flex flex-col">
-          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
-            Interface and theme
-          </Text>
-          <PreferenceSelect<ThemePreference>
-            {...THEME_LABEL}
-            value={theme}
-            options={THEME_OPTIONS}
-            onChange={setTheme}
-          />
-        </section>
-        <section className="flex flex-col">
-          <Text as="h3" variant="smallPlus" color="muted" className="mb-1">
-            Automations and workflows
-          </Text>
-          {PREFERENCE_IDS.map((id) => (
-            <PreferenceSwitch
-              key={id}
-              {...AUTO_ASSIGN_LABELS[id]}
-              checked={prefs[id]}
-              onChange={() => setPrefs({ ...prefs, [id]: !prefs[id] })}
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Preferences"
+      className="fixed inset-0 z-40 flex bg-bg text-fg"
+    >
+      <aside className="sidebar-scroller flex w-[244px] shrink-0 flex-col border-r border-line bg-panel p-2">
+        <div data-tauri-drag-region className="mb-2 flex h-9 items-center px-1">
+          <button
+            type="button"
+            onClick={close}
+            className="flex h-7 cursor-default items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-fg-2 hover:bg-hover hover:text-fg"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>Back to app</span>
+          </button>
+        </div>
+
+        <nav aria-label="Settings navigation" className="flex flex-col gap-0.5">
+          <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-fg-3">Account</div>
+          {navItem("preferences", "Preferences", "display")}
+          {authInfo && navItem("connection", "Jira connection", "link")}
+        </nav>
+      </aside>
+
+      <main className="flex-1 overflow-y-auto bg-bg">
+        <div className="mx-auto w-full max-w-[680px] px-10 py-12">
+          {section === "preferences" ? (
+            <div className="flex flex-col gap-8">
+              <div>
+                <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Preferences</h1>
+                <Text as="p" variant="small" color="muted" className="mt-1">
+                  Manage your general, interface, and workflow preferences.
+                </Text>
+              </div>
+
+              <SettingsCard title="General">
+                <PreferenceSelect
+                  {...HOME_VIEW_LABEL}
+                  value={homeView}
+                  options={HOME_VIEW_OPTIONS}
+                  onChange={setHomeView}
+                />
+                <PreferenceSelect
+                  {...SEND_COMMENT_ON_LABEL}
+                  value={sendCommentOn}
+                  options={SEND_COMMENT_ON_OPTIONS}
+                  onChange={setSendCommentOn}
+                />
+              </SettingsCard>
+
+              <SettingsCard title="Interface and theme">
+                <PreferenceSelect<ThemePreference>
+                  {...THEME_LABEL}
+                  value={theme}
+                  options={THEME_OPTIONS}
+                  onChange={setTheme}
+                />
+              </SettingsCard>
+
+              <SettingsCard title="Automations and workflows">
+                {PREFERENCE_IDS.map((id) => (
+                  <PreferenceSwitch
+                    key={id}
+                    {...AUTO_ASSIGN_LABELS[id]}
+                    checked={prefs[id]}
+                    onChange={() => setPrefs({ ...prefs, [id]: !prefs[id] })}
+                  />
+                ))}
+              </SettingsCard>
+            </div>
+          ) : (
+            <JiraConnectionPage
+              info={authInfo}
+              onUpdated={(at) =>
+                setAuthInfo((prev) => (prev ? { ...prev, tokenUpdatedAt: at ?? prev.tokenUpdatedAt } : prev))
+              }
             />
-          ))}
-        </section>
-        <JiraTokenSection />
-      </Dialog.Body>
-    </Dialog>
+          )}
+        </div>
+      </main>
+    </div>
   );
 }

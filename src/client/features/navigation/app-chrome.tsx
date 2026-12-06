@@ -22,6 +22,7 @@ import { refetchProperties } from "@/client/state/server-data";
 import { dismissRecoveryNotice, downloadLocalBackup } from "@/client/state/local-database";
 import { undoEdit, redoEdit } from "@/client/state/undo-actions";
 import { navigate, ui, openSavedView } from "./app-navigation";
+import { openSettings } from "./preferences";
 import { ActionMenu, ContextMenu } from "@/client/components/action-menu";
 import { ProfileSwitcher } from "./profile-switcher";
 import { profileKey } from "@/client/lib/profile";
@@ -461,7 +462,7 @@ export function StatusBar() {
           {/\b401\b|API token/i.test(syncProblem) && (
             <button
               type="button"
-              onClick={() => ui.send({ type: "overlay.open", overlay: "preferences" })}
+              onClick={() => openSettings("connection")}
               className="shrink-0 cursor-pointer text-accent hover:underline"
             >
               Update token

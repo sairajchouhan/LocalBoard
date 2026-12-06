@@ -13,12 +13,14 @@ import { createNotifications, NoAnswer } from "./notifications";
 import { groupActivity } from "./atlassian-notification-activity";
 import { createInboxContextService } from "./inbox-context";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
+import { connectJiraAccount } from "./setup-service";
+import { TOKEN_PAGE } from "./jira-problem";
 import { tripLog } from "./trip-log";
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
 export async function startRuntime(profile: ServerProfile, getServer: () => Server<undefined>) {
   const configuration = profile.configuration();
-  const auth = () => configuration;
+  const auth = () => profile.configuration();
   const canWrite = () => profile.writable(configuration.site);
   const jira = createJiraClient(auth, canWrite);
   const inbox = createNotifications({ auth, canWrite });
@@ -74,6 +76,24 @@ export async function startRuntime(profile: ServerProfile, getServer: () => Serv
     canWrite,
     disableTimeout: (req) => getServer().timeout(req, 0),
     availableBoards,
+    authToken: {
+      info: () => {
+        const current = profile.configuration();
+        return {
+          site: current.site,
+          email: current.email,
+          tokenUpdatedAt: profile.currentSettings().tokenUpdatedAt,
+          tokenPage: TOKEN_PAGE,
+        };
+      },
+      rotate: async (token: string) => {
+        const current = profile.configuration();
+        const connected = await connectJiraAccount({ site: current.site, email: current.email, token });
+        const { tokenUpdatedAt } = await profile.saveToken(token);
+        inbox.refreshKept();
+        return { user: connected.user, tokenUpdatedAt };
+      },
+    },
     searchMentionPeople: (query, issue) => searchMentionPeople(jira, query, issue),
     fetchPreview,
     remoteImage,

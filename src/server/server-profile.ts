@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { configuration, withAddedBoard } from "./config";
-import { credentialProfileKey, readCredentials } from "./credentials";
+import { credentialProfileKey, readCredentials, saveCredentials } from "./credentials";
 import { canWrite } from "./jira";
 import { readSettingsSync } from "./server-config";
 import { saveInstanceSetup } from "./setup-service";
@@ -58,6 +58,18 @@ export async function openServerProfile(
       credentials.JIRA_TOKEN = account.token;
       delete credentials.JIRA_URL;
       delete credentials.JIRA_BOARDS;
+    },
+    async saveToken(token: string) {
+      const current = getConfiguration();
+      await saveCredentials(credentialProfileKey(home), { email: current.email, token });
+      const file = Bun.file(settingsPath);
+      const existing = (await file.exists()) ? await file.json() : {};
+      const tokenUpdatedAt = new Date().toISOString();
+      const saved = { ...existing, tokenUpdatedAt };
+      await Bun.write(file, JSON.stringify(saved, null, 2) + "\n");
+      settings = saved;
+      credentials.JIRA_TOKEN = token;
+      return { tokenUpdatedAt };
     },
     async saveAddedBoard(board: number, edit = withAddedBoard) {
       const file = Bun.file(settingsPath);

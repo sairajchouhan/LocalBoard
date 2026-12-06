@@ -454,9 +454,20 @@ export function StatusBar() {
       )}
       {/* The server or Jira can't be reached: what's on screen may be old (sync-problem.ts). */}
       {syncProblem && (
-        <FooterStatus tone="alert" role="alert" label="Jira sync status" title={syncProblem}>
-          {syncProblem}
-        </FooterStatus>
+        <span className="flex min-w-0 items-center gap-2">
+          <FooterStatus tone="alert" role="alert" label="Jira sync status" title={syncProblem}>
+            {syncProblem}
+          </FooterStatus>
+          {/\b401\b|API token/i.test(syncProblem) && (
+            <button
+              type="button"
+              onClick={() => ui.send({ type: "overlay.open", overlay: "preferences" })}
+              className="shrink-0 cursor-pointer text-accent hover:underline"
+            >
+              Update token
+            </button>
+          )}
+        </span>
       )}
       {/* A board's first sync still streaming in after it showed (BJ-338), as Linear's "Still setting up your workspace". */}
       {firstSync && (

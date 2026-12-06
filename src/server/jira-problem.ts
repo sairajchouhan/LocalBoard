@@ -21,7 +21,7 @@ export function jiraProblem(error: unknown, site: string, board?: number): strin
     return `Can't reach ${host}. Check the site address and your network.`;
   const { status } = error;
   if (status === 401)
-    return `Jira rejected your email and API token (401). The token may have expired or been revoked: create a new one at ${TOKEN_PAGE}, then run bun run setup.`;
+    return `Jira rejected your email and API token (401). The token may have expired or been revoked — update it in Preferences.`;
   if (status === 403)
     return board
       ? `Your Jira account can't read board ${board} (403). Ask the board's admin for access, or pick other boards with bun run setup.`

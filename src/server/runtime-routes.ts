@@ -142,6 +142,10 @@ export type RuntimeRoutesDeps<Index> = {
   canWrite: () => boolean;
   disableTimeout: (req: Request) => void;
   availableBoards: (options: { name?: string; refresh?: boolean }) => Promise<AvailableBoardsResult>;
+  authToken?: {
+    info: () => { site: string; email: string; tokenUpdatedAt?: string; tokenPage: string };
+    rotate: (token: string) => Promise<{ user: { id: string; name: string }; tokenUpdatedAt: string }>;
+  };
   searchMentionPeople: (query: string, issue?: string) => Promise<User[]>;
   fetchPreview: (url: string) => Promise<unknown>;
   remoteImage: (url: string) => Promise<Response>;
@@ -625,6 +629,27 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         }
       },
     ),
+    "/api/auth/token": {
+      GET: localOnly(() => {
+        if (!deps.authToken) return Response.json({ error: "Token rotation unavailable" }, { status: 404 });
+        return Response.json(deps.authToken.info(), { headers: { "Cache-Control": "private, no-store" } });
+      }),
+      POST: localOnly(async (req: Request) => {
+        if (!deps.authToken) return Response.json({ error: "Token rotation unavailable" }, { status: 404 });
+        const body = (await req.json().catch(() => null)) as { token?: unknown } | null;
+        const token = typeof body?.token === "string" ? body.token.trim() : "";
+        if (!token) return Response.json({ error: "Paste your new Jira API token." }, { status: 400 });
+        try {
+          const result = await deps.authToken.rotate(token);
+          return Response.json({ ok: true, ...result });
+        } catch (error) {
+          return Response.json(
+            { error: error instanceof Error ? error.message : "Could not verify the Jira API token." },
+            { status: 400 },
+          );
+        }
+      }),
+    },
     "/api/issues/:key/attachments/:id": localOnly(
       async (req: BunRequest<"/api/issues/:key/attachments/:id">) => {
         try {

@@ -18,6 +18,8 @@ export type LocalSettings = {
   removedBoards?: Record<string, number[]>;
   /** Setup's answer to "send your edits to Jira?", for `site` only: another site never inherits it (jira.ts `canWrite`). */
   writes?: boolean;
+  /** Non-secret ISO timestamp of the last Jira API token update, shown in Preferences. */
+  tokenUpdatedAt?: string;
 };
 type Environment = Record<string, string | undefined>;
 

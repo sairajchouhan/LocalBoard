@@ -35,16 +35,28 @@ jobs:
             https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
       - run: bun run verify:models --prove-bugs
 
+  rust-desktop:
+    name: Desktop Rust tests (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ./src-tauri -> target
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
+
   e2e:
-    name: Playwright E2E (fixture Jira)
+    name: Playwright E2E (Chromium + WebKit parity)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - name: Install Playwright Chromium
-        run: bunx playwright install --with-deps chromium
+      - name: Install Playwright Chromium and WebKit
+        run: bunx playwright install --with-deps chromium webkit
       - run: bunx playwright test --grep-invert "speed:" --workers=2 --retries=1
+      - run: bunx playwright test -c playwright.search-parity.config.ts --workers=1 --retries=1
       - uses: actions/upload-artifact@v6
         if: failure()
         with:

@@ -93,3 +93,33 @@ test("restoring a Jira comment rekeys already-queued replies, while future repli
   await journal.drain();
   expect(parents).toEqual(["99", "5"]);
 });
+
+test("compact prunes old completed jobs while keeping recent completed and pending jobs", async () => {
+  using store = db();
+  let clock = 1_000_000;
+  let allow = true;
+  const journal = open({
+    db: store,
+    scope: "one",
+    now: () => clock,
+    canWrite: () => true,
+    execute: async () => (allow ? { key: "TEST-2" } : { error: "offline", retry: true }),
+  });
+  journal.submit("old-done", input);
+  await journal.drain();
+  clock += 8 * 24 * 60 * 60 * 1000;
+  journal.submit("fresh-done", input);
+  await journal.drain();
+  allow = false;
+  journal.submit("still-pending", input);
+  await journal.drain();
+  // Auto-compaction already pruned old-done when fresh-done drained 8 days later.
+  expect(journal.status("old-done")).toBeUndefined();
+  expect(journal.status("fresh-done")).toMatchObject({ state: "completed" });
+  expect(journal.status("still-pending")).toMatchObject({ state: "pending" });
+  // Explicit compact with a tighter retention window prunes fresh-done but never pending jobs.
+  clock += 1000;
+  expect(journal.compact(500)).toBe(1);
+  expect(journal.status("fresh-done")).toBeUndefined();
+  expect(journal.status("still-pending")).toMatchObject({ state: "pending" });
+});

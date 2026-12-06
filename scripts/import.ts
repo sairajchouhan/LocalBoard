@@ -158,7 +158,9 @@ function profileId(label: string, taken: Set<string>): string {
 
 async function walk(dir: string): Promise<string[]> {
   const files: string[] = [];
-  for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+  const entries = (await readdir(dir, { withFileTypes: true }).catch(() => []))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const entry of entries) {
     if (entry.isSymbolicLink()) continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {

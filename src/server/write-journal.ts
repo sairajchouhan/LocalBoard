@@ -8,14 +8,18 @@ export type WriteSubmission =
 type Row = { seq: number; id: string; input: string; result: string | null; attempts: number; next_at: number; last_error: string | null };
 export class WriteIdentityConflict extends Error {}
 
+const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
+const COMPACT_INTERVAL_MS = 60 * 60 * 1000;
+
 /** One durable owner for accepted Jira writes and upload bytes. The ledger reconciles uncertain Jira answers. */
-export function createWriteJournal({ db, execute, canWrite, scope, now = Date.now, retryMs = 5000 }: {
+export function createWriteJournal({ db, execute, canWrite, scope, now = Date.now, retryMs = 5000, retentionMs = DEFAULT_RETENTION_MS }: {
   db: Database;
   scope: string;
   execute: (input: WriteSubmission, bytes: Uint8Array | null) => Promise<JournalResult>;
   canWrite: () => boolean;
   now?: () => number;
   retryMs?: number;
+  retentionMs?: number;
 }) {
   db.run(`CREATE TABLE IF NOT EXISTS write_jobs (
     seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL, scope TEXT NOT NULL, input TEXT NOT NULL,
@@ -49,6 +53,15 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
   let running: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let lastCompactedAt = 0;
+  function compact(maxAgeMs = retentionMs): number {
+    const cutoff = now() - maxAgeMs;
+    const deleted = db
+      .query("DELETE FROM write_jobs WHERE scope=? AND result IS NOT NULL AND completed_at IS NOT NULL AND completed_at < ?")
+      .run(scope, cutoff).changes;
+    lastCompactedAt = now();
+    return deleted;
+  }
   const schedule = (delay = 0) => {
     if (stopped || running) return;
     clearTimeout(timer);
@@ -115,6 +128,7 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
       running = undefined;
       const pending = waiting.all(scope);
       if (!stopped && pending.length) schedule(Math.max(50, Math.min(retryMs, ...pending.map(row => row.next_at - now()))));
+      else if (!stopped && now() - lastCompactedAt >= COMPACT_INTERVAL_MS) compact();
     }
   }
   const insert = db.transaction((id: string, input: WriteSubmission, bytes: Uint8Array | null) => {
@@ -127,6 +141,7 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
     }
     db.query("INSERT INTO write_jobs(id,scope,input,bytes,accepted_at) VALUES (?,?,?,?,?)").run(id, scope, encoded, bytes, now());
   });
+  compact();
   schedule();
   return {
     submit(id: string, input: WriteSubmission, bytes: Uint8Array | null = null) {
@@ -140,6 +155,7 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
       return row ? JSON.parse(row.input) : undefined;
     },
     pending: () => waiting.all(scope).map(row => ({ id: row.id, input: JSON.parse(row.input) as WriteSubmission, attempts: row.attempts, retryAt: row.next_at, error: row.last_error })),
+    compact,
     drain,
     async stop() { stopped = true; clearTimeout(timer); await running; },
   };

@@ -1,43 +1,97 @@
-name: Release Desktop App
+name: Release
 
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and publish (e.g. v0.1.4)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
 jobs:
-  release-macos:
+  build-cli:
+    name: Build CLI (${{ matrix.asset }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: localboard-darwin-arm64
+            target: bun-darwin-arm64
+          - asset: localboard-darwin-x64
+            target: bun-darwin-x64
+          - asset: localboard-linux-x64
+            target: bun-linux-x64
+          - asset: localboard-linux-arm64
+            target: bun-linux-arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Compile standalone binary
+        run: |
+          bun scripts/build-binary.ts --target "${{ matrix.target }}" --out "dist/release/localboard"
+          chmod +x dist/release/localboard
+          tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/release localboard
+          ls -lh "dist/release/localboard" "dist/release/${{ matrix.asset }}.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/release/${{ matrix.asset }}.tar.gz
+
+  publish-cli:
+    name: Publish CLI release & checksums
+    needs: build-cli
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          sha256sum localboard-*.tar.gz > checksums.txt
+          cat checksums.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --title "Localboard $TAG" \
+              --generate-notes
+          fi
+
+  release-macos-desktop:
+    name: Build & attach macOS Desktop (.dmg + updater)
+    needs: publish-cli
     runs-on: macos-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-
-      - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin
-
-      - name: Cache Cargo
-        uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@v2
         with:
           workspaces: ./src-tauri -> target
-
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
-
+      - run: bun install --frozen-lockfile
       - name: Build localboard sidecar binary
         run: |
           mkdir -p src-tauri/binaries
           bun scripts/build-binary.ts --target bun-darwin-arm64 --out src-tauri/binaries/localboard-aarch64-apple-darwin
-
-      - name: Build and publish Tauri release (DMG + updater)
+      - name: Build and attach Tauri macOS DMG + signed updater
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -47,7 +101,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: "Localboard v__VERSION__"
-          releaseBody: "Localboard macOS desktop release (DMG + signed auto-update)."
           releaseDraft: false
           prerelease: false
           args: --target aarch64-apple-darwin --bundles app,dmg

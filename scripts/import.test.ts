@@ -65,10 +65,11 @@ describe("bun run import", () => {
       });
 
       expect(result).toEqual({ copied: 0, skipped: 0, credentials: 0 });
-      expect(lines[0]).toStartWith("copy ");
-      expect(lines[0]).toContain("settings.json");
-      expect(lines[0]).toContain("-> ");
-      expect(lines[0]).toMatch(/\(\d+ bytes\)$/);
+      const settingsLine = lines.find((line) => line.includes("settings.json"));
+      expect(settingsLine).toBeDefined();
+      expect(settingsLine!).toStartWith("copy ");
+      expect(settingsLine!).toContain("-> ");
+      expect(settingsLine!).toMatch(/\(\d+ bytes\)$/);
       expect(lines.join("\n")).toContain("credentials.env ->");
       expect(lines.join("\n")).toContain("Nothing changed.");
       expect(existsSync(root)).toBe(false);

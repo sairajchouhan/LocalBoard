@@ -53,6 +53,14 @@
 
 ## Quick Start
 
+### Option 1: macOS Desktop App (Apple Silicon)
+
+Download the latest `Localboard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/better-jira/releases/latest), drag **Localboard.app** to `/Applications`, and open it. Future releases auto-update in place via signed Ed25519 updates.
+
+> **First-launch note:** Until Apple Developer notarization is enabled, macOS Gatekeeper may ask you to confirm on the first open: right-click `Localboard.app` → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Localboard.app`).
+
+### Option 2: Standalone CLI (macOS & Linux)
+
 Install the standalone binary on **macOS** (`arm64` / `x64`) or **Linux** (`x64` / `arm64`) — no Bun, Node, or Git required:
 
 ```sh
@@ -103,13 +111,17 @@ Press <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> from anywhere to jump between spaces, 
   <img src="docs/screenshots/command-menu.png" alt="Command menu open over the Kanban board" width="100%" />
 </p>
 
-### Split-pane Jira Inbox
+### Split-pane Jira & Confluence Inbox
 
-Triage Jira mentions, comments, status changes, and reactions in a unified split-pane inbox with live issue previews, unread badges, and reliable read/unread syncing back to Jira.
+Triage Jira mentions, comments, status milestones, reactions, and Confluence page edits in a unified split-pane inbox. Confluence edits show section-grouped diffs and inline Q&A threads right inside the notification, with unread badges and reliable read/unread syncing back to Atlassian.
 
 <p align="center">
   <img src="docs/screenshots/inbox.png" alt="Split-pane Jira notifications inbox with live issue preview" width="100%" />
 </p>
+
+### Full-page Settings & zero-restart API token rotation
+
+Press <kbd>G</kbd> then <kbd>S</kbd> (or click your workspace menu → **Settings**) to configure default home view, comment submit shortcuts, theme, and workflow automations — synced across browser tabs and the macOS Desktop app via `user.db`. Under **Jira connection**, rotate expiring Atlassian API tokens in place with live verification and zero server restart.
 
 ### What syncs to Jira
 

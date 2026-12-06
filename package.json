@@ -28,6 +28,7 @@
     "desktop:build": "bun scripts/build-desktop.ts",
     "desktop:build:dev": "bun scripts/build-desktop.ts --dev-app",
     "desktop:dev": "bun scripts/build-desktop.ts --dev",
+    "release": "bun scripts/release.ts",
     "build": "bun run build.ts",
     "typecheck": "bun check",
     "check:all": "bun scripts/check.ts",

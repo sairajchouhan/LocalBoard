@@ -97,11 +97,17 @@ export class JiraError extends Error {
   get reason(): string {
     try {
       const b = JSON.parse(this.body);
+      const errorEntries = Object.entries(b.errors ?? {});
       const messages = [
         ...(b.errorMessages ?? []),
-        ...Object.entries(b.errors ?? {}).map(([k, v]) => `${k}: ${v}`),
+        ...errorEntries.map(([k, v]) => `${k}: ${v}`),
       ];
-      if (messages.length) return [...new Set(messages.map(humanReason))].join("; ");
+      if (messages.length) {
+        const text = [...new Set(messages.map(humanReason))].join("; ");
+        const hasCustomFieldError =
+          this.status === 400 && errorEntries.some(([k]) => /^customfield_\d+$/i.test(k));
+        return hasCustomFieldError ? `${text} — complete this required field in Jira.` : text;
+      }
     } catch {}
     return `Jira returned ${this.status}`;
   }

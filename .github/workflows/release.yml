@@ -104,3 +104,32 @@ jobs:
           releaseDraft: false
           prerelease: false
           args: --target aarch64-apple-darwin --bundles app,dmg
+
+  update-homebrew-tap:
+    name: Update Homebrew Cask tap
+    needs: release-macos-desktop
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update sairajchouhan/homebrew-tap
+        env:
+          TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if [ -z "$TAP_TOKEN" ]; then
+            echo "HOMEBREW_TAP_TOKEN secret is not set; skipping Homebrew tap update."
+            exit 0
+          fi
+          VERSION="${TAG#v}"
+          DMG_URL="https://github.com/sairajchouhan/better-jira/releases/download/${TAG}/Localboard_${VERSION}_aarch64.dmg"
+          SHA=$(curl -fsSL "$DMG_URL" | sha256sum | awk '{print $1}')
+          git clone "https://x-access-token:${TAP_TOKEN}@github.com/sairajchouhan/homebrew-tap.git" tap
+          cd tap
+          sed -i -E "s/^  version \".*\"/  version \"${VERSION}\"/" Casks/localboard.rb
+          sed -i -E "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" Casks/localboard.rb
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/localboard.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "Update localboard cask to v${VERSION}"
+            git push origin main
+          fi

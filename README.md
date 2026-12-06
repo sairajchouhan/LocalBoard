@@ -55,9 +55,15 @@
 
 ### Option 1: macOS Desktop App (Apple Silicon)
 
-Download the latest `Localboard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/better-jira/releases/latest), drag **Localboard.app** to `/Applications`, and open it. Future releases auto-update in place via signed Ed25519 updates.
+Install with Homebrew (clears macOS quarantine automatically — no Gatekeeper prompt):
 
-> **First-launch note:** Until Apple Developer notarization is enabled, macOS Gatekeeper may ask you to confirm on the first open: right-click `Localboard.app` → **Open** (or run `xattr -dr com.apple.quarantine /Applications/Localboard.app`).
+```sh
+brew install --cask sairajchouhan/tap/localboard
+```
+
+Or download the latest `Localboard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/better-jira/releases/latest) and drag **Localboard.app** to `/Applications` (on first launch from a manual `.dmg`, right-click → **Open** or run `xattr -dr com.apple.quarantine /Applications/Localboard.app`).
+
+Future releases check in the background and update in place via signed Ed25519 updates.
 
 ### Option 2: Standalone CLI (macOS & Linux)
 

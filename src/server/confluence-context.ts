@@ -58,9 +58,25 @@ type RawComment = {
 type CacheEntry<T> = { at: number; value: T };
 
 const TTL_MS = 2 * 60_000;
+const UNAVAILABLE_BACKOFF_MS = 15 * 60_000;
 const CONSECUTIVE_EDIT_WINDOW_MS = 15 * 60_000;
 
-export function createConfluenceContextService(read: ConfluenceRead) {
+export function createConfluenceContextService(rawRead: ConfluenceRead) {
+  let unavailableUntil = 0;
+  const read: ConfluenceRead = async <T = any>(path: string): Promise<T> => {
+    if (Date.now() < unavailableUntil) throw new Error("Confluence unavailable");
+    try {
+      return await rawRead<T>(path);
+    } catch (error) {
+      const status =
+        typeof error === "object" && error !== null && "status" in error
+          ? Number((error as { status: unknown }).status)
+          : 0;
+      // Back off on 403/404 so Jira Cloud sites without Confluence degrade silently without retry storms.
+      if (status === 403 || status === 404) unavailableUntil = Date.now() + UNAVAILABLE_BACKOFF_MS;
+      throw error;
+    }
+  };
   const versionBodyCache = new Map<string, PageBody>();
   const versionsCache = new Map<string, CacheEntry<VersionEntry[]>>();
   const inlineCache = new Map<string, CacheEntry<RawComment[]>>();

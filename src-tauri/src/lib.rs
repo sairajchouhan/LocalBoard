@@ -1,3 +1,4 @@
+use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -5,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use tauri::{
     Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
@@ -36,6 +36,226 @@ struct NotificationState {
 
 /// Notifications the user never clicked are dropped once this many wait, so a long-running window cannot grow forever.
 const MAX_PENDING_NOTIFICATIONS: usize = 200;
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateStatus {
+    phase: String,
+    current_version: String,
+    version: Option<String>,
+    progress: Option<u8>,
+    error: Option<String>,
+}
+
+struct UpdateState {
+    status: Mutex<UpdateStatus>,
+    is_dev: bool,
+}
+
+fn publish_update_status(app: &tauri::AppHandle, next: UpdateStatus) {
+    if let Some(state) = app.try_state::<UpdateState>() {
+        if let Ok(mut guard) = state.status.lock() {
+            *guard = next.clone();
+        }
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        if let Ok(val) = serde_json::to_value(&next) {
+            let arg = embed_js_json(&val);
+            let _ = window.eval(format!(
+                "window.localboardUpdateStatus && window.localboardUpdateStatus(JSON.parse(\"{arg}\"))"
+            ));
+        }
+    }
+}
+
+async fn run_update_check(app: tauri::AppHandle, interactive: bool) {
+    let current_version = app.package_info().version.to_string();
+    let is_dev = app.try_state::<UpdateState>().is_some_and(|s| s.is_dev);
+    if is_dev {
+        if interactive {
+            publish_update_status(
+                &app,
+                UpdateStatus {
+                    phase: "up-to-date".into(),
+                    current_version,
+                    version: None,
+                    progress: None,
+                    error: None,
+                },
+            );
+        }
+        return;
+    }
+    if interactive {
+        publish_update_status(
+            &app,
+            UpdateStatus {
+                phase: "checking".into(),
+                current_version: current_version.clone(),
+                version: None,
+                progress: None,
+                error: None,
+            },
+        );
+    }
+    let updater = match app.updater() {
+        Ok(u) => u,
+        Err(err) => {
+            if interactive {
+                publish_update_status(
+                    &app,
+                    UpdateStatus {
+                        phase: "error".into(),
+                        current_version,
+                        version: None,
+                        progress: None,
+                        error: Some(err.to_string()),
+                    },
+                );
+            }
+            return;
+        }
+    };
+    match updater.check().await {
+        Ok(Some(update)) => {
+            publish_update_status(
+                &app,
+                UpdateStatus {
+                    phase: "available".into(),
+                    current_version,
+                    version: Some(update.version),
+                    progress: None,
+                    error: None,
+                },
+            );
+        }
+        Ok(None) => {
+            if interactive {
+                publish_update_status(
+                    &app,
+                    UpdateStatus {
+                        phase: "up-to-date".into(),
+                        current_version,
+                        version: None,
+                        progress: None,
+                        error: None,
+                    },
+                );
+            }
+        }
+        Err(err) => {
+            if interactive {
+                publish_update_status(
+                    &app,
+                    UpdateStatus {
+                        phase: "error".into(),
+                        current_version,
+                        version: None,
+                        progress: None,
+                        error: Some(err.to_string()),
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn desktop_update_status(state: tauri::State<'_, UpdateState>) -> Result<UpdateStatus, String> {
+    state
+        .status
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| "update state is unavailable".to_string())
+}
+
+#[tauri::command]
+async fn desktop_check_update(app: tauri::AppHandle) -> Result<(), String> {
+    run_update_check(app, true).await;
+    Ok(())
+}
+
+#[tauri::command]
+async fn desktop_install_update(app: tauri::AppHandle) -> Result<(), String> {
+    let current_version = app.package_info().version.to_string();
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+        publish_update_status(
+            &app,
+            UpdateStatus {
+                phase: "up-to-date".into(),
+                current_version,
+                version: None,
+                progress: None,
+                error: None,
+            },
+        );
+        return Ok(());
+    };
+    let next_version = update.version.clone();
+    publish_update_status(
+        &app,
+        UpdateStatus {
+            phase: "downloading".into(),
+            current_version: current_version.clone(),
+            version: Some(next_version.clone()),
+            progress: Some(0),
+            error: None,
+        },
+    );
+    let mut downloaded: u64 = 0;
+    let progress_app = app.clone();
+    let progress_cur = current_version.clone();
+    let progress_ver = next_version.clone();
+    let res = update
+        .download_and_install(
+            move |chunk, total| {
+                downloaded += chunk as u64;
+                let pct = total
+                    .filter(|&t| t > 0)
+                    .map(|t| ((downloaded.saturating_mul(100)) / t).min(100) as u8);
+                publish_update_status(
+                    &progress_app,
+                    UpdateStatus {
+                        phase: "downloading".into(),
+                        current_version: progress_cur.clone(),
+                        version: Some(progress_ver.clone()),
+                        progress: pct,
+                        error: None,
+                    },
+                );
+            },
+            || {},
+        )
+        .await;
+    if let Err(err) = res {
+        publish_update_status(
+            &app,
+            UpdateStatus {
+                phase: "error".into(),
+                current_version,
+                version: Some(next_version),
+                progress: None,
+                error: Some(err.to_string()),
+            },
+        );
+        return Err(err.to_string());
+    }
+    publish_update_status(
+        &app,
+        UpdateStatus {
+            phase: "ready".into(),
+            current_version,
+            version: Some(next_version),
+            progress: Some(100),
+            error: None,
+        },
+    );
+    if let Some(state) = app.try_state::<SidecarState>() {
+        state.kill();
+    }
+    app.restart();
+}
 
 /// Shows a native macOS notification for the page. `payload` is what a click opens: `{ item }` for an issue in the
 /// app, or `{ target }` for a Jira link the app does not mirror.
@@ -140,19 +360,34 @@ const DESKTOP_INIT_SCRIPT: &str = r#"
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        .invoke_handler(tauri::generate_handler![desktop_notify])
+        .invoke_handler(tauri::generate_handler![
+            desktop_notify,
+            desktop_update_status,
+            desktop_check_update,
+            desktop_install_update,
+        ])
         .setup(|app| {
             let server_origin: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let is_dev_app = app.config().identifier.ends_with(".dev");
             app.manage(SidecarState {
                 child: Mutex::new(None),
             });
             app.manage(NotificationState::default());
+            app.manage(UpdateState {
+                status: Mutex::new(UpdateStatus {
+                    phase: "idle".into(),
+                    current_version: app.package_info().version.to_string(),
+                    version: None,
+                    progress: None,
+                    error: None,
+                }),
+                is_dev: is_dev_app,
+            });
 
             // A click on a native notification opens the issue at its comment in the app, or the Jira page when the
             // app does not mirror that issue, exactly as a click on the browser notification does.
@@ -203,7 +438,6 @@ pub fn run() {
             let new_win_handle = app.handle().clone();
             let new_win_origin = Arc::clone(&server_origin);
 
-            let is_dev_app = app.config().identifier.ends_with(".dev");
             let window_title = if is_dev_app { "Localboard Dev" } else { "Localboard" };
 
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
@@ -319,38 +553,14 @@ pub fn run() {
                 }
             });
 
-            // Check GitHub Releases for signed updates in the background on production builds.
+            // Silent background update checks on production builds (5s after launch, then every 4 hours).
             if !is_dev_app {
                 let update_handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {
-                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
-                    let Ok(updater) = update_handle.updater() else {
-                        return;
-                    };
-                    let Ok(Some(update)) = updater.check().await else {
-                        return;
-                    };
-                    let version = update.version.clone();
-                    let install = update_handle
-                        .dialog()
-                        .message(format!(
-                            "Localboard {version} is available. Download and restart now?"
-                        ))
-                        .title("Update Available")
-                        .kind(MessageDialogKind::Info)
-                        .buttons(MessageDialogButtons::OkCancelCustom(
-                            "Update & Restart".into(),
-                            "Later".into(),
-                        ))
-                        .blocking_show();
-                    if !install {
-                        return;
-                    }
-                    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
-                        if let Some(state) = update_handle.try_state::<SidecarState>() {
-                            state.kill();
-                        }
-                        update_handle.restart();
+                    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+                    loop {
+                        run_update_check(update_handle.clone(), false).await;
+                        tokio::time::sleep(std::time::Duration::from_secs(4 * 60 * 60)).await;
                     }
                 });
             }

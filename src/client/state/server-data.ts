@@ -148,7 +148,7 @@ function listen() {
     if (document.visibilityState !== "visible") return;
     try {
       const delta = JSON.parse((e as MessageEvent).data) as SseDeltaPayload;
-      if (applySseDelta(delta) === "gap") void refetchProperties();
+      if (applyMirrorUpdate({ source: "sse", payload: delta }) === "gap") void refetchProperties();
     } catch {
       void refetchProperties();
     }
@@ -197,20 +197,7 @@ async function readBoards() {
   const boards = replaceEqualDeep(current, await json<Board[]>("/api/boards"));
   if (boards === current) return;
   const remote = await fetchIssueList();
-  const state = get();
-  const known = new Set(state.boards.map((b) => b.id)),
-    removed = new Set([...known].filter((id) => !boards.some((b) => b.id === id))),
-    latest = remote.revision < state.mirrorRevision ? [...state.issues.values()] : remote.issues,
-    issues = rejoinBoards(state.issues, latest, known, removed),
-    preferences = { ...state.preferences };
-  for (const b of boards)
-    preferences[b.id] ??= {
-      ...defaultPreferences(),
-      display: parsePreferences({ display: get().defaults[b.id] }).display,
-    };
-  set({ boards, issues, preferences });
-  if (removed.has(get().board) && boards[0])
-    mirrorEffects?.selectFallbackBoard(boards[0].id);
+  applyMirrorUpdate({ source: "boards", boards, issues: remote.issues, revision: remote.revision });
   void refetchProperties();
 }
 /** Removes a board added in the app from the sidebar, in every tab (BJ-24). */
@@ -280,31 +267,77 @@ async function fetchProperties(): Promise<true> {
   if (!res.ok) throw new Error("Properties unavailable");
   const data: PropertyPoll = await res.json();
   if (writeAnswerRevision() !== before) return fetchProperties();
-  applyPropertyPoll(data);
+  applyMirrorUpdate({ source: "poll", payload: data });
   return true;
 }
 
 type LegacyPropertyPoll = { kind?: undefined; entries: PropertyEntries; progress: PropertyProgress; sync?: SyncHealth };
 
-export function applySseDelta(delta: SseDeltaPayload): "applied" | "stale" | "gap" {
-  if (issueBoot) return "gap";
-  const current = get().mirrorRevision;
-  if (delta.revision < current) return "stale";
-  if (
-    !needsPropertySnapshot() &&
-    (current === delta.prevRevision || (current === delta.revision && delta.kind === "unchanged"))
-  ) {
-    applyPropertyPoll(delta);
-    poll.setOptions(propertyOptions);
-    return "applied";
+export type MirrorUpdate =
+  | { source: "sse"; payload: SseDeltaPayload }
+  | { source: "poll"; payload: PropertyPoll | LegacyPropertyPoll }
+  | { source: "boards"; boards: Board[]; issues: Issue[]; revision: number };
+
+/** Single revision-aware merge boundary for SSE deltas, property polls, and board-list refreshes. */
+export function applyMirrorUpdate(update: MirrorUpdate): "applied" | "stale" | "gap" {
+  const state = get();
+  if (update.source === "boards") {
+    const known = new Set(state.boards.map((b) => b.id)),
+      removed = new Set([...known].filter((id) => !update.boards.some((b) => b.id === id))),
+      stale = update.revision < state.mirrorRevision,
+      latest = stale ? [...state.issues.values()] : update.issues,
+      issues = rejoinBoards(state.issues, latest, known, removed),
+      preferences = { ...state.preferences };
+    for (const b of update.boards)
+      preferences[b.id] ??= {
+        ...defaultPreferences(),
+        display: parsePreferences({ display: get().defaults[b.id] }).display,
+      };
+    set({
+      boards: update.boards,
+      issues,
+      preferences,
+      mirrorRevision: Math.max(state.mirrorRevision, update.revision),
+    });
+    if (removed.has(get().board) && update.boards[0])
+      mirrorEffects?.selectFallbackBoard(update.boards[0].id);
+    return stale ? "stale" : "applied";
   }
-  return "gap";
+
+  if (update.source === "sse") {
+    if (issueBoot) return "gap";
+    const delta = update.payload;
+    if (delta.revision < state.mirrorRevision) return "stale";
+    if (
+      !needsPropertySnapshot() &&
+      (state.mirrorRevision === delta.prevRevision ||
+        (state.mirrorRevision === delta.revision && delta.kind === "unchanged"))
+    ) {
+      commitPropertyPayload(delta);
+      poll.setOptions(propertyOptions);
+      return "applied";
+    }
+    return "gap";
+  }
+
+  const revision = update.payload.kind ? update.payload.revision : 0;
+  if (revision < state.mirrorRevision) return "stale";
+  commitPropertyPayload(update.payload);
+  return "applied";
+}
+
+export function applySseDelta(delta: SseDeltaPayload): "applied" | "stale" | "gap" {
+  return applyMirrorUpdate({ source: "sse", payload: delta });
 }
 
 export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): PropertyProgress {
+  applyMirrorUpdate({ source: "poll", payload: data });
+  return get().propertySync;
+}
+
+function commitPropertyPayload(data: PropertyPoll | LegacyPropertyPoll): void {
   const state = get();
   const revision = data.kind ? data.revision : 0;
-  if (revision < state.mirrorRevision) return state.propertySync;
   const patch: Partial<Pick<State, "mirrorRevision" | "syncProblem" | "firstSync" | "syncingBoards" | "propertySync" | "issues">> = {};
   if (revision !== state.mirrorRevision) patch.mirrorRevision = revision;
   const problem = syncProblem(data.sync, false),
@@ -341,7 +374,6 @@ export function applyPropertyPoll(data: PropertyPoll | LegacyPropertyPoll): Prop
         document.activeElement.id === "description")
     )
       void loadFull(key);
-  return progress;
 }
 
 export async function loadFull(key: string, force = false) {

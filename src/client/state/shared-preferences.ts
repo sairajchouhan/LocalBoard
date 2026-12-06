@@ -23,6 +23,13 @@ let refreshing: Promise<void> | undefined;
 let again = false;
 const imported = new Set<string>();
 let changed: (keys: UserStateKey[]) => void = () => {};
+const listeners = new Map<string, Set<() => void>>();
+
+function notifyStorageKey(storageKey: string) {
+  const subs = listeners.get(storageKey);
+  if (!subs) return;
+  for (const fn of subs) fn();
+}
 
 export function scopeSharedPreferences(namespace: string) {
   account = namespace;
@@ -32,17 +39,46 @@ export function onSharedPreferencesChange(fn: typeof changed) {
   changed = fn;
 }
 
-export function queueSharedPreference(storageKey: string, value: unknown) {
+/** Subscribes to server-applied updates for a shared storage key without synthetic StorageEvents. */
+export function subscribeSharedStorageKey(storageKey: string, fn: () => void): () => void {
+  let subs = listeners.get(storageKey);
+  if (!subs) {
+    subs = new Set();
+    listeners.set(storageKey, subs);
+  }
+  subs.add(fn);
+  return () => {
+    subs.delete(fn);
+    if (subs.size === 0) listeners.delete(storageKey);
+  };
+}
+
+/** Single write owner for shared preferences: updates the local first-paint cache, journals the edit, and syncs to user.db. */
+export function writeSharedPreference(key: UserStateKey, value: unknown) {
   if (!account || typeof window === "undefined" || value === undefined) return;
+  const storageKey = storageKeys(account)[key];
+  const serialized = JSON.stringify(value);
+  if (readStorage(storageKey) !== serialized) {
+    try {
+      localStorage.setItem(pendingKey(account, key), JSON.stringify({ id: crypto.randomUUID(), value }));
+    } catch {
+      // Keep the local first-paint cache write even if the pending journal fails.
+    }
+    localStorage.setItem(storageKey, serialized);
+    void refreshSharedPreferences();
+  } else {
+    localStorage.setItem(storageKey, serialized);
+  }
+}
+
+/** Writes through the shared-preference owner when `storageKey` is a shared key; returns true if handled. */
+export function writeSharedStorageKey(storageKey: string, value: unknown): boolean {
+  if (!account || typeof window === "undefined" || value === undefined) return false;
   const keys = storageKeys(account);
   const key = USER_STATE_KEYS.find((candidate) => keys[candidate] === storageKey);
-  if (!key || readStorage(storageKey) === JSON.stringify(value)) return;
-  try {
-    localStorage.setItem(pendingKey(account, key), JSON.stringify({ id: crypto.randomUUID(), value }));
-    void refreshSharedPreferences();
-  } catch {
-    // Keep the existing per-browser fallback if the storage journal is unavailable.
-  }
+  if (!key) return false;
+  writeSharedPreference(key, value);
+  return true;
 }
 
 export function refreshSharedPreferences(): Promise<void> {
@@ -84,7 +120,7 @@ export function refreshSharedPreferences(): Promise<void> {
       const newValue = JSON.stringify(state[key]);
       if (oldValue === newValue) continue;
       localStorage.setItem(keys[key], newValue);
-      window.dispatchEvent(new StorageEvent("storage", { key: keys[key], oldValue, newValue }));
+      notifyStorageKey(keys[key]);
       applied.push(key);
     }
     if (applied.length) changed(applied);

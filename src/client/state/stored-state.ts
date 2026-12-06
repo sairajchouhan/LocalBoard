@@ -3,16 +3,13 @@
 import { useCallback, useEffect, useEffectEvent, useState } from "react";
 import { set } from "./store";
 import { readStored } from "@/client/lib/browser-storage";
-import { queueSharedPreference } from "./shared-preferences";
+import { subscribeSharedStorageKey, writeSharedStorageKey } from "./shared-preferences";
 
 /** Stores `value`, or removes the key for `undefined`. A failed write says `failure` in the status bar when given. */
 export function writeStored(key: string, value: unknown, failure?: string): boolean {
   try {
     if (value === undefined) localStorage.removeItem(key);
-    else {
-      queueSharedPreference(key, value);
-      localStorage.setItem(key, JSON.stringify(value));
-    }
+    else if (!writeSharedStorageKey(key, value)) localStorage.setItem(key, JSON.stringify(value));
     return true;
   } catch {
     if (failure) set({ perf: failure });
@@ -20,14 +17,18 @@ export function writeStored(key: string, value: unknown, failure?: string): bool
   }
 }
 
-/** Calls `fn` when another tab changes `key` (the browser's storage event); returns the unsubscribe. */
+/** Calls `fn` when another tab or the server user-state store changes `key`; returns the unsubscribe. */
 export function onStoredChange(key: string, fn: () => void) {
-  if (typeof addEventListener !== "function") return () => {};
+  const unsubShared = subscribeSharedStorageKey(key, fn);
+  if (typeof addEventListener !== "function") return unsubShared;
   const listener = (event: Event) => {
     if ((event as StorageEvent).key === key) fn();
   };
   addEventListener("storage", listener);
-  return () => removeEventListener("storage", listener);
+  return () => {
+    unsubShared();
+    removeEventListener("storage", listener);
+  };
 }
 
 /** useState backed by `key`: reads it on mount, whenever `key` changes and whenever another tab writes it (Linear syncs

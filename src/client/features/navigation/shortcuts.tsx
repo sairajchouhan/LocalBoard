@@ -585,7 +585,7 @@ export const shortcuts: Shortcut[] = [
     group: "Navigation",
     run: overlay("customize-sidebar"),
   },
-  // Linear's "Preferences" (Go, G then S, Navigation group `fO`): opens its preferences modal (features/navigation/preferences.tsx).
+  // Linear's Preferences command (Go, G then S) opens full-page settings.
   {
     id: "preferences",
     name: "Preferences",

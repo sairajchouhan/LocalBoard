@@ -1,5 +1,7 @@
 import { expect, test } from "./app";
 
+test.use({ deviceScaleFactor: 2 });
+
 const mod = process.platform === "darwin" ? "Meta" : "Control";
 
 test("Preferences: theme override, default home view, and branch copy starts work", async ({ page, app, context }) => {
@@ -78,4 +80,52 @@ test("Preferences: theme override, default home view, and branch copy starts wor
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+});
+
+test("Settings: opaque full-page surface, entry points, and Jira token update", async ({ page, app }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  let updatedToken = "";
+  await page.route("**/api/auth/token", async (route) => {
+    if (route.request().method() === "POST") {
+      updatedToken = route.request().postDataJSON().token;
+      await route.fulfill({ json: { ok: true, tokenUpdatedAt: new Date().toISOString() } });
+    } else {
+      await route.fulfill({ json: {
+        site: "https://fixture.atlassian.net",
+        email: "alex@example.com",
+        tokenUpdatedAt: "2026-01-01T00:00:00Z",
+        tokenPage: "https://id.atlassian.com/manage-profile/security/api-tokens",
+      } });
+    }
+  });
+  await app.seed({ syncErrors: ["Jira rejected the API token (401)."] });
+  await page.getByRole("button", { name: "Workspace menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Settings/ }).click();
+  const settings = page.getByRole("dialog", { name: "Preferences", exact: true });
+  await expect(settings.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
+  const main = settings.locator("main");
+  await expect(main).toHaveCSS("background-color", "lch(5.52 0.4 272)");
+  await expect(settings).toHaveCSS("background-color", "lch(2.595 0.4 272)");
+  await page.screenshot({ path: ".raj/tmp/settings-parity/localboard-after.png", scale: "css" });
+  await settings.getByRole("button", { name: "Jira connection", exact: true }).click();
+  await expect(settings.getByRole("link", { name: "Open Jira" })).toHaveAttribute("href", "https://fixture.atlassian.net");
+  await expect(settings.getByText("alex@example.com")).toBeVisible();
+  await settings.getByRole("textbox", { name: "New Jira API token" }).fill("fixture-replacement-token");
+  await settings.getByRole("button", { name: "Update token", exact: true }).click();
+  await expect(settings.getByRole("status")).toHaveText("API token updated. Sync resumed.");
+  expect(updatedToken).toBe("fixture-replacement-token");
+  await settings.getByRole("button", { name: "Back to app", exact: true }).click();
+  await expect(settings).toHaveCount(0);
+  for (const query of ["Settings", "Preferences"]) {
+    await page.keyboard.press(`${mod}+k`);
+    await page.getByRole("textbox", { name: "Search issues and commands", exact: true }).fill(query);
+    await page.getByRole("menuitem", { name: /^Preferences/ }).click();
+    await expect(settings.getByRole("heading", { name: "Preferences", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(settings).toHaveCount(0);
+  }
+  await page.getByRole("contentinfo").getByRole("button", { name: "Update token", exact: true }).click();
+  await expect(settings.getByRole("heading", { name: "Jira connection", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settings).toHaveCount(0);
 });

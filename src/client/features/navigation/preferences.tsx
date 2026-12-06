@@ -31,6 +31,7 @@ import {
   type SendCommentOn,
 } from "@/shared/send-comment";
 import { ui } from "./app-navigation";
+import "./preferences.css";
 
 export type SettingsSection = "preferences" | "connection";
 
@@ -44,11 +45,11 @@ export function openSettings(section: SettingsSection = "preferences") {
 
 function SettingsCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col">
-      <Text as="h3" variant="regularPlus" className="mb-3 text-[15px] font-medium text-fg">
+    <section className="settings-section">
+      <Text as="h3" variant="regularPlus" className="settings-section-title">
         {title}
       </Text>
-      <div className="divide-y divide-line rounded-lg border border-line bg-card">{children}</div>
+      <div className="settings-card">{children}</div>
     </section>
   );
 }
@@ -70,9 +71,9 @@ function PreferenceSwitch({
       aria-label={name}
       isSelected={checked}
       onChange={onChange}
-      className="flex cursor-default items-center justify-between gap-4 px-4 py-3.5"
+      className="settings-row cursor-default"
     >
-      <span className="flex min-w-0 flex-col gap-0.5">
+      <span className="flex min-w-0 flex-col gap-[3px]">
         <Text variant="smallPlus">{name}</Text>
         <Text variant="mini" color="muted">
           {description}
@@ -98,8 +99,8 @@ function PreferenceSelect<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-      <span className="flex min-w-0 flex-col gap-0.5">
+    <div className="settings-row">
+      <span className="flex min-w-0 flex-col gap-[3px]">
         <Text variant="smallPlus">{name}</Text>
         <Text variant="mini" color="muted">
           {description}
@@ -109,7 +110,10 @@ function PreferenceSelect<T extends string>({
         label={name}
         value={value}
         align="end"
-        onValueChange={(next) => onChange(next as T)}
+        onValueChange={(next) => {
+          const option = options.find((option) => option.value === next);
+          if (option) onChange(option.value);
+        }}
         className="shrink-0"
       >
         {options.map((option) => (
@@ -149,9 +153,9 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
 
   if (!info) {
     return (
-      <div className="flex flex-col gap-8">
+      <div className="settings-sections">
         <div>
-          <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Jira connection</h1>
+          <h1 className="settings-title">Jira connection</h1>
           <Text as="p" variant="small" color="muted" className="mt-1">
             Jira API token management is not available in this environment.
           </Text>
@@ -206,17 +210,17 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
   };
 
   return (
-    <div className="flex flex-col gap-8">
+    <div className="settings-sections">
       <div>
-        <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Jira connection</h1>
+        <h1 className="settings-title">Jira connection</h1>
         <Text as="p" variant="small" color="muted" className="mt-1">
           Manage your connected Jira Cloud workspace and rotate expired API tokens without restarting.
         </Text>
       </div>
 
       <SettingsCard title="Connected account">
-        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-          <span className="flex min-w-0 flex-col gap-0.5">
+        <div className="settings-row">
+          <span className="flex min-w-0 flex-col gap-[3px]">
             <Text variant="smallPlus">Jira site</Text>
             <Text variant="mini" color="muted">
               {host}
@@ -231,8 +235,8 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
             Open Jira ↗
           </a>
         </div>
-        <div className="flex items-center justify-between gap-4 px-4 py-3.5">
-          <span className="flex min-w-0 flex-col gap-0.5">
+        <div className="settings-row">
+          <span className="flex min-w-0 flex-col gap-[3px]">
             <Text variant="smallPlus">Account email</Text>
             <Text variant="mini" color="muted">
               {info.email}
@@ -250,7 +254,7 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
         <div className="flex flex-col gap-3 px-4 py-4">
           <div className="flex items-center justify-between gap-2">
             <Text variant="mini" color="muted">
-              Paste a new Atlassian API token to hot-swap credentials in Keychain.
+              Paste a new Atlassian API token to reconnect your Jira account.
             </Text>
             <a
               href={info.tokenPage}
@@ -273,7 +277,7 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
               placeholder="Paste new Jira API token"
               aria-label="New Jira API token"
               autoComplete="off"
-              className="h-8 min-w-0 flex-1 rounded-md border border-line bg-bg px-2.5 text-[13px] text-fg placeholder:text-fg-3 focus:border-accent focus:outline-none"
+              className="h-8 min-w-0 flex-1 rounded-md border border-line-2 bg-panel px-2.5 text-[13px] text-fg placeholder:text-fg-3 focus:border-accent focus:outline-none"
             />
             <Button type="submit" size="small" disabled={saving || !token.trim()}>
               {saving ? "Verifying…" : "Update token"}
@@ -300,11 +304,10 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
  * "Back to app" escape hatch, and grouped Settings cards for Preferences and Jira connection.
  */
 export function Preferences() {
-  const [section, setSection] = useState<SettingsSection>(() => {
-    const initial = pendingSection;
+  const [section, setSection] = useState<SettingsSection>(() => pendingSection);
+  useEffect(() => {
     pendingSection = "preferences";
-    return initial;
-  });
+  }, []);
   const [authInfo, setAuthInfo] = useState<AuthTokenInfo | null>(null);
   const [homeView, setHomeView] = useStoredState<DefaultHomeView>(
     homeViewKey(),
@@ -360,12 +363,10 @@ export function Preferences() {
         type="button"
         onClick={() => setSection(id)}
         aria-current={active ? "page" : undefined}
-        className={`flex h-7 w-full cursor-default items-center gap-2 rounded-md px-2.5 text-[13px] transition-colors ${
-          active ? "bg-sel font-medium text-fg" : "text-fg-2 hover:bg-hover hover:text-fg"
-        }`}
+        className="settings-nav-item"
       >
-        <span className={active ? "text-fg" : "text-fg-3"}>
-          <Icon name={icon} size={14} />
+        <span className="settings-nav-icon">
+          <Icon name={icon} size={16} />
         </span>
         <span className="truncate">{label}</span>
       </button>
@@ -377,14 +378,14 @@ export function Preferences() {
       role="dialog"
       aria-modal="true"
       aria-label="Preferences"
-      className="fixed inset-0 z-40 flex bg-bg text-fg"
+      className="settings-shell fixed inset-0 z-40 flex bg-app text-fg"
     >
-      <aside className="sidebar-scroller flex w-[244px] shrink-0 flex-col border-r border-line bg-panel p-2">
-        <div data-tauri-drag-region className="mb-2 flex h-9 items-center px-1">
+      <aside className="settings-sidebar flex w-[244px] shrink-0 flex-col">
+        <div data-tauri-drag-region className="settings-back-row">
           <button
             type="button"
             onClick={close}
-            className="flex h-7 cursor-default items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-fg-2 hover:bg-hover hover:text-fg"
+            className="settings-back"
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
               <path d="M10 3.5L5.5 8L10 12.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -393,22 +394,19 @@ export function Preferences() {
           </button>
         </div>
 
-        <nav aria-label="Settings navigation" className="flex flex-col gap-0.5">
-          <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-fg-3">Account</div>
+        <nav aria-label="Settings navigation" className="settings-nav">
+          <div className="settings-nav-heading">Personal</div>
           {navItem("preferences", "Preferences", "display")}
-          {authInfo && navItem("connection", "Jira connection", "link")}
+          {navItem("connection", "Jira connection", "link")}
         </nav>
       </aside>
 
-      <main className="flex-1 overflow-y-auto bg-bg">
-        <div className="mx-auto w-full max-w-[680px] px-10 py-12">
+      <main className="settings-main min-w-0 flex-1 overflow-y-auto bg-panel">
+        <div className="settings-content">
           {section === "preferences" ? (
-            <div className="flex flex-col gap-8">
+            <div className="settings-sections">
               <div>
-                <h1 className="text-[24px] font-medium tracking-[-0.02em] text-fg">Preferences</h1>
-                <Text as="p" variant="small" color="muted" className="mt-1">
-                  Manage your general, interface, and workflow preferences.
-                </Text>
+                <h1 className="settings-title">Preferences</h1>
               </div>
 
               <SettingsCard title="General">

@@ -61,7 +61,7 @@ function switchTo(url: string) {
 
 /** Linear's workspace menu (`zsr` in startup-root): the name button at the sidebar's top opens it, and its Switch workspace
  *  submenu lists each workspace, then Add an account…. ⌥-click, or O then W, opens that list directly. Linear's other rows
- *  (settings, members, desktop download, log out) have no counterpart here. */
+ *  (members, desktop download, log out) have no counterpart here. */
 export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; className?: string }) {
   const [stored] = useState(storedDirectory);
   const [directory, setDirectory] = useState<ProfileDirectory>();

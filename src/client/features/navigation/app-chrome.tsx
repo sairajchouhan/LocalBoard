@@ -463,7 +463,7 @@ export function StatusBar() {
             <button
               type="button"
               onClick={() => openSettings("connection")}
-              className="shrink-0 cursor-pointer text-accent hover:underline"
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
             >
               Update token
             </button>

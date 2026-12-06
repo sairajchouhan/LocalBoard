@@ -152,6 +152,17 @@
 .settings-row > .ui-select {
   flex-shrink: 0;
 }
+.settings-link {
+  color: var(--editor-link);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+.settings-link:hover {
+  text-decoration: underline;
+}
 html[data-desktop="macos"] .settings-sidebar {
   padding-top: 36px;
 }

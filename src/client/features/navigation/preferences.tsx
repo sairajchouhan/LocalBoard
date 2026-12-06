@@ -230,7 +230,7 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
             href={info.site}
             target="_blank"
             rel="noreferrer"
-            className="text-[12px] text-accent hover:underline"
+            className="settings-link shrink-0"
           >
             Open Jira ↗
           </a>
@@ -260,7 +260,7 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
               href={info.tokenPage}
               target="_blank"
               rel="noreferrer"
-              className="shrink-0 text-[12px] text-accent hover:underline"
+              className="settings-link shrink-0"
             >
               Create new token ↗
             </a>

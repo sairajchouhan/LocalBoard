@@ -1,5 +1,5 @@
 /**
- * Bumps Localboard's version atomically across package.json, src-tauri/tauri.conf.json, and src-tauri/Cargo.toml.
+ * Bumps LocalBoard's version atomically across package.json, src-tauri/tauri.conf.json, and src-tauri/Cargo.toml.
  * Usage:
  *   bun run release 0.1.4
  *   bun run release v0.1.4

@@ -13,7 +13,7 @@ import { createSetupRoutes } from "./setup-routes";
 import { startRuntime } from "./runtime";
 
 const validProfileId = /^[a-z0-9][a-z0-9-]{0,59}$/;
-const missingApi = localOnly(() => new Response("Unknown Localboard API or profile", { status: 404 }));
+const missingApi = localOnly(() => new Response("Unknown LocalBoard API or profile", { status: 404 }));
 
 /** Starts the server. `fallback` walks the fixed port window when the preferred port is taken by another process. */
 export async function startServer(

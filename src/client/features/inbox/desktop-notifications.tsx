@@ -96,7 +96,7 @@ export async function postDesktopNotification(
   options: DesktopNotifyOptions = {},
 ): Promise<"native" | "worker" | "window"> {
   const { item, target, ...rest } = options;
-  const safeTitle = title || "Localboard";
+  const safeTitle = title || "LocalBoard";
   if (nativeNotifications()) {
     await desktopWindow().__TAURI_INTERNALS__!.invoke!("desktop_notify", {
       title: safeTitle,
@@ -136,7 +136,7 @@ export async function enableDesktopNotifications() {
   if (permission === "default") permission = await Notification.requestPermission();
   if (permission === "granted") {
     inbox.changePush({ enabled: true });
-    void postDesktopNotification("Localboard", {
+    void postDesktopNotification("LocalBoard", {
       body: "Desktop notifications are enabled.",
       tag: `localboard-enabled-${Date.now()}`,
     }).catch(() => {});
@@ -162,14 +162,14 @@ export async function sendTestDesktopNotification() {
     return;
   }
   try {
-    const channel = await postDesktopNotification("Localboard", {
+    const channel = await postDesktopNotification("LocalBoard", {
       body: "Desktop notifications are working.",
       tag: `localboard-test-${Date.now()}`,
     });
     showNotification({
       text: `Test notification sent (${channel})`,
       detail: nativeNotifications()
-        ? "If no banner appeared, check System Settings › Notifications › Localboard and Focus mode."
+        ? "If no banner appeared, check System Settings › Notifications › LocalBoard and Focus mode."
         : "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
     });
   } catch (error) {
@@ -178,7 +178,7 @@ export async function sendTestDesktopNotification() {
       detail: error instanceof Error
         ? error.message
         : nativeNotifications()
-          ? "Check System Settings › Notifications › Localboard."
+          ? "Check System Settings › Notifications › LocalBoard."
           : "Check browser and OS notification settings for Google Chrome.",
     });
   }

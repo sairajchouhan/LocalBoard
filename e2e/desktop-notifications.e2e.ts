@@ -126,7 +126,7 @@ async function setupDesktopNotifications(page: Page, app: App, fixtureUrl: strin
     .poll(() => swNotifications(page), { timeout: 10_000 })
     .toContainEqual(
       expect.objectContaining({
-        title: "Localboard",
+        title: "LocalBoard",
         body: "Desktop notifications are enabled.",
       }),
     );
@@ -138,7 +138,7 @@ async function setupDesktopNotifications(page: Page, app: App, fixtureUrl: strin
     .poll(() => swNotifications(page), { timeout: 10_000 })
     .toContainEqual(
       expect.objectContaining({
-        title: "Localboard",
+        title: "LocalBoard",
         body: "Desktop notifications are working.",
       }),
     );

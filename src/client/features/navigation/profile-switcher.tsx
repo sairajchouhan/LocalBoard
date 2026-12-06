@@ -95,7 +95,7 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
   if (!mark && !profileId && !directory && !stored) return null;
 
   const label = (directory ?? stored)?.profiles.find((profile) => profile.id === currentId)?.label ??
-    profileId ?? "Localboard";
+    profileId ?? "LocalBoard";
   const workspaces: ActionEntry[] = directory ? [
     ...directory.profiles.map((profile) => ({
       name: profile.label,

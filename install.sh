@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="${LOCALBOARD_REPO:-sairajchouhan/better-jira}"
+REPO="${LOCALBOARD_REPO:-sairajchouhan/LocalBoard}"
 VERSION="${LOCALBOARD_VERSION:-latest}"
 INSTALL_DIR="${LOCALBOARD_INSTALL_DIR:-$HOME/.local/bin}"
 

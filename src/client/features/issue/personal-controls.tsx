@@ -1910,7 +1910,7 @@ export function AddBoard() {
             </p>
           ) : looksLikeUrl ? (
             <Text className="mt-2" as="p" variant="mini" color="muted">
-              Press Add space to connect this Jira board. Localboard only reads it.
+              Press Add space to connect this Jira board. LocalBoard only reads it.
             </Text>
           ) : partial && !listError ? (
             <Text className="mt-2" as="p" variant="mini" color="muted">

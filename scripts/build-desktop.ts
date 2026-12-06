@@ -1,7 +1,7 @@
 /**
- * Builds the Localboard macOS desktop app (Tauri v2 wrapping the compiled Bun `localboard` sidecar).
+ * Builds the LocalBoard macOS desktop app (Tauri v2 wrapping the compiled Bun `localboard` sidecar).
  * Usage:
- *   bun scripts/build-desktop.ts          # compile sidecar + build Localboard.app & .dmg
+ *   bun scripts/build-desktop.ts          # compile sidecar + build LocalBoard.app & .dmg
  *   bun scripts/build-desktop.ts --dev    # compile sidecar + launch Tauri dev window
  */
 import { execFileSync, spawnSync } from "node:child_process";
@@ -49,7 +49,7 @@ const tauri = spawnSync("bunx", tauriArgs, {
 });
 if (tauri.status !== 0) process.exit(tauri.status ?? 1);
 if (!dev && process.platform === "darwin") {
-  const bundleName = devApp ? "Localboard Dev.app" : "Localboard.app";
+  const bundleName = devApp ? "LocalBoard Dev.app" : "LocalBoard.app";
   const app = path.resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", `release/bundle/macos/${bundleName}`);
   const signature = spawnSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
   if (signature.status !== 0) process.exit(signature.status ?? 1);

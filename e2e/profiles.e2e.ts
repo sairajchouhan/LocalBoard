@@ -29,7 +29,7 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
         if (url) resolve(url);
       });
       child.once("error", reject);
-      child.once("exit", (code) => reject(new Error(`Localboard exited before startup (${code})`)));
+      child.once("exit", (code) => reject(new Error(`LocalBoard exited before startup (${code})`)));
     });
     return { origin, child, writes: () => [...output.matchAll(/FIXTURE_WRITE (\w+)/g)].map((match) => match[1]) };
   };
@@ -42,7 +42,7 @@ test("one installed runtime isolates Jira profiles and survives a restart", asyn
     execFileSync("bun", ["scripts/build-server.ts", "e2e/profile-server.ts", bundle], { stdio: "inherit" });
     const { origin, child, writes } = await start();
     await page.goto(origin);
-    await expect(page.getByRole("heading", { name: "Localboard" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "LocalBoard" })).toBeVisible();
 
     const setup = async (prefix: string, name: string, writes: boolean) => {
       const response = await request.post(`${origin}${prefix}/setup/complete`, {

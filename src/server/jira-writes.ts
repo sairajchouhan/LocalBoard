@@ -738,7 +738,7 @@ export function createJiraWrites({
       }
       default:
         throw new UserError(
-          `Localboard does not know how to send "${(op as { op?: string }).op}" to Jira.`,
+          `LocalBoard does not know how to send "${(op as { op?: string }).op}" to Jira.`,
         );
     }
   }

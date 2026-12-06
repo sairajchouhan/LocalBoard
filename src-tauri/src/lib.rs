@@ -438,7 +438,7 @@ pub fn run() {
             let new_win_handle = app.handle().clone();
             let new_win_origin = Arc::clone(&server_origin);
 
-            let window_title = if is_dev_app { "Localboard Dev" } else { "Localboard" };
+            let window_title = if is_dev_app { "LocalBoard Dev" } else { "LocalBoard" };
 
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title(window_title)
@@ -576,7 +576,7 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building Localboard desktop");
+        .expect("error while building LocalBoard desktop");
 
     app.run(|app_handle, event| match event {
         #[cfg(target_os = "macos")]

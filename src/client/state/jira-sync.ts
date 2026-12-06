@@ -59,7 +59,7 @@ async function beforeRecovered(answer: Answer) {
       });
       if (response.ok) break;
     } catch { /* The receipt and drafts remain available until the server can read Jira again. */ }
-    set({ writeError: { key, text: "Saved to Localboard. Waiting to compare retained drafts with Jira…", retrying: true } });
+    set({ writeError: { key, text: "Saved to LocalBoard. Waiting to compare retained drafts with Jira…", retrying: true } });
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
   const remote: Answer["result"] = await response.json();

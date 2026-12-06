@@ -447,7 +447,7 @@ export const actions = {
       }
       // Jira already has this version: queued edits are dropped and nothing is written (R2-D3).
       if (!cancelWrites(key)) {
-        showNotification({ text: "This change is already saved to Localboard.", detail: "Wait for Jira to finish, then use Undo to reverse it." });
+        showNotification({ text: "This change is already saved to LocalBoard.", detail: "Wait for Jira to finish, then use Undo to reverse it." });
         return;
       }
       record(

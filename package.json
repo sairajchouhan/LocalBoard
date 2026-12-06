@@ -5,11 +5,11 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/sairajchouhan/better-jira.git"
+    "url": "https://github.com/sairajchouhan/LocalBoard.git"
   },
-  "homepage": "https://github.com/sairajchouhan/better-jira#readme",
+  "homepage": "https://github.com/sairajchouhan/LocalBoard#readme",
   "bugs": {
-    "url": "https://github.com/sairajchouhan/better-jira/issues"
+    "url": "https://github.com/sairajchouhan/LocalBoard/issues"
   },
   "keywords": [
     "jira",

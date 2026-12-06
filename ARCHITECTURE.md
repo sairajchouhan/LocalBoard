@@ -1,6 +1,6 @@
-# How Localboard runs
+# How LocalBoard runs
 
-Localboard has one Bun server. Browser and Desktop use the same HTTP API, profiles and SQLite data. The CLI starts or discovers that server. Tauri supplies a native window and notifications around the compiled Bun sidecar. There is no second Desktop backend.
+LocalBoard has one Bun server. Browser and Desktop use the same HTTP API, profiles and SQLite data. The CLI starts or discovers that server. Tauri supplies a native window and notifications around the compiled Bun sidecar. There is no second Desktop backend.
 
 ```mermaid
 flowchart LR

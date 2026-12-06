@@ -122,7 +122,7 @@ async function loadApplication() {
   }
   if (get().needsSetup) commit({ needsSetup: null });
   if (profileId && client.profileId !== profileId)
-    throw new Error("Could not load the requested Localboard profile");
+    throw new Error("Could not load the requested LocalBoard profile");
   if (!client.site || !client.user?.id || !client.user.name)
     throw new Error("Jira account setup is incomplete");
   Object.assign(ME, client.user);

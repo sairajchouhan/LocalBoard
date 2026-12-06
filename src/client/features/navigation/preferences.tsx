@@ -326,7 +326,7 @@ function DesktopUpdatesCard() {
     <SettingsCard title="Updates">
       <div className="settings-row">
         <span className="flex min-w-0 flex-col gap-[3px]">
-          <Text variant="smallPlus">Localboard v{update.currentVersion}</Text>
+          <Text variant="smallPlus">LocalBoard v{update.currentVersion}</Text>
           <Text variant="mini" color="muted">
             {statusText}
           </Text>

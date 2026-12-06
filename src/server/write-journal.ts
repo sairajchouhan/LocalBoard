@@ -113,7 +113,7 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
           result = await execute(prepared, bytes);
           if (key !== input.key) result.created = { ...(result.created && typeof result.created === "object" ? result.created : {}), [input.key]: key };
         }
-        catch { result = { error: "Jira did not answer. Localboard will retry this saved write.", retry: true }; }
+        catch { result = { error: "Jira did not answer. LocalBoard will retry this saved write.", retry: true }; }
         if (result.retry) {
           db.query("UPDATE write_jobs SET next_at=?,last_error=? WHERE scope=? AND id=?")
             .run(now() + Math.min(retryMs * 2 ** Math.min(row.attempts, 4), 60000), result.error ?? "Jira did not answer.", scope, row.id);

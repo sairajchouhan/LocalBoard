@@ -11,7 +11,7 @@ export const DEFAULT_HOME_VIEW: DefaultHomeView = "last-visited";
 
 export const HOME_VIEW_LABEL = {
   name: "Default home view",
-  description: "Select which view to display when launching Localboard",
+  description: "Select which view to display when launching LocalBoard",
 } as const;
 
 export const HOME_VIEW_OPTIONS = [

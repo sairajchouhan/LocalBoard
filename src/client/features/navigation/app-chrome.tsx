@@ -283,7 +283,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
 
 const openMyIssues = () => timed("open my issues", () => navigate({ mine: true, selected: null, panel: false }));
 
-/** Subtle sidebar pill shown in Localboard.app when a desktop update is available or downloading. */
+/** Subtle sidebar pill shown in LocalBoard.app when a desktop update is available or downloading. */
 function DesktopUpdatePill() {
   const update = useDesktopUpdate();
   if (!update || (update.phase !== "available" && update.phase !== "downloading" && update.phase !== "ready")) {
@@ -303,7 +303,7 @@ function DesktopUpdatePill() {
       variant="muted"
       disabled={update.phase !== "available"}
       onClick={() => void installDesktopUpdate()}
-      title={update.phase === "available" ? `Download and install Localboard v${update.version ?? ""}` : label}
+      title={update.phase === "available" ? `Download and install LocalBoard v${update.version ?? ""}` : label}
       className="justify-between text-[color:var(--editor-link)]"
     >
       <span className="flex items-center gap-2 truncate">

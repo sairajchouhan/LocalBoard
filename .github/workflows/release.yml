@@ -69,7 +69,7 @@ jobs:
             gh release upload "$TAG" release-assets/* --clobber
           else
             gh release create "$TAG" release-assets/* \
-              --title "Localboard $TAG" \
+              --title "LocalBoard $TAG" \
               --generate-notes
           fi
 
@@ -100,7 +100,7 @@ jobs:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
         with:
           tagName: v__VERSION__
-          releaseName: "Localboard v__VERSION__"
+          releaseName: "LocalBoard v__VERSION__"
           releaseDraft: false
           prerelease: false
           args: --target aarch64-apple-darwin --bundles app,dmg
@@ -120,12 +120,13 @@ jobs:
             exit 0
           fi
           VERSION="${TAG#v}"
-          DMG_URL="https://github.com/sairajchouhan/better-jira/releases/download/${TAG}/Localboard_${VERSION}_aarch64.dmg"
+          DMG_URL="https://github.com/sairajchouhan/LocalBoard/releases/download/${TAG}/LocalBoard_${VERSION}_aarch64.dmg"
           SHA=$(curl -fsSL "$DMG_URL" | sha256sum | awk '{print $1}')
           git clone "https://x-access-token:${TAP_TOKEN}@github.com/sairajchouhan/homebrew-tap.git" tap
           cd tap
           sed -i -E "s/^  version \".*\"/  version \"${VERSION}\"/" Casks/localboard.rb
           sed -i -E "s/^  sha256 \".*\"/  sha256 \"${SHA}\"/" Casks/localboard.rb
+          sed -i -E "s/Localboard_#\\{version\\}/LocalBoard_#{version}/g; s/Localboard\\.app/LocalBoard.app/g" Casks/localboard.rb
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Casks/localboard.rb

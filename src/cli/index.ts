@@ -269,7 +269,7 @@ export async function startOrDiscover({ paths, port, fallback, profileId, develo
   const server = await startServer({ port, fallback });
   try {
     const probe = await probeServer(server.port ?? port, root);
-    if (probe.status !== "running") throw new Error(`Could not verify the Localboard server at ${server.url.origin}.`);
+    if (probe.status !== "running") throw new Error(`Could not verify the LocalBoard server at ${server.url.origin}.`);
     const url = profileURL(probe, profileId);
     recordListener(listener, root, probe.port);
     listener.exec("COMMIT");

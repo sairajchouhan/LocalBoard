@@ -3,10 +3,10 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/logo-dark.svg" />
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/logo-light.svg" />
-  <img alt="localboard logo" src="docs/screenshots/logo-light.svg" width="52" height="52" />
+  <img alt="LocalBoard logo" src="docs/screenshots/logo-light.svg" width="52" height="52" />
 </picture>
 
-<h1>localboard</h1>
+<h1>LocalBoard</h1>
 
 <p>
   <strong>A fast, Linear-inspired local UI for Jira Cloud Kanban boards.</strong><br />
@@ -14,9 +14,9 @@
 </p>
 
 <p>
-  <a href="https://github.com/sairajchouhan/better-jira/actions/workflows/ci.yml"><img src="https://github.com/sairajchouhan/better-jira/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/sairajchouhan/better-jira/releases/latest"><img src="https://img.shields.io/github/v/release/sairajchouhan/better-jira?color=5B60E0&label=release" alt="Latest Release" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/sairajchouhan/better-jira?color=6e7681" alt="MIT License" /></a>
+  <a href="https://github.com/sairajchouhan/LocalBoard/actions/workflows/ci.yml"><img src="https://github.com/sairajchouhan/LocalBoard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/sairajchouhan/LocalBoard/releases/latest"><img src="https://img.shields.io/github/v/release/sairajchouhan/LocalBoard?color=5B60E0&label=release" alt="Latest Release" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/github/license/sairajchouhan/LocalBoard?color=6e7681" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-6e7681" alt="macOS and Linux" />
 </p>
 
@@ -42,7 +42,7 @@
 
 <br />
 
-## Why localboard?
+## Why LocalBoard?
 
 - **Local-first speed** — Mirrors your Jira Cloud boards into a local SQLite database (`cache.db`), so switching spaces, opening issues, filtering, and searching thousands of tickets happens in milliseconds instead of waiting on Jira page loads.
 - **Keyboard-first ergonomics** — Command palette (<kbd>⌘K</kbd>), single-key triage (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>P</kbd>, <kbd>L</kbd>), instant peek (<kbd>Space</kbd>), and saved views designed around Linear's workflow.
@@ -61,7 +61,7 @@ Install with Homebrew (clears macOS quarantine automatically — no Gatekeeper p
 brew install --cask sairajchouhan/tap/localboard
 ```
 
-Or download the latest `Localboard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/better-jira/releases/latest) and drag **Localboard.app** to `/Applications` (on first launch from a manual `.dmg`, right-click → **Open** or run `xattr -dr com.apple.quarantine /Applications/Localboard.app`).
+Or download the latest `LocalBoard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/LocalBoard/releases/latest) and drag **LocalBoard.app** to `/Applications` (on first launch from a manual `.dmg`, right-click → **Open** or run `xattr -dr com.apple.quarantine /Applications/LocalBoard.app`).
 
 Future releases check in the background and update in place via signed Ed25519 updates.
 
@@ -70,7 +70,7 @@ Future releases check in the background and update in place via signed Ed25519 u
 Install the standalone binary on **macOS** (`arm64` / `x64`) or **Linux** (`x64` / `arm64`) — no Bun, Node, or Git required:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/sairajchouhan/better-jira/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sairajchouhan/LocalBoard/main/install.sh | sh
 localboard
 ```
 
@@ -78,7 +78,7 @@ On first launch, `localboard` opens a local setup wizard at `http://127.0.0.1:47
 
 1. Enter your **Jira Cloud site** (`https://your-team.atlassian.net`), **Atlassian email**, and a **Jira API token** (linked directly from the form).
 2. Search and select the **Jira spaces** (Kanban boards) you want in your sidebar, and choose whether edits write back to Jira or stay local-only.
-3. Click **Launch localboard** — active issues load first so you can start working right away.
+3. Click **Launch LocalBoard** — active issues load first so you can start working right away.
 
 <p align="center">
   <img src="docs/screenshots/setup-wizard.png" alt="localboard two-step setup wizard" width="82%" />
@@ -138,7 +138,7 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 - **Collaboration:** subscribing/watching an issue, marking inbox notifications read or unread
 - **GitHub PRs (optional):** displays PRs linked in Jira plus GitHub PRs mentioning the issue key using your local `gh auth token` or `GITHUB_TOKEN` (read-only; set `GITHUB_PR_SOURCES=off` to disable)
 
-> **Intentionally out of scope:** Sprints/cycles, story points, components, time tracking, bulk actions, templates, recurring issues, and real-time collaboration. `localboard` is built specifically for fast Kanban workflows on Jira Cloud.
+> **Intentionally out of scope:** Sprints/cycles, story points, components, time tracking, bulk actions, templates, recurring issues, and real-time collaboration. LocalBoard is built specifically for fast Kanban workflows on Jira Cloud.
 
 ---
 
@@ -159,7 +159,7 @@ When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
 
 ## Local-First & Private
 
-`localboard` keeps one app-owned data root, with rebuildable cache beside it:
+LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
 
 | Path | Contents | Notes |
 | :--- | :--- | :--- |
@@ -178,15 +178,15 @@ On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localb
 
 ---
 
-See [How Localboard runs](./ARCHITECTURE.md) for startup, storage and write recovery.
+See [How LocalBoard runs](./ARCHITECTURE.md) for startup, storage and write recovery.
 
 ## Development
 
 Requires [Bun](https://bun.sh):
 
 ```sh
-git clone https://github.com/sairajchouhan/better-jira.git
-cd better-jira
+git clone https://github.com/sairajchouhan/LocalBoard.git
+cd LocalBoard
 bun install
 
 # Try the full UI immediately with synthetic fixture data (no Jira account needed):

@@ -152,7 +152,7 @@ export const appMachine = setup({
             error: ({ event }) =>
               // fetch's own error: the request never got an answer.
               event.error instanceof TypeError
-                ? "Can't reach the localboard server."
+                ? "Can't reach the LocalBoard server."
                 : event.error instanceof Error
                   ? event.error.message
                   : "Could not load the Jira mirror.",

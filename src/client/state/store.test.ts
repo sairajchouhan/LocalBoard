@@ -249,7 +249,7 @@ test("failed issue details expose an error and can be retried", async () => {
       original,
     );
     await loadFull(key);
-    expect(get().fullErrors.get(key)).toBe("Could not load issue details");
+    expect(get().fullErrors.get(key)).toContain("Could not load issue details");
     expect(get().full.has(key)).toBe(false);
     globalThis.fetch = Object.assign(
       async () =>

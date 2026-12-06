@@ -30,8 +30,17 @@ export const INBOX_NOTIFICATION_ID = "inbox";
 /** Linear's error toast when a copy fails (`lM`, `wX`, `thn`: `new U(L.error, "Couldn’t copy to clipboard")`). */
 export const COPY_FAILED = { text: "Couldn’t copy to clipboard", error: true } as const satisfies Notification;
 /** `icon` is the image before the text, as Linear's info toasts carry one (the copy icon on "Copied issue link to clipboard").
- *  `error`: Linear's error toast (`L.error`), its red icon before the text. */
-export type Notification = { text: string; detail?: string; key?: string; undo?: () => void; icon?: IconName; error?: boolean };
+ *  `error`: Linear's error toast (`L.error`), its red icon before the text.
+ *  `action`: optional recovery button rendered beside Undo / View issue (e.g. Retry or Update token). */
+export type Notification = {
+  text: string;
+  detail?: string;
+  key?: string;
+  undo?: () => void;
+  action?: { label: string; onClick: () => void };
+  icon?: IconName;
+  error?: boolean;
+};
 /** Linear's toast for a file it couldn't upload (`showAlert("File failed to upload", n.message ?? "Please try again later",
  *  true)`), offline saying so as Linear's `uploadFile` does. */
 export const uploadFailed = (error: unknown): Notification => ({
@@ -76,9 +85,19 @@ function NotificationContent({ notice, id }: ContentProps) {
         {notice.text}
       </Toast.Title>
       {notice.detail && <Toast.Description>{notice.detail}</Toast.Description>}
-      {(notice.undo || notice.key) && (
+      {(notice.undo || notice.action || notice.key) && (
         <Toast.Actions>
           {notice.undo && <Toast.Action onClick={notice.undo}>Undo</Toast.Action>}
+          {notice.action && (
+            <Toast.Action
+              onClick={() => {
+                toasts.dismiss(id);
+                notice.action?.onClick();
+              }}
+            >
+              {notice.action.label}
+            </Toast.Action>
+          )}
           {notice.key && viewIssue(notice.key, id)}
         </Toast.Actions>
       )}

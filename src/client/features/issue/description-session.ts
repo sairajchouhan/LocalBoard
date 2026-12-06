@@ -263,6 +263,6 @@ export function descriptionNotice(conflict: boolean, rejected: boolean, error: s
       : refusedConflict
         ? "Someone changed this description in Jira. Your version isn't saved."
         : reason &&
-          `Jira didn't save this description (${reason.replace(/^description:\s*/i, "").replace(/\.$/, "")}). Edit it to try again, or use Jira's version.`,
+          `Jira didn't save this description (${reason.replace(/^description:\s*/i, "").replace(/\.$/, "")}). Your edits are kept here — try again or use Jira's version.`,
   };
 }

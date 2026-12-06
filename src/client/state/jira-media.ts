@@ -37,7 +37,7 @@ export class NoAnswer extends Error {}
 /** fetch's own failure: the localboard server couldn't be reached, so the request got no answer and nothing reached Jira. */
 export class Unreachable extends Error {
   constructor(cause: unknown) {
-    super("Can't reach the localboard server.", { cause });
+    super("Can't reach the LocalBoard server.", { cause });
   }
 }
 const request = (url: string, init?: RequestInit) =>

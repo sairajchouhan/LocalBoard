@@ -494,6 +494,15 @@ export function StatusBar() {
           <FooterStatus tone="alert" role="alert" label="Jira sync status" title={syncProblem}>
             {syncProblem}
           </FooterStatus>
+          {online && (
+            <button
+              type="button"
+              onClick={() => void refetchProperties()}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Retry
+            </button>
+          )}
           {/\b401\b|API token/i.test(syncProblem) && (
             <button
               type="button"
@@ -537,6 +546,27 @@ export function StatusBar() {
                   ? `Not saved to Jira: ${writeError.key}: ${writeError.text}`
                   : "Saved to Jira"}
           </span>
+          {online && pending > 0 && writeError?.retrying && (
+            <button
+              type="button"
+              onClick={() => {
+                retryWritesNow();
+                retryInboxWrites();
+              }}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Retry now
+            </button>
+          )}
+          {writeError && !pending && /\b401\b|API token/i.test(writeError.text) && (
+            <button
+              type="button"
+              onClick={() => openSettings("connection")}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Update token
+            </button>
+          )}
           {writeError && !pending && (
             <IconButton label="Dismiss Jira save error" variant="muted" onClick={dismissWriteError}>
               <Icon name="close" />

@@ -126,7 +126,9 @@ test("4. the footer says when Jira or the localboard server can't be reached", a
   // The server goes away for the property poll only; the event stream stays up to make the poll run at once.
   await page.route("**/api/properties*", (route) => route.abort());
   await app.changeInJira({ key: "TEST-2", summary: "Changed while the server is down" });
-  await expect(footerAlert).toHaveText("Can't reach the localboard server. Check that bun start is still running.");
+  await expect(footerAlert).toHaveText(
+    "Can't reach the LocalBoard server. Your edits are kept locally until it reconnects.",
+  );
 
   await page.unroute("**/api/properties*");
   await expect(footerAlert).toHaveCount(0, { timeout: 15_000 });

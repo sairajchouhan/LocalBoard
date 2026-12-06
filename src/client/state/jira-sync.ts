@@ -24,6 +24,7 @@ import { rewriteHistory } from "./undo-history";
 import { jiraAnswered, rekeyNotification, showNotification } from "./app-notifications";
 import { returnRejectedComment } from "@/client/features/comments/rejected-comment";
 import { navigate } from "@/client/features/navigation/app-navigation";
+import { openSettings } from "@/client/features/navigation/preferences";
 import { flushLocalChanges, queueSave } from "./local-database";
 import { forgetWriteReceipt } from "./write-receipts";
 import { get, set } from "./store";
@@ -157,11 +158,24 @@ function answered({ key: sent, ops, result, created, refused, describes, request
       : [...new Set(Object.values(writes.keys()))].filter((created) =>
           JSON.stringify(ops).includes(`"${created}"`),
         );
-  if (result.error)
+  if (result.error) {
+    const hasRejectedComment = ops.some((op) => op.op === "comment" && !created.has(op.ref));
+    const safetyNote = refused
+      ? "Your draft was restored in the composer."
+      : hasRejectedComment
+        ? "Your comment was kept in the composer."
+        : describes
+          ? "Your edits are kept in the editor."
+          : "Reverted to Jira's current value.";
+    const reason = result.error.endsWith(".") ? result.error : `${result.error}.`;
+    const isAuth = /\b401\b|API token/i.test(result.error);
     showNotification({
       text: `Jira did not save the change to ${result.key ?? sent}`,
-      detail: `${result.error}${orphans.length ? ` ${orphans.join(", ")} was created in Jira, but not linked.` : ""}`,
+      detail: `${reason} ${safetyNote}${orphans.length ? ` ${orphans.join(", ")} was created in Jira, but not linked.` : ""}`,
+      ...(isAuth ? { action: { label: "Update token", onClick: () => openSettings("connection") } } : {}),
+      error: true,
     });
+  }
   // A comment Jira refused goes back into its composer, so the text is never lost (R2-comments-D4).
   if (result.error)
     for (const op of ops)

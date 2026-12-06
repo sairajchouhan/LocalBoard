@@ -30,7 +30,7 @@ test("network failures classify as unreachable and Jira 4xx/502 answers classify
   });
   expect(unreachable).toEqual({
     kind: "unreachable",
-    error: "Can't reach the localboard server.",
+    error: "Can't reach the LocalBoard server.",
     cause: boom,
   });
 

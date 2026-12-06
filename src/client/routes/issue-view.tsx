@@ -48,6 +48,7 @@ import { loadFull } from "@/client/state/server-data";
 import { currentKey, firstKey } from "@/client/state/browser-outbox";
 import { flushLocalChanges } from "@/client/state/local-database";
 import { navigate, openIssuesIn, ui } from "@/client/features/navigation/app-navigation";
+import { openSettings } from "@/client/features/navigation/preferences";
 import { listPosition, navigationIssues, visibleOrder } from "@/shared/view-model";
 import { epicChanges, epicLocked, epicName, epicOf } from "@/shared/epics";
 import { PersonalIssueDetails } from "@/client/features/issue/personal-controls";
@@ -727,20 +728,26 @@ function Description({ issue }: { issue: Issue }) {
           <Button variant="secondary" size="small" onClick={() => resolve(false)}>
             Use Jira's version
           </Button>
-          {held && (
-            <Button size="small" onClick={() => resolve(true)}>
-              Keep mine
-            </Button>
-          )}
+          <Button size="small" onClick={() => resolve(true)}>
+            {held ? "Keep mine" : "Try again"}
+          </Button>
         </div>
       )}
       {!f ? (
         error ? (
           <Text as="p" role="status" variant="small" color="faint">
-            {error}.{" "}
-            <Button variant="link" size="small" onClick={() => void loadFull(issue.key)}>
+            {error.endsWith(".") ? error : `${error}.`}{" "}
+            <Button variant="link" size="small" onClick={() => void loadFull(issue.key, true)}>
               Retry
             </Button>
+            {/\b401\b|API token/i.test(error) && (
+              <>
+                {" · "}
+                <Button variant="link" size="small" onClick={() => openSettings("connection")}>
+                  Update token
+                </Button>
+              </>
+            )}
           </Text>
         ) : <DocumentLoadingState />
       ) : (

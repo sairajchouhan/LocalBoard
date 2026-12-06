@@ -1,6 +1,6 @@
 import type { Issue } from "@/shared/issue-model";
 import { parseIssueSearch, parseQuery, shorthandKey, type IssueSearchQuery } from "@/shared/issue-search-query";
-import type { jira } from "./jira";
+import { JiraError, JiraTimeout, type jira } from "./jira";
 import { searchMentionPeople } from "./jira-people";
 import { issueProjection } from "./issue-projection";
 
@@ -84,8 +84,17 @@ export function jiraIssueSearchResponse(search: ReturnType<typeof createJiraIssu
     if (!query) return Response.json({ error: "Invalid issue search." }, { status: 400 });
     try {
       return Response.json(await search(query, req.signal));
-    } catch {
-      return Response.json({ error: "Jira search is unavailable." }, { status: 503 });
+    } catch (error) {
+      if (error instanceof JiraError) {
+        if (error.status === 401) return Response.json({ error: error.reason, auth: true }, { status: 401 });
+        if (error.status === 403 || error.status === 400) {
+          return Response.json({ error: error.reason }, { status: error.status });
+        }
+      }
+      if (error instanceof JiraTimeout) {
+        return Response.json({ error: "Jira search timed out. Try again." }, { status: 503 });
+      }
+      return Response.json({ error: "Jira search is temporarily unavailable." }, { status: 503 });
     }
   };
 }

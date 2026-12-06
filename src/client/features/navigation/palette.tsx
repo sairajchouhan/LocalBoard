@@ -4,6 +4,7 @@ import { EntityIdentifier } from "@/client/components/entity-identifier";
 import { type Issue } from "@/shared/issue-model";
 import { useActiveView, useOverlayFilters, createViewDraft, editViewDraft, duplicateViewDraft } from "@/client/features/views/saved-views";
 import { saveOverlayToView, navigate, openIssueByKey, openSavedView, personAt, placeURL, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
+import { openSettings } from "./preferences";
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
@@ -855,9 +856,24 @@ function IssueRows({
               return local
                 ? <IssueRow key={local.key} issue={local} onOpen={() => recordSearch(q)} />
                 : <JiraIssueRow key={issue.key} issue={issue} q={q} />;
-            }) : (
+            }) : jira.status === "unavailable" ? (
+              <Menu.Item
+                value="jira-search-status"
+                onSelect={() => {
+                  if (jira.auth) {
+                    ui.send({ type: "overlay.close" });
+                    openSettings("connection");
+                  } else {
+                    jira.retry();
+                  }
+                }}
+              >
+                <span className="truncate">Jira search is unavailable — {jira.reason}</span>
+                <span className="ml-auto shrink-0 text-(--editor-link)">{jira.auth ? "Update token" : "Retry"}</span>
+              </Menu.Item>
+            ) : (
               <Menu.Item value="jira-search-status" disabled>
-                {jira.status === "loading" ? "Searching Jira…" : jira.status === "unavailable" ? "Jira search is unavailable" : "No additional issues in Jira"}
+                {jira.status === "loading" ? "Searching Jira…" : "No additional issues in Jira"}
               </Menu.Item>
             )}
           </Menu.Group>

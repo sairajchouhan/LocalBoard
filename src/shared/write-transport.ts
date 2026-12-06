@@ -96,7 +96,7 @@ export async function sendWriteRequest<T>(
     if (ignoreUnreachable?.()) return new Promise<never>(() => {});
     return {
       kind: "unreachable",
-      error: "Can't reach the localboard server.",
+      error: "Can't reach the LocalBoard server.",
       cause,
     };
   }

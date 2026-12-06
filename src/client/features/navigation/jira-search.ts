@@ -1,19 +1,68 @@
 import { fetchApi } from "@/client/lib/profile";
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import type { Issue } from "@/shared/issue-model";
 import type { IssueSearchQuery } from "@/shared/issue-search-query";
 import { queryClient } from "@/client/state/store";
 
-type JiraSearch = { status: "loading" | "unavailable" } | { status: "ready"; hits: Issue[] };
+class JiraSearchError extends Error {
+  constructor(
+    message: string,
+    readonly auth = false,
+  ) {
+    super(message);
+  }
+}
+
+export type JiraSearch =
+  | { status: "loading" }
+  | { status: "unavailable"; reason: string; auth?: boolean; retry: () => void }
+  | { status: "ready"; hits: Issue[] };
+
 const searchKey = (request: string) => ["jira-search", request] as const;
 const subscribe = (changed: () => void) => queryClient.getQueryCache().subscribe(changed);
+
+async function runJiraSearch(request: string, signal?: AbortSignal): Promise<Issue[]> {
+  let response: Response;
+  try {
+    response = await fetchApi(`/api/search?${request}`, { signal, cache: "no-store" });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new JiraSearchError(
+      !navigator.onLine
+        ? "You're offline. Showing local results."
+        : "Can't reach the LocalBoard server. Showing local results.",
+    );
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    const message = typeof body.error === "string" && body.error.trim()
+      ? body.error.trim()
+      : response.status === 401
+        ? "Your Jira API token expired or was refused."
+        : "Jira search is temporarily unavailable.";
+    throw new JiraSearchError(message, response.status === 401 || body.auth === true);
+  }
+  return response.json();
+}
 
 export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraSearch | undefined {
   const request = q.trim() || filters.length
     ? String(new URLSearchParams({ q: q.trim(), filters: JSON.stringify(filters), ordering }))
     : "";
-  const read = () => queryClient.getQueryState<Issue[]>(searchKey(request));
+  const read = () => queryClient.getQueryState<Issue[], Error>(searchKey(request));
   const result = useSyncExternalStore(subscribe, read, read);
+
+  const retry = useCallback(() => {
+    if (!request) return;
+    const queryKey = searchKey(request);
+    void queryClient.fetchQuery({
+      queryKey,
+      staleTime: 0,
+      gcTime: Infinity,
+      queryFn: ({ signal }) => runJiraSearch(request, signal),
+    }).catch(() => {});
+  }, [request]);
+
   useEffect(() => {
     if (!request) return;
     const queryKey = searchKey(request);
@@ -21,11 +70,7 @@ export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraS
     const search = () => void queryClient.prefetchQuery({
       queryKey,
       gcTime: Infinity,
-      queryFn: async ({ signal }): Promise<Issue[]> => {
-        const response = await fetchApi(`/api/search?${request}`, { signal, cache: "no-store" });
-        if (!response.ok) throw new Error("Jira search failed");
-        return response.json();
-      },
+      queryFn: ({ signal }) => runJiraSearch(request, signal),
     });
     const schedule = () => {
       clearTimeout(timer);
@@ -39,7 +84,17 @@ export function useJiraSearch({ q, filters, ordering }: IssueSearchQuery): JiraS
       window.removeEventListener("online", schedule);
     };
   }, [request]);
+
   if (!request) return undefined;
   if (result?.fetchStatus === "fetching" || !result || result.status === "pending") return { status: "loading" };
-  return result.status === "error" ? { status: "unavailable" } : { status: "ready", hits: result.data ?? [] };
+  if (result.status === "error") {
+    const err = result.error;
+    return {
+      status: "unavailable",
+      reason: err instanceof Error && err.message ? err.message : "Jira search is temporarily unavailable.",
+      auth: err instanceof JiraSearchError && err.auth,
+      retry,
+    };
+  }
+  return { status: "ready", hits: result.data ?? [] };
 }

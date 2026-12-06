@@ -89,7 +89,7 @@ test("57 edits made offline are sent once the browser is back online, exactly on
   await retitle(page, "Renamed offline");
   await setPriority(page, "Low", "High");
 
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the LocalBoard server. Your edits are kept locally — retrying…");
   await expect(row(page, "TEST-2", "Renamed offline")).toBeVisible();
   expect(await app.jiraWrites()).toEqual([]);
 
@@ -126,7 +126,7 @@ test("57 an edit made offline before the app finished loading is still sent once
 
   await retitle(page, "Renamed offline");
 
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the LocalBoard server. Your edits are kept locally — retrying…");
   await page.context().setOffline(false);
   await expect.poll(app.jiraWrites, RESEND).toEqual([{ key: "TEST-2", ops: rename("Renamed offline") }]);
   await expect(saveStatus(page)).toHaveText("Saved to Jira");
@@ -175,7 +175,7 @@ test("57 a file put into a description offline is refused as Linear refuses it, 
   await description(page).getByText("Steps to reproduce", { exact: true }).click();
   await page.keyboard.press("End");
   await page.keyboard.type(" while offline");
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the LocalBoard server. Your edits are kept locally — retrying…");
 
   await page.context().setOffline(false);
 
@@ -681,7 +681,7 @@ test("an unsent legacy draft is preserved and submitted on the next browser load
   const composer = page.getByRole("dialog", { name: "Create issue" });
   await composer.getByRole("textbox", { name: "Issue title", exact: true }).fill(summary);
   await composer.getByRole("button", { name: "Create issue" }).click();
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the LocalBoard server. Your edits are kept locally — retrying…");
   expect(await app.jiraWrites()).toEqual([]);
 
   const asked = page.waitForEvent("dialog");
@@ -862,7 +862,7 @@ test("60 closing a tab with unsent edits asks first, and once they land it close
   await page.route("**/api/issues/*/ops", (route) => route.abort());
 
   await retitle(page, "Not sent yet");
-  await expect(saveStatus(page)).toContainText("Can't reach the localboard server. Retrying…");
+  await expect(saveStatus(page)).toContainText("Can't reach the LocalBoard server. Your edits are kept locally — retrying…");
 
   const asked = page.waitForEvent("dialog");
   await page.close({ runBeforeUnload: true });

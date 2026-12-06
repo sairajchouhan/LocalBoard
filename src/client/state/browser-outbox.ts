@@ -11,7 +11,7 @@ type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved"
 let issueEffects: IssueWriteEffects & { beforeRecovered: (answer: import("./outbox").Answer) => Promise<void> };
 const recovering = new Map<string, string>();
 
-const UNREACHABLE = "Can't reach the localboard server. Retrying…";
+const UNREACHABLE = "Can't reach the LocalBoard server. Your edits are kept locally — retrying…";
 const writes = createOutbox(
   {
     post: (key, body, accepted) => {

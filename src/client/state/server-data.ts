@@ -250,10 +250,29 @@ export const fetchBoardIssueBoot = async (path: string) =>
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
 const json = async <T>(path: string): Promise<T> => (await read(path)).json();
 async function read(path: string, signal?: AbortSignal): Promise<Response> {
-  const response = await fetchApi(path, { signal });
+  let response: Response;
+  try {
+    response = await fetchApi(path, { signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new Error(
+      !navigator.onLine
+        ? "You're offline. Reconnect and try again."
+        : "Can't reach the LocalBoard server.",
+      { cause: error },
+    );
+  }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new Error(typeof body.error === "string" ? body.error : `Could not load ${path}`);
+    const fallback =
+      response.status === 401
+        ? "Your Jira API token expired or was refused. Update it in Settings → Jira connection."
+        : response.status === 403
+          ? "Jira refused this request because your account doesn't have permission."
+          : response.status === 404
+            ? "This issue could not be found in Jira."
+            : "Jira didn't respond in time. Try again in a moment.";
+    throw new Error(typeof body.error === "string" && body.error.trim() ? body.error.trim() : fallback);
   }
   return response;
 }
@@ -387,10 +406,12 @@ export async function loadFull(key: string, force = false) {
   try {
     await queryClient.fetchQuery({
       queryKey: ["issue", key],
+      staleTime: force ? 0 : undefined,
       queryFn: () => fetchFull(key).then(() => true),
     });
-  } catch {
-    error("Could not load issue details");
+  } catch (err) {
+    const detail = err instanceof Error && err.message ? err.message : "";
+    error(detail ? `Could not load issue details: ${detail}` : "Could not load issue details");
   }
 }
 const fullPath = (key: string) => `/api/issues/${encodeURIComponent(key)}`;

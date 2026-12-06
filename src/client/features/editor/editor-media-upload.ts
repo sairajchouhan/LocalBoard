@@ -232,7 +232,7 @@ export function mediaUploads(
       settle(id);
     }
   };
-  return {
+  const api = {
     plugin,
     busy: () => jobs.size > 0,
     /** Resolves once no file is keeping or uploading, so an unmounting editor can still place files that finish late. */
@@ -253,4 +253,5 @@ export function mediaUploads(
       waiting.splice(0).forEach((resolve) => resolve());
     },
   };
+  return api;
 }

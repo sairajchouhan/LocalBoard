@@ -1090,18 +1090,21 @@ function AttachmentsRoot({
         onChange={async (e) => {
           const input = e.currentTarget,
             selected = [...(input.files ?? [])];
-          setBusy(true);
-          onBusy?.(true);
-          try {
-            const files = await keepComposerFiles(selected);
-            onChange([...attachments, ...files]);
-          } catch (error) {
-            showNotification(uploadFailed(error));
-          } finally {
-            input.value = "";
-            setBusy(false);
-            onBusy?.(false);
-          }
+          const addFiles = async (filesToAdd: File[]) => {
+            setBusy(true);
+            onBusy?.(true);
+            try {
+              const files = await keepComposerFiles(filesToAdd);
+              onChange([...attachments, ...files]);
+            } catch (error) {
+              showNotification(uploadFailed(error));
+            } finally {
+              setBusy(false);
+              onBusy?.(false);
+            }
+          };
+          input.value = "";
+          await addFiles(selected);
         }}
       />
       {children}

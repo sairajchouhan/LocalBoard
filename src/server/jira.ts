@@ -93,8 +93,17 @@ export class JiraError extends Error {
   ) {
     super(`Jira ${method} ${path} → ${status}: ${body}`);
   }
-  /** Jira's own explanation, for a toast. */
+  /** Jira's own explanation, classified for user-facing error surfaces. */
   get reason(): string {
+    if (this.status === 401) {
+      return "Your Jira API token expired or was refused. Update it in Settings → Jira connection.";
+    }
+    if (this.status === 429) {
+      return "Jira rate-limited this request. LocalBoard will retry automatically.";
+    }
+    if (this.status === 408 || this.status >= 500) {
+      return "Jira is temporarily unavailable. LocalBoard will retry automatically.";
+    }
     try {
       const b = JSON.parse(this.body);
       const errorEntries = Object.entries(b.errors ?? {});
@@ -109,6 +118,18 @@ export class JiraError extends Error {
         return hasCustomFieldError ? `${text} — complete this required field in Jira.` : text;
       }
     } catch {}
+    if (this.status === 413) {
+      return "This file is larger than Jira allows.";
+    }
+    if (this.status === 403) {
+      return "Jira refused this action because your account doesn't have permission.";
+    }
+    if (this.status === 404) {
+      return "Jira could not find this item, or your account doesn't have permission to view it.";
+    }
+    if (this.status === 400 || this.status === 422) {
+      return "Jira rejected this change because a field value isn't valid.";
+    }
     return `Jira returned ${this.status}`;
   }
 }

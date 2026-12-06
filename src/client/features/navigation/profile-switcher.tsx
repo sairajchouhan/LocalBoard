@@ -7,6 +7,7 @@ import { ExpandChevrons } from "@/client/components/icons";
 import { readStored } from "@/client/lib/browser-storage";
 import { defaultProfileId, isProfileId, profileId, profilePath } from "@/client/lib/profile";
 import { useCommand } from "./commands";
+import { openSettings } from "./preferences";
 
 type Profile = { id: string; label: string };
 type ProfileDirectory = { profiles: Profile[]; addProfileUrl?: string };
@@ -109,7 +110,10 @@ export function ProfileSwitcher({ mark, className }: { mark?: ReactNode; classNa
   ] : [{ name: "Could not load workspaces", disabledReason: "The workspace list is unavailable." }];
   const entries: ActionEntry[] = direct
     ? workspaces
-    : [{ name: "Switch workspace", shortcut: ["O", "W"], search: "hidden", children: workspaces }];
+    : [
+        { name: "Settings", shortcut: ["G", "S"], run: () => openSettings("preferences") },
+        { name: "Switch workspace", shortcut: ["O", "W"], divider: true, search: "hidden", children: workspaces },
+      ];
 
   return (
     <div className="contents" onClick={(event) => event.stopPropagation()}>

@@ -2719,6 +2719,52 @@ li[data-done="true"] > .todo-content {
   min-height: 0;
   flex-direction: column;
 }
+/* Live children use the full frame width and height; the border clips their final half-pixel. */
+.palette {
+  width: calc(100% + 2 * var(--thin-pixel));
+  flex-shrink: 0;
+}
+.palette:has([data-issue-picker] .menu-empty) {
+  width: 100%;
+}
+[data-issue-picker] .menu-list:has(.menu-empty) {
+  height: 6px !important;
+  min-height: 0;
+  padding: 0;
+}
+.palette-peek {
+  transition: transform 150ms ease-in-out;
+  transform: translateX(5px);
+}
+.palette-peek > div {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.palette-peek[data-open="false"] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  height: 100%;
+  pointer-events: none;
+}
+.palette-peek[data-open="true"] {
+  transform: translateX(0);
+}
+.palette-peek[data-open="true"] > div {
+  opacity: 1;
+}
+@starting-style {
+  .palette-peek[data-open="true"] { transform: translateX(5px); }
+  .palette-peek[data-open="true"] > div { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palette-peek, .palette-peek > div { transition: none; }
+}
+.command-surface {
+  border-width: var(--thin-pixel);
+  border-color: var(--border-thin);
+  box-shadow: var(--shadow-high);
+}
 .command-menu-title {
   display: flex;
   height: 34px;
@@ -2773,6 +2819,39 @@ li[data-done="true"] > .todo-content {
 .command-menu .menu-text-divider {
   padding-left: 20px;
 }
+.palette .menu-input {
+  position: relative;
+  height: 46px;
+  padding: 6px 6px 0;
+  gap: 0;
+}
+.palette .menu-input input {
+  height: 40px;
+  border-radius: 12px;
+  padding: 11px 12px 11px 36px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.palette .menu-input input::placeholder {
+  color: var(--menu-placeholder);
+}
+.palette .menu-input-icon {
+  position: absolute;
+  left: 18px;
+  top: 18px;
+  color: var(--menu-fg-3);
+  pointer-events: none;
+}
+.palette .menu-input:has(> .menu-input-chip) {
+  padding-inline: 18px;
+  gap: 8px;
+}
+.palette .menu-input:has(> .menu-input-chip) input {
+  padding-left: 0;
+}
+.palette .menu-item {
+  padding-left: 18px;
+}
 /* A nested command page's parent name before the search (the ⌘K palette's "Open team" page). */
 .menu-input-chip {
   display: flex;
@@ -2788,12 +2867,12 @@ li[data-done="true"] > .todo-content {
 .command-menu .menu-input:has(> .menu-input-chip) {
   gap: 8px;
 }
-/* The ⌘K palette's issue rows: the key in a fixed muted column before the title. */
+/* The issue identifier takes its text width, with 8px before the title. */
 .palette-issue-key {
   display: inline-block;
-  width: 88px;
+  margin-right: 8px;
   flex-shrink: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--menu-fg-3);
 }
 /* A ⌘K page whose picker has handed over to a dialog (Set due date › Custom…) leaves the frame with nothing in it: no empty box. */

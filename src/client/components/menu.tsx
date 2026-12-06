@@ -896,7 +896,7 @@ function MenuRoot({
       }
       case "close":
         // Every level (Linear's closeParent): React Aria's search input stops the key before it can bubble to the surface's own Escape.
-        return surface?.close();
+        return (surface?.dismiss ?? surface?.close)?.();
     }
   };
   const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -964,6 +964,7 @@ function MenuRoot({
  *  (B3e's hideInputWhenEmpty, used by action menus). Its text is the menu's `search`. */
 function MenuInput({
   hotkey,
+  leadingIcon,
   hideWhenEmpty = false,
   chip,
   className,
@@ -972,6 +973,7 @@ function MenuInput({
 }: Omit<ComponentProps<typeof Input>, "value" | "defaultValue" | "onChange" | "className"> & {
   className?: string;
   hotkey?: string | readonly string[];
+  leadingIcon?: ReactNode;
   hideWhenEmpty?: boolean;
   /** Drawn before the search: the nested command page's parent name (Linear's `nameAsParent` chip). */
   chip?: ReactNode;
@@ -979,6 +981,7 @@ function MenuInput({
   const hidden = hideWhenEmpty && !use(ListContext)?.search;
   return (
     <TextField aria-label={label ?? props.placeholder} className={hidden ? "sr-only" : `menu-input ${className ?? ""}`}>
+      {leadingIcon && <span className="menu-input-icon" aria-hidden>{leadingIcon}</span>}
       {chip && <span className="menu-input-chip">{chip}</span>}
       <Input {...NO_AUTOFILL} {...props} className={hidden ? "sr-only" : undefined} />
       {hotkey && <Shortcut aria-hidden keys={hotkey} size="small" />}

@@ -7,7 +7,7 @@ import { saveOverlayToView, navigate, openIssueByKey, openSavedView, personAt, p
 import { openViewEditor, ViewDeleteDialog } from "@/client/features/views/view-editor";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
-import { useMemo, useRef, useState, useInsertionEffect, useLayoutEffect, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, useInsertionEffect, useLayoutEffect, type ReactNode } from "react";
 import { Collection } from "react-aria-components";
 import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { navigationChoices, type NavigationChoice } from "./quick-navigation";
@@ -317,7 +317,7 @@ function usePageRows(page: PalettePage): Cmd[] {
 }
 function PageRows({ page, q, setQ }: { page: PalettePage; q: string; setQ: (q: string) => void }) {
   const rows = ranked(usePageRows(page), q);
-  if (page === "issues") return <IssueRows q={q} setQ={setQ} />;
+  if (page === "issues") return <IssueRows q={q} setQ={setQ} quick />;
   if (page === "documents") return <DocumentResults q={q} />;
   return rows.map(([, c]) => <CommandRow key={c.id ?? c.name} cmd={c} />);
 }
@@ -341,15 +341,72 @@ export function HelpMenu() {
 }
 
 /** The palette both search and ⌘K use: Linear's command menu (WK in startup-root.CnUSfl4j.js; sizes VK, spelled out in index.css
- *  `.command-menu`) through the same `MenuSurface command` frame every issue's command menu uses. Centred, 720px, 110px down,
+ *  `.command-menu`) through the same `MenuSurface command` frame every issue's command menu uses. Centred, 720px, 13vh down,
  *  with no backdrop. One frame for the palette's life: a nested page (CommandMenuPage) renders inside it in place of the body. */
 function CommandFrame({ label, children }: { label: string; children: ReactNode }) {
+  const content = useRef<HTMLDivElement>(null);
+  const exiting = useRef<Animation | null>(null);
+  const dismiss = () => {
+    const frame = content.current?.closest<HTMLElement>(".command-surface");
+    if (!frame || matchMedia("(prefers-reduced-motion: reduce)").matches) return close();
+    if (exiting.current) return;
+    const animation = frame.animate([
+      { opacity: 2, transform: "none", offset: 0 },
+      { opacity: .541, transform: "scale(.97082)", offset: .25 },
+      { opacity: .0783, transform: "scale(.96)", offset: .5 },
+      { opacity: .0102, transform: "scale(.96)", offset: .75 },
+      { opacity: 0, transform: "scale(.96)", offset: 1 },
+    ], { duration: 200, fill: "forwards" });
+    exiting.current = animation;
+    animation.onfinish = () => {
+      animation.cancel();
+      close();
+    };
+  };
   useLayoutEffect(() => {
     finishKeyboardAction("open-palette");
+    const node = content.current;
+    const frame = node?.closest<HTMLElement>(".command-surface");
+    if (!node || !frame) return;
+    let height = 0;
+    let animation: Animation | undefined;
+    const measure = () => {
+      const next = parseFloat(getComputedStyle(node).height);
+      if (height === next) return;
+      const previous = parseFloat(getComputedStyle(frame).height);
+      animation?.cancel();
+      frame.style.height = `${next}px`;
+      if (height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        // Live height samples decay by about half every 16ms and settle within 200ms.
+        animation = frame.animate(Array.from({ length: 13 }, (_, index) => ({
+          height: `${next + (previous - next) * (index === 12 ? 0 : Math.exp(-44 * index / 60))}px`,
+          offset: index / 12,
+        })), { duration: 200 });
+      }
+      height = next;
+    };
+    measure();
+    const entrance = matchMedia("(prefers-reduced-motion: reduce)").matches ? undefined : frame.animate([
+      { opacity: 0, transform: "scale(.98)", offset: 0 },
+      { opacity: .275, transform: "scale(.98275)", offset: .13 },
+      { opacity: 1.03, transform: "scale(.9903)", offset: .33 },
+      { opacity: 1.613, transform: "scale(.99613)", offset: .53 },
+      { opacity: 1.846, transform: "scale(.99846)", offset: .73 },
+      { opacity: 2, transform: "none", offset: 1 },
+    ], { duration: 250 });
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => {
+      observer.disconnect();
+      animation?.cancel();
+      entrance?.cancel();
+      exiting.current?.cancel();
+    };
   }, []);
   return (
-    <MenuSurface label={label} close={close} command width={COMMAND_MENU_WIDTH}>
+    <MenuSurface label={label} close={dismiss} command width={COMMAND_MENU_WIDTH}>
       <div
+        ref={content}
         className="command-menu palette"
         // Before the menu runs the pick: whether it opens a new tab.
         onKeyDownCapture={(e) => {
@@ -373,6 +430,7 @@ type PaletteBodyProps = {
   /** A nested page's parent name, before the search. */
   chip?: ReactNode;
   placeholder?: string;
+  issuePicker?: boolean;
   /** Backspace in the empty search (Linear's onEmptySearchBackspace, Menu.Back). */
   onBackspace?: () => void;
   /** The row highlighted as the menu mounts: the command a nested page was opened from, when Backspace returns from it. */
@@ -391,6 +449,7 @@ function PaletteBody({
   title,
   chip,
   placeholder = "Type a command or search…",
+  issuePicker = false,
   onBackspace,
   defaultValue,
   footer,
@@ -399,6 +458,8 @@ function PaletteBody({
 }: PaletteBodyProps) {
   const [selected, setSelected] = useState("");
   const [preview, setPreview] = useState(false);
+  const [peekHeight, setPeekHeight] = useState(0);
+  const [cursorAtEnd, setCursorAtEnd] = useState(true);
   const [nested, setNested] = useState<{ issue: Issue; remote: boolean; point: { x: number; y: number } }>();
   const menu = useRef<HTMLDivElement>(null);
   const remote = selected.startsWith("jira:");
@@ -409,6 +470,20 @@ function PaletteBody({
   const local = useStore((s) => s.issues.get(selected));
   const candidate = remote ? hit ?? (details && smartLinkIssue(remoteKey, details)) : local;
   const peek = preview && candidate;
+  const chromeHeight = 46 + (title ? 34 : 0) + (candidate ? 35 : 0);
+  const height = peek ? Math.max(PALETTE_HEIGHT, Math.min(PALETTE_PEEK_HEIGHT, peekHeight + chromeHeight)) : PALETTE_HEIGHT;
+  const listHeight = height - chromeHeight;
+  const measurePeek = useCallback((pane: HTMLElement | null) => {
+    const content = pane?.firstElementChild;
+    if (!content) return;
+    const measure = () => setPeekHeight(parseFloat(getComputedStyle(content).height));
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, []);
+  const updateCursor = (input: HTMLInputElement) =>
+    setCursorAtEnd(input.selectionStart === input.value.length && input.selectionEnd === input.value.length);
   const focusedRow = () => menu.current?.querySelector<HTMLElement>(".menu-item[data-focused]");
   const focusInput = () => menu.current?.querySelector("input")?.focus();
   const togglePeek = (open: boolean) => {
@@ -428,15 +503,17 @@ function PaletteBody({
         search={q}
         onSearchChange={(value) => {
           setPreview(false);
+          setCursorAtEnd(true);
           setQ(value);
         }}
         width="auto"
         defaultValue={defaultValue}
         className="flex min-h-0 flex-col"
+        data-issue-picker={issuePicker || undefined}
         onKeyDownCapture={(event) => {
           if (event.nativeEvent.isComposing || nested) return;
           const { key, target } = event;
-          if (preview && (key === "Escape" || key === "ArrowLeft")) togglePeek(false);
+          if (preview && key === "ArrowLeft") togglePeek(false);
           else if (candidate && key === "Enter" && event.altKey) moreActions(candidate);
           else if (
             candidate && !peek && key === "ArrowRight" &&
@@ -454,28 +531,45 @@ function PaletteBody({
           preloadOnHover(issue ? { board: issueBoardId(issue), selected: issue.key, panel: true } : null);
         }}
       >
-        <Menu.Input autoFocus aria-label={label} placeholder={placeholder} chip={chip} />
-        <div className="flex min-h-0">
-          <div className="min-w-0 flex-1">
-            <Menu.List maxHeight={`${PALETTE_LIST_HEIGHT}px`} rowSize={46}>
-              <Menu.Empty>No results</Menu.Empty>
+        <Menu.Input
+          autoFocus
+          aria-label={label}
+          placeholder={placeholder}
+          chip={chip}
+          leadingIcon={!chip && (issuePicker ? (
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="8" cy="8" r="6.25" />
+            </svg>
+          ) : <Icon name="search" size={16} />)}
+          onSelect={(event) => updateCursor(event.currentTarget)}
+          onKeyUp={(event) => updateCursor(event.currentTarget)}
+          onPointerUp={(event) => updateCursor(event.currentTarget)}
+        />
+        <div className="palette-results relative flex min-h-0" style={peek ? { minHeight: PALETTE_HEIGHT - chromeHeight } : undefined}>
+          <div className="min-w-0 flex-1" style={peek ? { borderRight: "1px solid var(--menu-line)" } : undefined}>
+            <Menu.List maxHeight={`${listHeight}px`} rowSize={46}>
+              <Menu.Empty>{issuePicker ? <span role="status" className="sr-only">No results found</span> : "No results"}</Menu.Empty>
               {children}
             </Menu.List>
           </div>
-          {peek && (
+          {candidate && (
             <IssuePeek
-              key={candidate.key}
+              ref={measurePeek}
               issue={candidate}
-              className="max-h-[450px] max-w-[48%] border-l border-[var(--menu-line)]"
+              className="palette-peek w-[415px] max-w-[58%]"
+              aria-hidden={!peek}
+              inert={!peek}
+              data-open={!!peek}
+              style={{ maxHeight: listHeight }}
             />
           )}
         </div>
         {candidate && (
           <div className="mark-footer justify-between">
             <Button variant="borderless" size="small" onClick={() => focusedRow()?.click()}>
-              <Shortcut keys="Enter" size="small" /> Open issue
+              <Shortcut keys="Enter" size="small" /> Open
             </Button>
-            <div className="flex">
+            <div className="flex gap-1.5">
               <Button variant="borderless" size="small" onClick={() => moreActions(candidate)}>
                 <Shortcut keys="Alt+Enter" size="small" /> More actions
               </Button>
@@ -483,7 +577,7 @@ function PaletteBody({
                 <Button variant="borderless" size="small" onClick={() => togglePeek(false)}>
                   <Shortcut keys="ArrowLeft" size="small" /> Close
                 </Button>
-              ) : (
+              ) : cursorAtEnd && (
                 <Button variant="borderless" size="small" onClick={() => togglePeek(true)}>
                   Quick look <Shortcut keys="ArrowRight" size="small" />
                 </Button>
@@ -518,8 +612,9 @@ function PaletteFrame(props: PaletteBodyProps) {
     </CommandFrame>
   );
 }
-/** Linear's command-menu list height without a peek (vgn in startup-root.CnUSfl4j.js). */
-const PALETTE_LIST_HEIGHT = 450;
+/** Linear's whole command-menu height budget, including input, title and action footer (hgn/vgn/ygn). */
+const PALETTE_HEIGHT = 450;
+const PALETTE_PEEK_HEIGHT = 600;
 
 /** Whether ⌘ (Ctrl off a Mac) was held for the Enter or click that picks a row, read as the pick runs (Linear's `fu.metaKey`). */
 let newTab = false;
@@ -638,16 +733,16 @@ function PastedIssueGroup({ pasted }: { pasted: PastedIssue | undefined }) {
 const pastedIn = (q: string, site: string) => pastedIssue(q, { site, origin: location.origin });
 
 /** The "Issues (n)" group for a typed query; opening one remembers the query as a recent search. */
-function IssueResults({ results, q }: { results: readonly Issue[]; q: string }) {
+function IssueResults({ results, q, quick = false }: { results: readonly Issue[]; q: string; quick?: boolean }) {
   const query = useRef(q);
   useInsertionEffect(() => { query.current = q; }, [q]);
   return useMemo(() => results.length ? (
-    <Menu.Group heading={`Issues (${results.length === 50 ? "top 50" : results.length})`}>
+    <Menu.Group heading={quick ? (q.trim() ? `Quick results for "${q}"` : undefined) : `Issues (${results.length === 50 ? "top 50" : results.length})`}>
       <Collection items={results}>
         {(issue) => <IssueRow key={issue.key} issue={issue} onOpen={() => recordSearch(query.current)} />}
       </Collection>
     </Menu.Group>
-  ) : null, [results]);
+  ) : null, [results, q, quick]);
 }
 
 /** The "Documents" group: documents whose title or body matches (every document on the Open document page). */
@@ -687,6 +782,7 @@ function IssueRows({
   filters = [],
   jira,
   documents = false,
+  quick = false,
 }: {
   q: string;
   setQ: (q: string) => void;
@@ -694,6 +790,7 @@ function IssueRows({
   filters?: SearchFilter[];
   jira?: ReturnType<typeof useJiraSearch>;
   documents?: boolean;
+  quick?: boolean;
 }) {
   const all = useStore((s) => s.issues);
   const site = useStore((s) => s.site);
@@ -726,7 +823,7 @@ function IssueRows({
     return (
       <>
         <PastedIssueGroup pasted={pasted} />
-        <IssueResults results={localResults} q={q} />
+        <IssueResults results={localResults} q={q} quick={quick} />
         {q.trim() && localText !== "ready" && (
           <Menu.Group>
             <Menu.Item value="local-search-status" disabled>
@@ -757,6 +854,7 @@ function IssueRows({
       <IssueResults
         results={[...issues.values()].sort((a, b) => compareText(b.updated, a.updated)).slice(0, 20)}
         q=""
+        quick={quick}
       />
     );
   return (
@@ -844,7 +942,7 @@ export const PAGE_COMMANDS: Record<string, PalettePage> = {
 function OpenPage({ page, back }: { page: PalettePage; back: () => void }) {
   const [q, setQ] = useState("");
   return (
-    <PaletteBody label={PAGES[page].label} q={q} setQ={setQ} chip={PAGES[page].parent} placeholder="Search…" onBackspace={back}>
+    <PaletteBody issuePicker={page === "issues"} label={PAGES[page].label} q={q} setQ={setQ} chip={page === "issues" ? undefined : PAGES[page].parent} placeholder={page === "issues" ? "Open issue…" : "Search…"} onBackspace={back}>
       <PageRows page={page} q={q} setQ={setQ} />
     </PaletteBody>
   );

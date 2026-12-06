@@ -158,8 +158,7 @@ test("Quick look respects the search caret and More actions returns to the palet
     await expect(search).toBeFocused();
     await search.press("Escape");
     await expect(peek).toHaveCount(0);
-    await expect(search).toBeVisible();
-    await search.press("Escape");
+    // Live Linear dismisses the whole palette when Escape is pressed with quick look open.
     await expect(search).toHaveCount(0);
   }
 });
@@ -207,6 +206,8 @@ test("Search and Find in view include deferred issue descriptions and comments",
   await expect(dialog.getByRole("menuitem", { name: "TEST-2 Browser fixture 2" })).toBeVisible();
 
   await search.press("Escape");
+  // The live-matched exit keeps the dialog modal until its 200ms fade completes.
+  await expect(dialog).toHaveCount(0);
   await page.keyboard.press("ControlOrMeta+f");
   await page.getByRole("searchbox", { name: "Find in view…" }).fill("deferred comment");
   await expect(column(page, "Todo", "TEST-2", "Browser fixture 2")).toBeVisible();
@@ -252,6 +253,7 @@ test("Search commits results for 50 queries on 3,100 issues across two boards", 
     await expect(palette(page).locator(`[data-value="${key}"]`)).toBeVisible();
   }
   await commands.press("Escape");
+  await expect(palette(page)).toHaveCount(0);
   await page.keyboard.press("/");
   const dialog = page.getByRole("dialog", { name: "Search issues" });
   const search = dialog.getByRole("textbox", { name: "Search issues" });

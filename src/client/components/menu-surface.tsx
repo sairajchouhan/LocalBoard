@@ -16,7 +16,7 @@ import { anchoredPlacement, menuRoom } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
 
 /** What a popup offers the menus inside it: closing it (every level at once), as a menu's Enter or a submenu's Escape does. */
-export const MenuSurfaceContext = createContext<{ close: () => void } | null>(null);
+export const MenuSurfaceContext = createContext<{ close: () => void; dismiss?: () => void } | null>(null);
 
 /**
  * The elevation level of the surface around us (0 on the page). control-tokens.css paints `[data-elevation]` with
@@ -441,7 +441,7 @@ export function placedProps(style: CSSProperties | undefined, zIndex: number) {
 
 /** A modal menu, React Aria's Popover, with measured placement and a centered small-screen fallback (Dialog is the modal box). */
 /** `fit` sizes the surface to its content, like Linear's action menus. */
-/** `command` places Linear's command menu (RAJ-52 "Mark as"): centred, 110px from the top, no backdrop or padding. */
+/** `command` centres Linear's command menu 13vh down, without a backdrop or padding. */
 /** `point` is a right-click's raw clientX/clientY: the menu opens 4px right of and 1px above it (Linear's list-row context menu, CORE-18),
  *  moved up or left to stay 10px inside the window (Linear, RAJ-52). */
 /** Unanchored, it sits 12vh from the top. */
@@ -517,8 +517,8 @@ export function MenuSurface({
           position: "fixed",
           width: cw,
           left: (innerWidth - cw) / 2,
-          top: 110,
-          maxHeight: innerHeight - 126,
+          top: innerHeight * 0.13,
+          maxHeight: innerHeight * 0.87 - 16,
         };
       }
       if (anchored && r?.width && innerWidth >= 600) {
@@ -579,7 +579,7 @@ export function MenuSurface({
         {...elevation.props}
         data-surface="menu"
         {...placedProps(style, 50)}
-        className={`${MENU_POPUP} overflow-y-auto ${fit ? "w-max min-w-[175px] scroll-py-6 max-w-[min(500px,calc(100vw-24px))]" : command ? "flex flex-col overflow-hidden" : "p-3"}`}
+        className={`${MENU_POPUP} overflow-y-auto ${fit ? "w-max min-w-[175px] scroll-py-6 max-w-[min(500px,calc(100vw-24px))]" : command ? "command-surface flex flex-col overflow-hidden" : "p-3"}`}
       >
         {/* React Aria's Popover takes no key handlers; its own Escape covers the popover itself while it holds focus. */}
         <div
@@ -590,7 +590,7 @@ export function MenuSurface({
             keys(e);
           }}
         >
-          <MenuSurfaceContext value={{ close: release }}>
+          <MenuSurfaceContext value={{ close: release, dismiss: close }}>
             {/* A render error closes this surface only, with a toast (OverlayBoundary); the page under it keeps working. */}
             <OverlayBoundary label={label} close={close}>
               <ElevationScope level={elevation.level}>{children}</ElevationScope>

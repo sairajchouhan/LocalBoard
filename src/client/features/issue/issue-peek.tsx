@@ -1,5 +1,5 @@
 import { type Issue } from "@/shared/issue-model";
-import { useState, type HTMLAttributes } from "react";
+import { useState, type ComponentProps } from "react";
 import { Avatar } from "@/client/components/avatar";
 import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon } from "@/client/components/icons";
 import { useStore } from "@/client/state/store";
@@ -13,7 +13,7 @@ import { issueDescription } from "@/shared/issue-search-text";
 import { useSearchText } from "@/client/state/server-data";
 
 /** Linear's Quick look (→ in a menu): the highlighted issue's peek body. Where it sits is the caller's. */
-export function IssuePeek({ issue, className = "", ...props }: { issue: Issue } & HTMLAttributes<HTMLElement>) {
+export function IssuePeek({ issue, className = "", ...props }: { issue: Issue } & ComponentProps<"aside">) {
   return (
     <aside aria-label="Quick look" className={`shrink-0 overflow-y-auto ${className}`} {...props}>
       <IssuePeekContent issue={issue} />

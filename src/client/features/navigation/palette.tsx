@@ -371,16 +371,27 @@ function CommandFrame({ label, children }: { label: string; children: ReactNode 
     let height = 0;
     let animateResize = false;
     let animation: Animation | undefined;
-    const readyFrame = requestAnimationFrame(() => {
-      animateResize = true;
+    // Wait until initial list hydration settles before locking/animating frame height, so opening ⌘K
+    // paints at its natural full height immediately instead of expanding 58px -> 450px top-to-bottom.
+    let frame2 = 0;
+    const frame1 = requestAnimationFrame(() => {
+      frame2 = requestAnimationFrame(() => {
+        height = parseFloat(getComputedStyle(node).height);
+        frame.style.height = `${height}px`;
+        animateResize = true;
+      });
     });
     const measure = () => {
       const next = parseFloat(getComputedStyle(node).height);
       if (height === next) return;
+      if (!animateResize) {
+        height = next;
+        return;
+      }
       const previous = parseFloat(getComputedStyle(frame).height);
       animation?.cancel();
       frame.style.height = `${next}px`;
-      if (animateResize && height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         // Live height samples decay by about half every 16ms and settle within 200ms.
         animation = frame.animate(Array.from({ length: 13 }, (_, index) => ({
           height: `${next + (previous - next) * (index === 12 ? 0 : Math.exp(-44 * index / 60))}px`,
@@ -401,7 +412,8 @@ function CommandFrame({ label, children }: { label: string; children: ReactNode 
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => {
-      cancelAnimationFrame(readyFrame);
+      cancelAnimationFrame(frame1);
+      cancelAnimationFrame(frame2);
       observer.disconnect();
       animation?.cancel();
       entrance?.cancel();

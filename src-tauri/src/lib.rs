@@ -5,10 +5,12 @@ use std::sync::{Arc, Mutex};
 use tauri::{
     Manager, RunEvent, TitleBarStyle, Url, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use tauri_plugin_updater::UpdaterExt;
 
 struct SidecarState {
     child: Mutex<Option<CommandChild>>,
@@ -138,9 +140,11 @@ const DESKTOP_INIT_SCRIPT: &str = r#"
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .invoke_handler(tauri::generate_handler![desktop_notify])
         .setup(|app| {
@@ -199,8 +203,11 @@ pub fn run() {
             let new_win_handle = app.handle().clone();
             let new_win_origin = Arc::clone(&server_origin);
 
+            let is_dev_app = app.config().identifier.ends_with(".dev");
+            let window_title = if is_dev_app { "Localboard Dev" } else { "Localboard" };
+
             let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Localboard")
+                .title(window_title)
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(960.0, 600.0)
                 .initialization_script(DESKTOP_INIT_SCRIPT)
@@ -242,7 +249,14 @@ pub fn run() {
 
             // Production: spawn bundled localboard Bun binary in desktop mode and wait for LOCALBOARD_READY.
             let mut args = vec!["start".to_string(), "--desktop".to_string()];
-            if let Ok(instance) = std::env::var("LOCALBOARD_INSTANCE") {
+            if is_dev_app {
+                args.push("--port".to_string());
+                args.push("4748".to_string());
+                if let Ok(home) = std::env::var("HOME") {
+                    args.push("--home".to_string());
+                    args.push(format!("{home}/Library/Application Support/Localboard Dev"));
+                }
+            } else if let Ok(instance) = std::env::var("LOCALBOARD_INSTANCE") {
                 if !instance.trim().is_empty() {
                     args.push("--instance".to_string());
                     args.push(instance);
@@ -304,6 +318,42 @@ pub fn run() {
                     }
                 }
             });
+
+            // Check GitHub Releases for signed updates in the background on production builds.
+            if !is_dev_app {
+                let update_handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+                    let Ok(updater) = update_handle.updater() else {
+                        return;
+                    };
+                    let Ok(Some(update)) = updater.check().await else {
+                        return;
+                    };
+                    let version = update.version.clone();
+                    let install = update_handle
+                        .dialog()
+                        .message(format!(
+                            "Localboard {version} is available. Download and restart now?"
+                        ))
+                        .title("Update Available")
+                        .kind(MessageDialogKind::Info)
+                        .buttons(MessageDialogButtons::OkCancelCustom(
+                            "Update & Restart".into(),
+                            "Later".into(),
+                        ))
+                        .blocking_show();
+                    if !install {
+                        return;
+                    }
+                    if update.download_and_install(|_, _| {}, || {}).await.is_ok() {
+                        if let Some(state) = update_handle.try_state::<SidecarState>() {
+                            state.kill();
+                        }
+                        update_handle.restart();
+                    }
+                });
+            }
 
             Ok(())
         })

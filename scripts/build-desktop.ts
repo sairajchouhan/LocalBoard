@@ -9,6 +9,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 
 const dev = process.argv.includes("--dev");
+const devApp = process.argv.includes("--dev-app");
 const withDmg = process.argv.includes("--dmg");
 const skipSidecar = process.argv.includes("--skip-sidecar");
 
@@ -32,8 +33,14 @@ if (!skipSidecar) {
 }
 
 const tauriArgs = dev
-  ? ["tauri", "dev"]
-  : ["tauri", "build", "--bundles", withDmg ? "app,dmg" : "app"];
+  ? ["tauri", "dev", "--config", "src-tauri/tauri.dev.conf.json"]
+  : [
+      "tauri",
+      "build",
+      ...(devApp ? ["--config", "src-tauri/tauri.dev.conf.json"] : []),
+      "--bundles",
+      withDmg ? "app,dmg" : "app",
+    ];
 console.log(`Running bunx ${tauriArgs.join(" ")}...`);
 const tauri = spawnSync("bunx", tauriArgs, {
   stdio: "inherit",
@@ -42,7 +49,8 @@ const tauri = spawnSync("bunx", tauriArgs, {
 });
 if (tauri.status !== 0) process.exit(tauri.status ?? 1);
 if (!dev && process.platform === "darwin") {
-  const app = path.resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", "release/bundle/macos/Localboard.app");
+  const bundleName = devApp ? "Localboard Dev.app" : "Localboard.app";
+  const app = path.resolve(process.env.CARGO_TARGET_DIR || "src-tauri/target", `release/bundle/macos/${bundleName}`);
   const signature = spawnSync("codesign", ["--verify", "--deep", "--strict", app], { stdio: "inherit" });
   if (signature.status !== 0) process.exit(signature.status ?? 1);
 }

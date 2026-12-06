@@ -26,6 +26,7 @@
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",
     "desktop:build": "bun scripts/build-desktop.ts",
+    "desktop:build:dev": "bun scripts/build-desktop.ts --dev-app",
     "desktop:dev": "bun scripts/build-desktop.ts --dev",
     "build": "bun run build.ts",
     "typecheck": "bun check",

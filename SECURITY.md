@@ -5,7 +5,7 @@
 `localboard` runs **100% locally on your machine**:
 
 - **Loopback only:** The server binds exclusively to `127.0.0.1` and enforces loopback host and same-origin checks (`localMediaRequest`) on API routes. Do **not** reverse-proxy or expose it to a network.
-- **Credential storage:** Your Atlassian email and API token are stored in the macOS Keychain (service `Localboard`), or in `credentials.env` with owner-only (`0600`) permissions on other systems. They are never written to SQLite, JSON responses, exports or browser storage.
+- **Credential storage:** Your Atlassian email and API token are stored in the macOS Keychain (service `LocalBoard`), or in `credentials.env` with owner-only (`0600`) permissions on other systems. They are never written to SQLite, JSON responses, exports or browser storage.
 - **No external relay or telemetry:** Credentials are sent only to the Jira Cloud origin you configure over HTTPS. There is no cloud backend or third-party telemetry.
 - **Write gating:** Edits are sent to Jira only when explicitly enabled during setup (and never in `bun run dev` or with `JIRA_WRITES=off`).
 

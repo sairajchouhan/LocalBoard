@@ -7,7 +7,8 @@ export type Credentials = { email: string; token: string };
 
 const FILE = "credentials.env";
 const LEGACY_FILE = ".env";
-const DEFAULT_SERVICE = "Localboard";
+const DEFAULT_SERVICE = "LocalBoard";
+const LEGACY_SERVICE = "Localboard";
 
 /** Stable id for a profile folder: the Keychain account name and the file store's folder. */
 export function credentialProfileKey(profileDir: string): string {
@@ -60,6 +61,16 @@ async function readFileCredentials(profileKey: string): Promise<Credentials | nu
   return null;
 }
 
+function legacyKeychainEntries(activeService: string, profileKey: string): Array<{ service: string; name: string }> {
+  if (activeService !== DEFAULT_SERVICE) return [];
+  const legacyKey = profileKey.replace(/\/LocalBoard(\/|$)/, "/Localboard$1");
+  const entries: Array<{ service: string; name: string }> = [{ service: LEGACY_SERVICE, name: profileKey }];
+  if (legacyKey !== profileKey) {
+    entries.push({ service: LEGACY_SERVICE, name: legacyKey }, { service: DEFAULT_SERVICE, name: legacyKey });
+  }
+  return entries;
+}
+
 /**
  * The given environment wins (headless and CI); else the macOS Keychain, else the profile's `credentials.env`.
  * Callers pass only their own profile's environment, never the whole shell, so one profile's token cannot serve another.
@@ -68,9 +79,22 @@ export async function readCredentials(profileKey: string, env: NodeJS.ProcessEnv
   const fromEnv = fromEnvironment(env);
   if (fromEnv) return fromEnv;
   if (useKeychain()) {
-    const value = await Bun.secrets.get({ service: service(), name: profileKey }).catch(() => null);
+    const activeService = service();
+    const value = await Bun.secrets.get({ service: activeService, name: profileKey }).catch(() => null);
     const stored = value ? decode(value) : null;
     if (stored) return stored;
+    for (const legacy of legacyKeychainEntries(activeService, profileKey)) {
+      const legacyValue = await Bun.secrets.get(legacy).catch(() => null);
+      const migrated = legacyValue ? decode(legacyValue) : null;
+      if (!migrated) continue;
+      try {
+        await Bun.secrets.set({ service: activeService, name: profileKey, value: JSON.stringify(migrated) });
+        await Bun.secrets.delete(legacy).catch(() => {});
+      } catch {
+        // Keep returning the read credentials even if the background migration write failed.
+      }
+      return migrated;
+    }
   }
   return readFileCredentials(profileKey);
 }
@@ -93,7 +117,11 @@ export async function saveCredentials(profileKey: string, credentials: Credentia
 /** Removes the stored pair (the file store only for the file it owns, never a legacy `.env`). */
 export async function deleteCredentials(profileKey: string): Promise<void> {
   if (useKeychain()) {
-    await Bun.secrets.delete({ service: service(), name: profileKey });
+    const activeService = service();
+    await Bun.secrets.delete({ service: activeService, name: profileKey });
+    for (const legacy of legacyKeychainEntries(activeService, profileKey)) {
+      await Bun.secrets.delete(legacy).catch(() => {});
+    }
     return;
   }
   await rm(join(profileKey, FILE), { force: true });

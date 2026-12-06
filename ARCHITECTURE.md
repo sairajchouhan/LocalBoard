@@ -52,7 +52,7 @@ Undo remains per client. A held comment delete can be cancelled locally. Once a 
 | Drafts, local-only documents, undo, retained files | Existing browser/WebView storage and account/profile namespace. Preserved. |
 | Browser receipt references | Request IDs only. Operations and accepted upload bytes live on the server. |
 
-On macOS, the durable root is `~/Library/Application Support/Localboard` and the cache root is `~/Library/Caches/Localboard`. Named profiles live below their existing `profiles/<id>` directories. Linux uses the existing XDG roots. `LOCALBOARD_HOME` remains the single home override. This change adds no directories, ports, services, dependencies or credential store.
+On macOS, the durable root is `~/Library/Application Support/LocalBoard` and the cache root is `~/Library/Caches/LocalBoard`. Named profiles live below their existing `profiles/<id>` directories. Linux uses the existing XDG roots. `LOCALBOARD_HOME` remains the single home override. This change adds no directories, ports, services, dependencies or credential store.
 
 Old cache receipts are copied in a transaction before writes start. Existing durable rows win, and the original cache remains intact. Do not clear an old cache before the first upgraded startup imports it.
 

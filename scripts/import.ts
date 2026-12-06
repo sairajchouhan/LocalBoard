@@ -1,7 +1,7 @@
-/** One-time import of the old Localboard layout into the app root: `bun run import [--dry-run] [--from <dir>] [--name <label>]`.
+/** One-time import of the old LocalBoard layout into the app root: `bun run import [--dry-run] [--from <dir>] [--name <label>]`.
  *
  *  Reads repo `instances/<name>/`, `~/.config/localboard/instances/*` (with its cache and data siblings), and
- *  `<appRoot>/profiles/*`, then copies into the app root (`~/Library/Application Support/Localboard` on macOS).
+ *  `<appRoot>/profiles/*`, then copies into the app root (`~/Library/Application Support/LocalBoard` on macOS).
  *  It copies, never deletes: every write goes to a temp name and is renamed into place, already-identical files are
  *  skipped, and a repeated or interrupted run converges. Each profile's Jira token moves into the credential store, and
  *  the old credentials file stays where it was. Only the `work` instance (or the profile already at the app root)
@@ -242,7 +242,7 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
     ? [sourceForFrom(options.from, resolved, homeDir, env)]
     : await discoverSources(resolved, homeDir, env);
   if (!sources.length) {
-    log("Nothing to import: no old Localboard instances found.");
+    log("Nothing to import: no old LocalBoard instances found.");
     return { copied: 0, skipped: 0, credentials: 0 };
   }
 
@@ -347,7 +347,7 @@ if (import.meta.main) {
     } else if (arg === "-h" || arg === "--help") {
       console.log(
         "bun run import [--dry-run] [--from <dir>] [--name <label>]\n\n" +
-          "Copies the old Localboard instances into the app's data root, moves each Jira token into the credential store,\n" +
+          "Copies the old LocalBoard instances into the app's data root, moves each Jira token into the credential store,\n" +
           "and leaves every source file untouched. --dry-run prints each file and changes nothing.",
       );
       process.exit(0);

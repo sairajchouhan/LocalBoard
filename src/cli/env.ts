@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync, renameSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isValidInstanceName, profileDirectories } from "@/server/instance-files";
@@ -12,7 +12,7 @@ export function defaultAppRoot(
   env: Environment = process.env,
   platform: string = process.platform,
 ): string {
-  if (platform === "darwin") return join(homeDir, "Library", "Application Support", "Localboard");
+  if (platform === "darwin") return join(homeDir, "Library", "Application Support", "LocalBoard");
   if (env.XDG_DATA_HOME?.trim()) return join(resolve(env.XDG_DATA_HOME.trim()), "localboard");
   return join(homeDir, ".local", "share", "localboard");
 }
@@ -23,9 +23,31 @@ export function defaultCacheRoot(
   env: Environment = process.env,
   platform: string = process.platform,
 ): string {
-  if (platform === "darwin") return join(homeDir, "Library", "Caches", "Localboard");
+  if (platform === "darwin") return join(homeDir, "Library", "Caches", "LocalBoard");
   if (env.XDG_CACHE_HOME?.trim()) return join(resolve(env.XDG_CACHE_HOME.trim()), "localboard");
   return join(homeDir, ".cache", "localboard");
+}
+
+/**
+ * One-time macOS directory rename from legacy `Localboard` to `LocalBoard`.
+ * Uses `readdirSync` so it updates stored casing on both case-insensitive and case-sensitive APFS volumes.
+ */
+export function migrateLegacyMacOsRoots(
+  homeDir: string = homedir(),
+  platform: string = process.platform,
+): void {
+  if (platform !== "darwin") return;
+  for (const folder of ["Application Support", "Caches"] as const) {
+    const parent = join(homeDir, "Library", folder);
+    try {
+      const entries = readdirSync(parent);
+      if (entries.includes("Localboard") && !entries.includes("LocalBoard")) {
+        renameSync(join(parent, "Localboard"), join(parent, "LocalBoard"));
+      }
+    } catch {
+      // Missing parent directory or permission error; ignore and let normal startup handle creation.
+    }
+  }
 }
 
 export type InstancePaths = {

@@ -1,18 +1,18 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { defaultAppRoot, defaultCacheRoot, parseEnvText, resolveInstancePaths } from "./env";
+import { defaultAppRoot, defaultCacheRoot, migrateLegacyMacOsRoots, parseEnvText, resolveInstancePaths } from "./env";
 import { listenerPort, parseCliArgs, serverIdentity } from "./index";
 import { DEFAULT_PORT } from "@/server/config";
 
 describe("CLI env & instance paths", () => {
   test("uses one app root for durable data and a sibling cache root", () => {
     expect(defaultAppRoot("/Users/alice", {}, "darwin")).toBe(
-      "/Users/alice/Library/Application Support/Localboard",
+      "/Users/alice/Library/Application Support/LocalBoard",
     );
-    expect(defaultCacheRoot("/Users/alice", {}, "darwin")).toBe("/Users/alice/Library/Caches/Localboard");
+    expect(defaultCacheRoot("/Users/alice", {}, "darwin")).toBe("/Users/alice/Library/Caches/LocalBoard");
     expect(defaultAppRoot("/home/alice", {}, "linux")).toBe("/home/alice/.local/share/localboard");
     expect(defaultCacheRoot("/home/alice", {}, "linux")).toBe("/home/alice/.cache/localboard");
     expect(defaultAppRoot("/home/alice", { XDG_DATA_HOME: "/tmp/data" }, "linux")).toBe(
@@ -24,18 +24,18 @@ describe("CLI env & instance paths", () => {
 
     const paths = resolveInstancePaths({ homeDir: "/Users/alice", env: {}, platform: "darwin" });
     expect(paths.instance).toBe("default");
-    expect(paths.appRoot).toBe("/Users/alice/Library/Application Support/Localboard");
-    expect(paths.cacheRoot).toBe("/Users/alice/Library/Caches/Localboard");
-    expect(paths.instanceDir).toBe("/Users/alice/Library/Application Support/Localboard");
-    expect(paths.cacheDir).toBe("/Users/alice/Library/Caches/Localboard");
-    expect(paths.cacheFile).toBe("/Users/alice/Library/Caches/Localboard/cache.db");
-    expect(paths.tripsFile).toBe("/Users/alice/Library/Caches/Localboard/trips.jsonl");
-    expect(paths.userFile).toBe("/Users/alice/Library/Application Support/Localboard/user.db");
+    expect(paths.appRoot).toBe("/Users/alice/Library/Application Support/LocalBoard");
+    expect(paths.cacheRoot).toBe("/Users/alice/Library/Caches/LocalBoard");
+    expect(paths.instanceDir).toBe("/Users/alice/Library/Application Support/LocalBoard");
+    expect(paths.cacheDir).toBe("/Users/alice/Library/Caches/LocalBoard");
+    expect(paths.cacheFile).toBe("/Users/alice/Library/Caches/LocalBoard/cache.db");
+    expect(paths.tripsFile).toBe("/Users/alice/Library/Caches/LocalBoard/trips.jsonl");
+    expect(paths.userFile).toBe("/Users/alice/Library/Application Support/LocalBoard/user.db");
 
     const work = resolveInstancePaths({ instance: "work", homeDir: "/Users/alice", env: {}, platform: "darwin" });
-    expect(work.instanceDir).toBe("/Users/alice/Library/Application Support/Localboard/profiles/work");
-    expect(work.cacheDir).toBe("/Users/alice/Library/Caches/Localboard/profiles/work");
-    expect(work.userFile).toBe("/Users/alice/Library/Application Support/Localboard/profiles/work/user.db");
+    expect(work.instanceDir).toBe("/Users/alice/Library/Application Support/LocalBoard/profiles/work");
+    expect(work.cacheDir).toBe("/Users/alice/Library/Caches/LocalBoard/profiles/work");
+    expect(work.userFile).toBe("/Users/alice/Library/Application Support/LocalBoard/profiles/work/user.db");
 
     // LOCALBOARD_HOME (or an explicit home) keeps durable data and cache together in that folder.
     const explicit = resolveInstancePaths({ home: "/tmp/bj-test", env: { LOCALBOARD_HOME: "/tmp/other" } });
@@ -48,6 +48,25 @@ describe("CLI env & instance paths", () => {
     const envHome = resolveInstancePaths({ env: { LOCALBOARD_HOME: "/tmp/bj-env" } });
     expect(envHome.appRoot).toBe("/tmp/bj-env");
     expect(envHome.instanceDir).toBe("/tmp/bj-env");
+  });
+
+  test("migrateLegacyMacOsRoots renames legacy Localboard directories to LocalBoard", () => {
+    const fakeHome = mkdtempSync(join(tmpdir(), "localboard-migrate-"));
+    try {
+      const appSupport = join(fakeHome, "Library", "Application Support");
+      const caches = join(fakeHome, "Library", "Caches");
+      mkdirSync(join(appSupport, "Localboard"), { recursive: true });
+      mkdirSync(join(caches, "Localboard"), { recursive: true });
+
+      migrateLegacyMacOsRoots(fakeHome, "darwin");
+
+      expect(readdirSync(appSupport)).toContain("LocalBoard");
+      expect(readdirSync(appSupport)).not.toContain("Localboard");
+      expect(readdirSync(caches)).toContain("LocalBoard");
+      expect(readdirSync(caches)).not.toContain("Localboard");
+    } finally {
+      rmSync(fakeHome, { recursive: true, force: true });
+    }
   });
 
   test("parseEnvText handles quotes, export prefixes, and comments", () => {
@@ -163,7 +182,7 @@ describe("CLI listener discovery", () => {
     }
   });
 
-  test("rejects foreign 503 responses and a Localboard listener for another home", async () => {
+  test("rejects foreign 503 responses and a LocalBoard listener for another home", async () => {
     const home = mkdtempSync(join(tmpdir(), "bj-cli-foreign-"));
     let unavailable = true;
     const server = Bun.serve({

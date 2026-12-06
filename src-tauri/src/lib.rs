@@ -488,7 +488,7 @@ pub fn run() {
                 args.push("4748".to_string());
                 if let Ok(home) = std::env::var("HOME") {
                     args.push("--home".to_string());
-                    args.push(format!("{home}/Library/Application Support/Localboard Dev"));
+                    args.push(format!("{home}/Library/Application Support/LocalBoard Dev"));
                 }
             } else if let Ok(instance) = std::env::var("LOCALBOARD_INSTANCE") {
                 if !instance.trim().is_empty() {

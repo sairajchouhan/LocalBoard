@@ -163,12 +163,12 @@ LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
 
 | Path | Contents | Notes |
 | :--- | :--- | :--- |
-| macOS Keychain (`Localboard`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Never written to disk, SQLite, responses or browser storage |
-| `~/Library/Application Support/Localboard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
-| `~/Library/Application Support/Localboard/user.db` | Views, preferences and recovery copies | Durable local data |
-| `~/Library/Application Support/Localboard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
-| `~/Library/Caches/Localboard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
-| `~/Library/Caches/Localboard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
+| macOS Keychain (`LocalBoard`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Never written to disk, SQLite, responses or browser storage |
+| `~/Library/Application Support/LocalBoard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
+| `~/Library/Application Support/LocalBoard/user.db` | Views, preferences and recovery copies | Durable local data |
+| `~/Library/Application Support/LocalBoard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
+| `~/Library/Caches/LocalBoard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
+| `~/Library/Caches/LocalBoard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
 
 On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses `credentials.env` with owner-only (`0600`) permissions. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
 

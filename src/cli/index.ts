@@ -2,7 +2,7 @@ import { Database } from "bun:sqlite";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import pkg from "../../package.json";
-import { readSavedPort, resolveInstancePaths } from "./env";
+import { migrateLegacyMacOsRoots, readSavedPort, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, portNumber } from "@/server/config";
 import { credentialsLocation } from "@/server/credentials";
 import { isValidInstanceName } from "@/server/instance-files";
@@ -291,6 +291,7 @@ async function main() {
     return;
   }
 
+  if (!parsed.home && !process.env.LOCALBOARD_HOME) migrateLegacyMacOsRoots();
   const paths = resolveInstancePaths({ instance: parsed.instance, home: parsed.home });
   const port = resolvePort(parsed, paths.appRoot);
 

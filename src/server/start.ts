@@ -1,6 +1,7 @@
 import { serve, type Server, type Serve } from "bun";
 import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { migrateLegacyMacOsRoots } from "@/cli/env";
 import index from "@/client/index.html";
 import { localOnly } from "@/shared/local-request";
 import { canonicalRedirect, withCanonicalHost } from "./canonical-origin";
@@ -19,6 +20,7 @@ const missingApi = localOnly(() => new Response("Unknown LocalBoard API or profi
 export async function startServer(
   options: { port?: number; fallback?: boolean } = {},
 ): Promise<Server<undefined>> {
+  if (!process.env.LOCALBOARD_HOME) migrateLegacyMacOsRoots();
   const home = instanceHome();
   loadLocalSettingsFromDisk();
   // The default profile's cache may point elsewhere (the CLI's platform cache root); named profiles live beside it.

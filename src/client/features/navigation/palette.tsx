@@ -369,14 +369,18 @@ function CommandFrame({ label, children }: { label: string; children: ReactNode 
     const frame = node?.closest<HTMLElement>(".command-surface");
     if (!node || !frame) return;
     let height = 0;
+    let animateResize = false;
     let animation: Animation | undefined;
+    const readyFrame = requestAnimationFrame(() => {
+      animateResize = true;
+    });
     const measure = () => {
       const next = parseFloat(getComputedStyle(node).height);
       if (height === next) return;
       const previous = parseFloat(getComputedStyle(frame).height);
       animation?.cancel();
       frame.style.height = `${next}px`;
-      if (height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      if (animateResize && height && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
         // Live height samples decay by about half every 16ms and settle within 200ms.
         animation = frame.animate(Array.from({ length: 13 }, (_, index) => ({
           height: `${next + (previous - next) * (index === 12 ? 0 : Math.exp(-44 * index / 60))}px`,
@@ -397,6 +401,7 @@ function CommandFrame({ label, children }: { label: string; children: ReactNode 
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => {
+      cancelAnimationFrame(readyFrame);
       observer.disconnect();
       animation?.cancel();
       entrance?.cancel();

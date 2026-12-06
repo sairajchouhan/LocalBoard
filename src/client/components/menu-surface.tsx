@@ -491,6 +491,21 @@ export function MenuSurface({
       (opener && opener !== document.body ? opener : null),
   );
   const anchored = !!anchorId || !!anchor || !!point;
+  // Command palette geometry depends only on viewport size, so compute it synchronously on Render 1 to avoid
+  // an initial top:0 / unmeasured-width frame before usePlacement runs (which caused a top-to-bottom shift on ⌘K).
+  const initialCommandStyle: CSSProperties | undefined =
+    command && typeof window !== "undefined"
+      ? (() => {
+          const cw = Math.min(width, innerWidth - 32);
+          return {
+            position: "fixed",
+            width: cw,
+            left: (innerWidth - cw) / 2,
+            top: innerHeight * 0.13,
+            maxHeight: innerHeight * 0.87 - 16,
+          };
+        })()
+      : undefined;
   const style = usePlacement(
     ref,
     anchor ?? fallback,
@@ -578,7 +593,7 @@ export function MenuSurface({
         aria-label={label}
         {...elevation.props}
         data-surface="menu"
-        {...placedProps(style, 50)}
+        {...placedProps(style ?? initialCommandStyle, 50)}
         className={`${MENU_POPUP} overflow-y-auto ${fit ? "w-max min-w-[175px] scroll-py-6 max-w-[min(500px,calc(100vw-24px))]" : command ? "command-surface flex flex-col overflow-hidden" : "p-3"}`}
       >
         {/* React Aria's Popover takes no key handlers; its own Escape covers the popover itself while it holds focus. */}

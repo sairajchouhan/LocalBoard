@@ -31,7 +31,7 @@ import { rowJiraContext, useInboxContext } from "./inbox-context-query";
 const TONE_CLASS: Record<StateTone, string> = {
   ok: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
   warn: "border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-300",
-  accent: "border-accent/35 bg-accent/14 text-accent",
+  accent: "border-accent/35 bg-accent/14 text-(--editor-link)",
   bad: "border-rose-500/30 bg-rose-500/12 text-rose-700 dark:text-rose-400",
   muted: "border-line-2 bg-sel/60 text-fg-3",
 };
@@ -318,7 +318,7 @@ function ConfluenceInlineSection({ threads }: { threads: readonly ConfluenceInli
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-[12px] font-medium text-fg">
             {openThreads.length} open inline comments
-            {mentionsCount > 0 && <span className="ml-1.5 text-accent">· {mentionsCount} mention{mentionsCount === 1 ? "s" : ""} you</span>}
+            {mentionsCount > 0 && <span className="ml-1.5 text-(--editor-link)">· {mentionsCount} mention{mentionsCount === 1 ? "s" : ""} you</span>}
           </div>
           <StatePill badge={{ label: "Batched Q&A sweep", tone: mentionsCount ? "accent" : "warn" }} />
         </div>

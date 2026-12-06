@@ -121,7 +121,7 @@
     margin-top: 5px;
   }
   .ui-toast-action {
-    color: var(--accent);
+    color: var(--editor-link);
   }
   .ui-toast-action:hover {
     text-decoration: underline;

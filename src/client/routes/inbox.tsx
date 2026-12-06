@@ -98,7 +98,7 @@ function Actor({ item }: { item: InboxItem }) {
         </span>
       )}
       {icon && (
-        <span className={`absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-panel [&_svg]:size-2.5 ${mentionsMe ? "text-accent" : "text-fg-2"}`}>
+        <span className={`absolute -right-1 -bottom-1 grid size-4 place-items-center rounded-full bg-panel [&_svg]:size-2.5 ${mentionsMe ? "text-(--editor-link)" : "text-fg-2"}`}>
           <Icon name={icon} size={10} />
         </span>
       )}
@@ -222,7 +222,7 @@ export function Row({
             {richSubtitle ? (
               <>
                 {richSubtitle}
-                {enrichment?.mentionsMe && <span className="ml-1 font-medium text-accent">· cc you</span>}
+                {enrichment?.mentionsMe && <span className="ml-1 font-medium text-(--editor-link)">· cc you</span>}
               </>
             ) : (
               <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />

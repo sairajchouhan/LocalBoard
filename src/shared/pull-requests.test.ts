@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   leadingStatus,
+  linkedPullRequestEntries,
   pullRequestFromLink,
   reconcilePullRequests,
   sortPullRequests,
@@ -221,5 +222,25 @@ describe("withGitHubPullRequests", () => {
     const issue: { prCount: number; prStatus?: PullRequest["status"] } = { prCount: 2, prStatus: "open" };
     const projected = withGitHubPullRequests(issue, [makePr(1, "github", "merged", { url: url1 })], [url1, url2]);
     expect(projected).toEqual({ prCount: 2, prStatus: leadingStatus([{ status: "open" }, { status: "merged" }]) });
+  });
+});
+
+describe("linkedPullRequestEntries", () => {
+  test("ignores PR URLs mentioned only in description links, keeping only explicit remoteLinks and resources", () => {
+    const mentioned = "https://github.com/acme/app/pull/66";
+    const explicitRemote = "https://github.com/acme/app/pull/67";
+    const explicitResource = "https://github.com/acme/app/pull/68";
+
+    expect(linkedPullRequestEntries({ links: [mentioned] } as Parameters<typeof linkedPullRequestEntries>[0])).toEqual([]);
+    expect(
+      linkedPullRequestEntries({
+        remoteLinks: [explicitRemote],
+        resources: [{ url: explicitResource, title: "Explicit resource PR" }],
+        linkTitles: { [explicitRemote]: "Explicit remote PR" },
+      }).map((pr) => ({ number: pr.number, title: pr.title })),
+    ).toEqual([
+      { number: "#68", title: "Explicit resource PR" },
+      { number: "#67", title: "Explicit remote PR" },
+    ]);
   });
 });

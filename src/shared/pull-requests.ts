@@ -245,10 +245,11 @@ export function pullRequestFromLink(url: string, title?: string): PullRequest | 
   };
 }
 
-/** Extracts manually linked GitHub PRs from an issue's resources and remote links, deduplicated by canonical PR URL. */
+/** Extracts manually linked GitHub PRs from an issue's resources and explicit Jira remote links (never description prose links),
+ *  deduplicated by canonical PR URL. */
 export function linkedPullRequestEntries(issue: {
   resources?: { url?: string; title?: string }[];
-  links?: string[];
+  remoteLinks?: string[];
   linkTitles?: Record<string, string>;
 }): PullRequest[] {
   const byUrl = new Map<string, PullRequest>();
@@ -257,7 +258,7 @@ export function linkedPullRequestEntries(issue: {
     const pr = pullRequestFromLink(r.url, r.title);
     if (pr && !byUrl.has(pr.url)) byUrl.set(pr.url, pr);
   }
-  for (const url of issue.links ?? []) {
+  for (const url of issue.remoteLinks ?? []) {
     const pr = pullRequestFromLink(url, issue.linkTitles?.[url]);
     if (pr && !byUrl.has(pr.url)) byUrl.set(pr.url, pr);
   }

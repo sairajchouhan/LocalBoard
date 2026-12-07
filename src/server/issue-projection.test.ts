@@ -15,6 +15,7 @@ test("property polls expose only matching-revision enrichment", () => {
   expect(projectProperty({ key: fresh.key, slim: JSON.stringify(fresh), source_updated: "2", data: enrichment })).toEqual({
     entry: {
       ...fresh,
+      remoteLinks: ["https://example.com/shared", "https://example.com/external"],
       links: ["https://example.com/shared", "https://example.com/external"],
       watchersComplete: false,
       errors: ["Watcher list unavailable"],

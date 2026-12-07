@@ -263,7 +263,7 @@ export function pullRequestActions(pr: PullRequest): ActionEntry[] {
 /** Whether a pull request badge reads the issue's list as it mounts: only for one pull request whose number (or state, for an issue
  *  Jira's development index links but its Development field doesn't count) didn't come with the issue. Every other badge draws
  *  from the issue alone, as Linear's `mhn` draws from the models it holds, and reads the list on hover, click or menu. */
-export const hasPullRequests = (issue: Pick<Issue, "prCount" | "resources" | "links" | "linkTitles">) =>
+export const hasPullRequests = (issue: Pick<Issue, "prCount" | "resources" | "remoteLinks" | "linkTitles">) =>
   !!issue.prCount || linkedPullRequestEntries(issue).length > 0;
 
 export const pullRequestBadgeReads = (issue: Pick<Issue, "prCount" | "prNumber" | "prStatus">) =>

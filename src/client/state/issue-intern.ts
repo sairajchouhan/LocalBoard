@@ -63,6 +63,7 @@ export function internIssue(issue: Issue): Issue {
   }
   if (Array.isArray(issue.watchers)) issue.watchers = internWatchers(issue.watchers);
   if (Array.isArray(issue.links) && !issue.links.length) issue.links = EMPTY_STRINGS;
+  if (Array.isArray(issue.remoteLinks) && !issue.remoteLinks.length) issue.remoteLinks = EMPTY_STRINGS;
   if (Array.isArray(issue.attachments) && !issue.attachments.length) delete issue.attachments;
   if (Array.isArray(issue.milestones) && !issue.milestones.length) delete issue.milestones;
   if (Array.isArray(issue.relations) && !issue.relations.length) delete issue.relations;

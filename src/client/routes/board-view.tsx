@@ -143,6 +143,7 @@ function sameCardFields(a: Issue, b: Issue): boolean {
     a.labels === b.labels &&
     a.milestones === b.milestones &&
     a.links === b.links &&
+    a.remoteLinks === b.remoteLinks &&
     a.linkTitles === b.linkTitles &&
     a.resources === b.resources &&
     a.boards === b.boards

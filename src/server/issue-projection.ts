@@ -148,6 +148,7 @@ export function projectProperty(row: PropertyRow) {
     ...(row.description !== undefined ? { description: row.description } : {}),
     ...(row.comment_text ? { commentText: row.comment_text } : {}),
     ...(hasLinkTitles ? { linkTitles } : {}),
+    ...(remoteLinks.length ? { remoteLinks } : {}),
     links,
   };
   return { entry, status: !fresh ? "pending" : data.errors?.length ? "error" : "complete" } as const;

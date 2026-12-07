@@ -100,6 +100,8 @@ export type Issue = {
   /** Every comment's text, for search (BJ-27). */
   commentText?: string;
   links?: string[];
+  /** Jira's explicit web links (`/remotelink`), distinct from URLs merely mentioned in the description (`links`). */
+  remoteLinks?: string[];
   /** Jira's title for a web link in `links`, by URL, where it has one beyond the URL. */
   linkTitles?: Record<string, string>;
   resources?: IssueResource[];
@@ -159,6 +161,7 @@ export const ISSUE_FIELDS = [
   "description",
   "commentText",
   "links",
+  "remoteLinks",
   "linkTitles",
   "resources",
   "commentStates",

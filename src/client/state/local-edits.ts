@@ -242,6 +242,10 @@ export function mergePropertiesDelta(entries: PropertyEntries, removed: string[]
     if (issue)
       for (const field of MIRRORED_ISSUE_FIELDS)
         if (!(field in extra) && (carriesText || (field !== "description" && field !== "commentText"))) patch[field] = undefined;
+    if (issue?.remoteLinks?.length && !("remoteLinks" in extra) && extra.links) {
+      const kept = issue.remoteLinks.filter((url) => extra.links!.includes(url));
+      patch.remoteLinks = kept.length ? kept : undefined;
+    }
     // Read-only sites keep their local attachments; only a writable site's list comes from Jira.
     if (state.writable && extra.attachments)
       extra.attachments = aliasAttachments(key, extra.attachments, issue?.attachments);

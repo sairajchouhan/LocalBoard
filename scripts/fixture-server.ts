@@ -1944,7 +1944,15 @@ async function handle(req: Request) {
           : Object.fromEntries(
               listed().map((i: Issue) => {
                 const { description: _description, commentText: _comments, ...withoutSearchText } = i;
-                return [i.key, { ...(searchCorpus ? withoutSearchText : i), links: [...(i.links ?? []), ...(remoteLinks.get(i.key) ?? []).map((l) => l.url)] }];
+                const remote = (remoteLinks.get(i.key) ?? []).map((l) => l.url);
+                return [
+                  i.key,
+                  {
+                    ...(searchCorpus ? withoutSearchText : i),
+                    ...(remote.length ? { remoteLinks: remote } : {}),
+                    links: [...(i.links ?? []), ...remote],
+                  },
+                ];
               }),
             ),
       progress: { total: 0, pending: 0, completed: 0, errors: 0 },

@@ -350,11 +350,12 @@ export const actions = {
         // The projection's `links` lists the remote link's URL until Jira's copy comes back; left there, it shows as a bare-URL
         // row while Jira deletes it (R3-relations-D8). Not pinned as a local field: the next read of Jira owns it again.
         const now = get().issues.get(key);
-        if (resource.url && now?.links?.includes(resource.url))
+        if (resource.url && (now?.links?.includes(resource.url) || now?.remoteLinks?.includes(resource.url)))
           set({
             issues: new Map(get().issues).set(key, {
               ...now,
-              links: now.links.filter((url) => url !== resource.url),
+              links: now.links?.filter((url) => url !== resource.url),
+              remoteLinks: now.remoteLinks?.filter((url) => url !== resource.url),
             }),
           });
       },

@@ -128,3 +128,45 @@ test("inbox keyboard journey: G then I, J to open notification, Escape to inbox 
   await page.keyboard.press("Control+Shift+1");
   await expect(todoGrid).toBeVisible();
 });
+
+test("single focus chain: j -> Enter -> Escape -> j moves DOM focus and selection together, never leaving two focus rings", async ({
+  page,
+  app,
+}) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  const test2Card = todoGrid.getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  // Select TEST-1, open it with Enter, close it with Escape -> TEST-1 retains single focus.
+  await page.keyboard.press("j");
+  await expect(test1Card).toHaveAttribute("data-selected", "true");
+  await expect(test1Card).toBeFocused();
+  await page.keyboard.press("Enter");
+  const titleInput = page.getByRole("textbox", { name: "Issue title" });
+  await expect(titleInput).toHaveValue("Rich browser fixture");
+  await page.keyboard.press("Escape");
+  await expect(titleInput).toHaveCount(0);
+  await expect(test1Card).toHaveAttribute("data-selected", "true");
+  await expect(test1Card).toBeFocused();
+
+  // Move down with j -> TEST-2 takes BOTH selection AND DOM focus; TEST-1 loses both (never two rings!).
+  await page.keyboard.press("j");
+  await expect(test2Card).toHaveAttribute("data-selected", "true");
+  await expect(test2Card).toBeFocused();
+  await expect(test1Card).not.toBeFocused();
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+
+  // Enter opens TEST-2 (the newly focused card), never the old TEST-1.
+  await page.keyboard.press("Enter");
+  await expect(titleInput).toHaveValue("Browser fixture 2");
+
+  // Two Escapes: close issue, then clear selection -> 0 selected rows and 0 focused rows.
+  await page.keyboard.press("Escape");
+  await expect(test2Card).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+  await expect(test2Card).not.toBeFocused();
+});

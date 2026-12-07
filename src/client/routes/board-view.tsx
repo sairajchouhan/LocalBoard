@@ -40,7 +40,7 @@ import { actions, beginCreateInView, record } from "@/client/state/issue-actions
 import { historyWarmer, loadFull } from "@/client/state/server-data";
 import { navigate, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { followPeek, togglePeek } from "@/client/features/views/view-peek-state";
-import { movedPointer } from "@/client/components/pointer-intent";
+import { keyboardMode, movedPointer } from "@/client/components/pointer-intent";
 import { openInNewTabOnMiddleClick } from "@/client/features/navigation/middle-click";
 import { appURL } from "@/client/features/issue/issue-urls";
 import {
@@ -432,19 +432,38 @@ export const BoardView = memo(function BoardView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
-  // Closing an issue back to the board or list returns DOM focus to the selected row instead of dropping it to document.body.
+  // Single chain of focus on the board/list (matching Linear): DOM focus follows `selected` on j/k/arrows and when
+  // closing an issue back to the board, and clears when selection is cleared — never leaving two focus rings behind.
   const panelOpen = useStore((s) => s.panel);
   const wasPanelOpen = useRef(panelOpen);
   useEffect(() => {
     const closedPanel = wasPanelOpen.current && !panelOpen;
     wasPanelOpen.current = panelOpen;
-    if (!closedPanel || !active || !selected) return;
-    const frame = requestAnimationFrame(() => {
+    if (!active || panelOpen || get().overlay || get().toolbar) return;
+    if (!selected) {
       const current = document.activeElement;
-      if (current && current !== document.body && current !== document.documentElement) return;
-      document
-        .querySelector<HTMLElement>(`[role="row"][data-key="${CSS.escape(selected)}"]`)
-        ?.focus();
+      if (current instanceof HTMLElement && current.matches("[role='row'][data-key]")) current.blur();
+      return;
+    }
+    const current = document.activeElement;
+    const onAnotherRow =
+      current instanceof HTMLElement &&
+      current.matches("[role='row'][data-key]") &&
+      current.dataset.key !== selected;
+    if (!closedPanel && !keyboardMode() && !onAnotherRow) return;
+    const frame = requestAnimationFrame(() => {
+      if (get().panel || get().overlay || get().toolbar) return;
+      const activeEl = document.activeElement;
+      if (
+        activeEl &&
+        activeEl !== document.body &&
+        activeEl !== document.documentElement &&
+        !(activeEl instanceof HTMLElement && activeEl.matches("[role='row'][data-key]"))
+      ) {
+        return;
+      }
+      const row = document.querySelector<HTMLElement>(`[role="row"][data-key="${CSS.escape(selected)}"]`);
+      if (row && document.activeElement !== row) row.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [panelOpen, active, selected]);

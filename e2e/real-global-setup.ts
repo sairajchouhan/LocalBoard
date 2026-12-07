@@ -1,5 +1,5 @@
 import { SITE } from "../scripts/personal-jira";
-import { PORT } from "../playwright.real.config";
+import { REAL_PORT as PORT } from "../playwright.config";
 
 /** Runs once the server listens: it must be on the configured sandbox Jira site and writable, with synced issues. */
 export default async () => {

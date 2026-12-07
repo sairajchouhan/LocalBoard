@@ -1,4 +1,4 @@
-/** Sandbox Jira helper shared by `verify-better-jira`'s `verify.sh` and the real-Jira suite in `e2e-real/`.
+/** Sandbox Jira helper shared by `verify-better-jira`'s `verify.sh` and the real-Jira suite (`e2e/journeys.real.ts`).
  *    bun scripts/personal-jira.ts get <path>                    read-only GET on its REST API, prints JSON
  *    bun scripts/personal-jira.ts serve <port> <cache> <dist>   builds this checkout to <dist> and runs it in production on the
  *                                                               personal sandbox instance, on <port> with its own <cache>

@@ -31,7 +31,7 @@ Preconditions:
 - **Once.** `verify.sh jira '/rest/api/3/issue/SAM1-9/changelog?maxResults=100'` has exactly one new `summary` entry, old → new.
 - **Put back.** Fill `Issue title` with the original title, `Tab`, wait for `Saved to Jira`, and confirm with `verify.sh jira`.
 
-On fake Jira: `bunx playwright test sync-data-integrity -g "57"` runs the full offline suite (15 tests, including `offline-early` and offline file-upload refusal). On real Jira: `e2e-real/journeys.real.ts` also covers offline title edits.
+On fake Jira: `bunx playwright test sync-data-integrity -g "57"` runs the full offline suite (15 tests, including `offline-early` and offline file-upload refusal). On real Jira: `e2e/journeys.real.ts` also covers offline title edits.
 
 ## Gotchas
 

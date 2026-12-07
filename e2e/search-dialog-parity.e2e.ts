@@ -2,6 +2,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, test } from "./app";
 
+test.use({ deviceScaleFactor: 2, colorScheme: "dark" });
+
 test("Open issue matches live dialog geometry and keeps preview navigation usable", async ({ page, app }) => {
   await app.seed({ bulk: 30 });
   await app.changeInJira({ key: "TEST-5", description: "" });

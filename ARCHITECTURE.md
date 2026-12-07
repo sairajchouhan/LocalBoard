@@ -99,4 +99,4 @@ LocalBoard follows a **single-owner focus and selection architecture** verified 
 
 1. **Shortcuts:** Register in `src/client/features/navigation/shortcuts.tsx` with accurate `when` guards and `ignoreInputs` semantics; never bind ad-hoc global `keydown` listeners that bypass `overlay` / `toolbar` / `actionMenuOpen()`.
 2. **Overlays / Dialogs / Menus:** Use `Dialog` (`src/client/components/dialog.tsx`) or `ActionMenu` (`src/client/components/action-menu.tsx`) so `useReturnFocus` and foreground focus trapping apply automatically.
-3. **Verification:** Run `bun run test:keyboard` (Chromium + WebKit, also enforced in CI via `playwright.keyboard-parity.config.ts`) and `bun run test:keyboard:explore` for broader seeded state-machine runs (`KEYBOARD_EXPLORE_SEED`, `KEYBOARD_EXPLORE_STEPS`).
+3. **Verification:** Run `bun run test:keyboard` (Chromium + WebKit via `playwright.config.ts`, also enforced in CI) and `bun run test:keyboard:explore` for broader seeded state-machine runs (`KEYBOARD_EXPLORE_SEED`, `KEYBOARD_EXPLORE_STEPS`).

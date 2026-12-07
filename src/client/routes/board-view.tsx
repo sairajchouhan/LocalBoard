@@ -41,6 +41,7 @@ import { historyWarmer, loadFull } from "@/client/state/server-data";
 import { navigate, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
 import { followPeek, togglePeek } from "@/client/features/views/view-peek-state";
 import { keyboardMode, movedPointer } from "@/client/components/pointer-intent";
+import { actionMenuOpen } from "@/client/components/open-action-menus";
 import { openInNewTabOnMiddleClick } from "@/client/features/navigation/middle-click";
 import { appURL } from "@/client/features/issue/issue-urls";
 import {
@@ -432,8 +433,10 @@ export const BoardView = memo(function BoardView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
-  // Single chain of focus on the board/list (matching Linear): DOM focus follows `selected` on j/k/arrows and when
-  // closing an issue back to the board, and clears when selection is cleared — never leaving two focus rings behind.
+  // Single chain of focus on the board/list (matching Linear):
+  // 1) selected -> DOM focus: j/k/arrows and closing an issue move DOM focus onto the selected row (and blur on clear).
+  // 2) DOM focus -> selected: Tabbing onto another row syncs `selected`; Tabbing onto a non-row control (e.g. column
+  //    options, "+", toolbar, sidebar) clears `selected` so two elements never show focus rings at the same time.
   const panelOpen = useStore((s) => s.panel);
   const wasPanelOpen = useRef(panelOpen);
   useEffect(() => {
@@ -452,13 +455,13 @@ export const BoardView = memo(function BoardView({
       current.dataset.key !== selected;
     if (!closedPanel && !keyboardMode() && !onAnotherRow) return;
     const frame = requestAnimationFrame(() => {
-      if (get().panel || get().overlay || get().toolbar) return;
+      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
       const activeEl = document.activeElement;
       if (
-        activeEl &&
-        activeEl !== document.body &&
-        activeEl !== document.documentElement &&
-        !(activeEl instanceof HTMLElement && activeEl.matches("[role='row'][data-key]"))
+        activeEl instanceof Element &&
+        activeEl.closest(
+          'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="dialog"],[role="menu"]',
+        )
       ) {
         return;
       }
@@ -467,6 +470,24 @@ export const BoardView = memo(function BoardView({
     });
     return () => cancelAnimationFrame(frame);
   }, [panelOpen, active, selected]);
+
+  useEffect(() => {
+    if (!active || panelOpen) return;
+    const onFocusIn = (event: FocusEvent) => {
+      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
+      const el = event.target instanceof Element ? event.target : null;
+      if (!el || el.closest('[role="dialog"],[role="menu"],[role="alertdialog"]')) return;
+      const row = el.closest<HTMLElement>('[role="row"][data-key]');
+      const rowKey = row?.dataset.key ?? null;
+      if (rowKey) {
+        if (get().selected !== rowKey) navigate({ selected: rowKey });
+      } else if (get().selected !== null) {
+        navigate({ selected: null });
+      }
+    };
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => document.removeEventListener("focusin", onFocusIn, true);
+  }, [active, panelOpen]);
 
   const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows });
   actionStateRef.current = { board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows };

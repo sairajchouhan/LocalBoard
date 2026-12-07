@@ -184,3 +184,32 @@ test("single focus chain: j -> Enter -> Escape -> j moves DOM focus and selectio
   await page.keyboard.press("Enter");
   await expect(titleInput).toHaveValue("Browser fixture 2");
 });
+
+test("Tabbing off a focused card clears card selection so two controls never look focused at once", async ({
+  page,
+  app,
+}) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  await page.keyboard.press("j");
+  await expect(test1Card).toHaveAttribute("data-selected", "true");
+  await expect(test1Card).toBeFocused();
+
+  // Tab out of the card onto a non-row button (e.g., Add new issue / Options for Doing).
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press("Tab");
+    const onRow = await page.evaluate(() => !!document.activeElement?.closest?.("[role='row'][data-key]"));
+    if (!onRow) break;
+  }
+  // No card retains a purple focus/selection ring while a non-row button has DOM focus.
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(0);
+
+  // Pressing j from that tabbed button moves both DOM focus and selection cleanly back to a single card.
+  await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+});

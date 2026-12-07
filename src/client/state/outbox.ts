@@ -259,31 +259,37 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
         }
         // A cancelled job (Restore mirrored Jira version) stops retrying instead of sending discarded edits (R2-D3).
         let acceptedSignal: (() => void) | undefined;
-        const post = async (ops: Op[]) =>
-          job.cancelled
-            ? Response.json({})
-            : ports.post(job.key, {
-                ops,
-                requestId: (job.requestId ??= crypto.randomUUID()),
-                ...(job.accepted ? { accepted: true } : {}),
-                board: job.board,
-                // A later write for this issue re-reads it anyway: don't wait for Jira's copy twice (R2-create-D2).
-                ...(ops.length && outbox.some((other) => other !== job && other.key === job.key)
-                  ? { settle: false }
-                  : {}),
-                ...(job.tries ? { resend: true } : {}),
-              }, () => { job.accepted = true; acceptedSignal?.(); }, (status) => {
-                if (status.state === "unreachable") {
-                  events.unreachable(currentKey(job.key));
-                } else {
-                  events.unreachable(null);
-                  if (status.attempts >= 2 && status.error) {
-                    events.retrying(currentKey(job.key), status.error, true);
-                  }
-                }
-              }).catch((cause) => {
-                throw new Unreachable(cause);
-              });
+        const post = async (ops: Op[]) => {
+          if (job.cancelled) return Response.json({});
+          let pollUnreachable = false;
+          return ports.post(job.key, {
+            ops,
+            requestId: (job.requestId ??= crypto.randomUUID()),
+            ...(job.accepted ? { accepted: true } : {}),
+            board: job.board,
+            // A later write for this issue re-reads it anyway: don't wait for Jira's copy twice (R2-create-D2).
+            ...(ops.length && outbox.some((other) => other !== job && other.key === job.key)
+              ? { settle: false }
+              : {}),
+            ...(job.tries ? { resend: true } : {}),
+          }, () => { job.accepted = true; acceptedSignal?.(); }, (status) => {
+            if (status.state === "unreachable") {
+              pollUnreachable = true;
+              events.unreachable(currentKey(job.key));
+            } else {
+              pollUnreachable = false;
+              events.unreachable(null);
+              if (status.attempts >= 2 && status.error) {
+                events.retrying(currentKey(job.key), status.error, true);
+              }
+            }
+          }).then((response) => {
+            if (pollUnreachable) events.unreachable(null);
+            return response;
+          }).catch((cause) => {
+            throw new Unreachable(cause);
+          });
+        };
         // Jira didn't answer, or can't tell yet whether an earlier send went through. The same job (same client ids) goes
         // again later, with backoff, behind other issues' writes; it is never dropped (sync review 2-2, 3-1, 3-2).
         const later = (text: string) => {

@@ -29,7 +29,12 @@ function harness({
   reply = () => ({}),
   prepare = async (_key, ops) => ops,
 }: {
-  reply?: (key: string, body: any, accepted?: () => void) => object | Response | Promise<object | Response>;
+  reply?: (
+    key: string,
+    body: any,
+    accepted?: () => void,
+    progress?: Parameters<OutboxPorts["post"]>[3],
+  ) => object | Response | Promise<object | Response>;
   prepare?: OutboxPorts["prepare"];
 } = {}) {
   let now = 0,
@@ -43,9 +48,9 @@ function harness({
   };
   const outbox = createOutbox(
     {
-      post: async (key, body: any, accepted) => {
+      post: async (key, body: any, accepted, progress) => {
         sent.push({ key, at: now, ...body });
-        const answer = await reply(key, body, accepted);
+        const answer = await reply(key, body, accepted, progress);
         return answer instanceof Response
           ? answer
           : Response.json({ key, created: {}, others: [], ...answer });
@@ -604,4 +609,25 @@ test("durable acceptance releases the unload guard and another issue can submit 
   finish({ key: "TEST-1" });
   await h.advance(0);
   expect(h.outbox.pending()).toBe(0);
+});
+
+test("receipt poll that goes unreachable clears the unreachable banner when the final response arrives", async () => {
+  let finish!: (answer: object) => void;
+  const pending = new Promise<object>((resolve) => { finish = resolve; });
+  const h = harness({
+    reply: (_key, _body, accepted, progress) => {
+      accepted?.();
+      progress?.({ state: "unreachable" });
+      return pending;
+    },
+  });
+  h.send(edit(issue("TEST-NEW1"), { summary: "Created" }));
+  await h.advance(0);
+  expect(h.log).toContain("unreachable TEST-NEW1");
+  finish({ key: "TEST-90", created: { "TEST-NEW1": "TEST-90" } });
+  await h.advance(0);
+  expect(h.log.filter((entry) => entry.startsWith("unreachable "))).toEqual([
+    "unreachable TEST-NEW1",
+    "unreachable null",
+  ]);
 });

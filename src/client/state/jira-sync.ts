@@ -202,7 +202,7 @@ function answered({ key: sent, ops, result, created, refused, describes, request
     pendingWrites: writes.pending(),
     ...(result.error
       ? { writeError: { key, text: result.error } }
-      : get().writeError?.key === key
+      : get().writeError?.key === key || get().writeError?.key === sent
         ? { writeError: null }
         : {}),
   });

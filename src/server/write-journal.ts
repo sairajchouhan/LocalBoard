@@ -11,6 +11,30 @@ export class WriteIdentityConflict extends Error {}
 const DEFAULT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const COMPACT_INTERVAL_MS = 60 * 60 * 1000;
 
+/** Whether `input` references a local comment id `ref` (edit, delete, or reply parent). */
+function namesLocalComment(input: WriteSubmission, ref: string): boolean {
+  if (input.kind !== "ops") return false;
+  return input.ops.some(
+    (op) =>
+      ((op.op === "comment.edit" || op.op === "comment.delete") && op.id === ref) ||
+      (op.op === "comment" && op.parentId === ref),
+  );
+}
+
+/** Ensures non-idempotent create/comment ops carry a deterministic dedupe key at the journal boundary. */
+function stampClientIds(id: string, input: WriteSubmission): WriteSubmission {
+  if (input.kind !== "ops") return input;
+  let changed = false;
+  const ops = input.ops.map((op, index) => {
+    if ((op.op === "create" || op.op === "comment") && !op.client) {
+      changed = true;
+      return { ...op, client: `request:${id}:${index}` };
+    }
+    return op;
+  });
+  return changed ? { ...input, ops } : input;
+}
+
 /** One durable owner for accepted Jira writes and upload bytes. The ledger reconciles uncertain Jira answers. */
 export function createWriteJournal({ db, execute, canWrite, scope, now = Date.now, retryMs = 5000, retentionMs = DEFAULT_RETENTION_MS }: {
   db: Database;
@@ -36,6 +60,19 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
     if (input.kind === "ops" && input.ops[0]?.op === "create" && result.error &&
       !(result.created && typeof result.created === "object" && input.key in result.created)) {
       db.query("INSERT OR REPLACE INTO write_aliases(scope,kind,source,target) VALUES (?,?,?,?)").run(scope, "refused", input.key, result.error);
+    }
+    if (input.kind === "ops" && result.error) {
+      const createdMap = result.created && typeof result.created === "object" ? (result.created as Record<string, unknown>) : {};
+      for (const op of input.ops) {
+        if (op.op === "comment" && op.ref.startsWith("local-") && !(op.ref in createdMap)) {
+          db.query("INSERT OR REPLACE INTO write_aliases(scope,kind,source,target) VALUES (?,?,?,?)").run(
+            scope,
+            "refused-comment",
+            op.ref,
+            result.error,
+          );
+        }
+      }
     }
     if (input.kind === "ops" && result.created && typeof result.created === "object") {
       for (const [from, to] of Object.entries(result.created)) if (typeof to === "string")
@@ -85,16 +122,30 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
         const input: WriteSubmission = JSON.parse(row.input);
         const failed = [...aliases("refused")].find(([key]) => namesKey(input, key));
         if (failed) { finish.immediate(row, input, { key: input.key, error: `The issue ${failed[0]} was not created in Jira: ${failed[1]}` }); continue; }
+        const failedComment = [...aliases("refused-comment")].find(([ref]) => namesLocalComment(input, ref));
+        if (failedComment) {
+          finish.immediate(row, input, { key: input.key, error: `The comment ${failedComment[0]} was not created in Jira: ${failedComment[1]}` });
+          continue;
+        }
         const resolvedKey = aliases("issue").get(input.key) ?? input.key;
         if (blocked.has(resolvedKey)) continue;
         const creating = input.kind === "ops" && input.ops[0]?.op === "create";
         const issueKeys = aliases("issue");
-        const dependencies = waiting.all(scope).flatMap(other => {
+        const commentKeys = aliases("comment", row.seq);
+        const pendingRows = waiting.all(scope);
+        const dependencies = pendingRows.flatMap(other => {
           const job: WriteSubmission = JSON.parse(other.input);
           return job.kind === "ops" && job.ops[0]?.op === "create" && job.key !== input.key ? [job.key] : [];
         });
+        const pendingComments = pendingRows.flatMap(other => {
+          if (other.id === row.id) return [];
+          const job: WriteSubmission = JSON.parse(other.input);
+          if (job.kind !== "ops") return [];
+          return job.ops.flatMap(op => op.op === "comment" && op.ref.startsWith("local-") ? [op.ref] : []);
+        });
         if ((!creating && /-NEW\d+$/.test(input.key) && !issueKeys.has(input.key)) ||
-          dependencies.some(key => !issueKeys.has(key) && namesKey(input, key))) {
+          dependencies.some(key => !issueKeys.has(key) && namesKey(input, key)) ||
+          pendingComments.some(ref => !commentKeys.has(ref) && namesLocalComment(input, ref))) {
           blocked.add(resolvedKey); continue;
         }
         if (row.next_at > now()) { blocked.add(resolvedKey); continue; }
@@ -127,11 +178,21 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
     finally {
       running = undefined;
       const pending = waiting.all(scope);
-      if (!stopped && pending.length) schedule(Math.max(50, Math.min(retryMs, ...pending.map(row => row.next_at - now()))));
+      if (!stopped && pending.length) {
+        if (!canWrite()) {
+          schedule(retryMs);
+        } else {
+          const ts = now();
+          const futureWaits = pending.map(row => row.next_at - ts).filter(wait => wait > 0);
+          const delay = futureWaits.length ? Math.min(retryMs, ...futureWaits) : retryMs;
+          schedule(Math.max(50, delay));
+        }
+      }
       else if (!stopped && now() - lastCompactedAt >= COMPACT_INTERVAL_MS) compact();
     }
   }
-  const insert = db.transaction((id: string, input: WriteSubmission, bytes: Uint8Array | null) => {
+  const insert = db.transaction((id: string, rawInput: WriteSubmission, bytes: Uint8Array | null) => {
+    const input = stampClientIds(id, rawInput);
     const encoded = JSON.stringify(input), existing = find.get(scope, id);
     if (existing) {
       // Upload bytes are released after completion, so retain their digest with the immutable input.
@@ -157,6 +218,7 @@ export function createWriteJournal({ db, execute, canWrite, scope, now = Date.no
     pending: () => waiting.all(scope).map(row => ({ id: row.id, input: JSON.parse(row.input) as WriteSubmission, attempts: row.attempts, retryAt: row.next_at, error: row.last_error })),
     compact,
     drain,
+    wake: () => schedule(0),
     async stop() { stopped = true; clearTimeout(timer); await running; },
   };
   function status(id: string) {

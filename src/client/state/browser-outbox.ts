@@ -14,14 +14,17 @@ const recovering = new Map<string, string>();
 const UNREACHABLE = "Can't reach the LocalBoard server. Your edits are kept locally — retrying…";
 const writes = createOutbox(
   {
-    post: (key, body, accepted) => {
+    post: (key, body, accepted, progress) => {
       const id = "requestId" in body && typeof body.requestId === "string" ? body.requestId : undefined;
       if (id) rememberWriteReceipt(id);
-      if (id && "accepted" in body && body.accepted === true) { accepted?.(); return pollWriteReceipt(writeStatusURL(id)); }
+      if (id && "accepted" in body && body.accepted === true) {
+        accepted?.();
+        return pollWriteReceipt(writeStatusURL(id), fetch, progress);
+      }
       return fetchWriteEndpoint(apiURL(`/api/issues/${encodeURIComponent(key)}/ops`), {
         method: "POST", headers: { "Content-Type": "application/json", ...(id ? { "X-Localboard-Write-Id": id } : {}) },
         body: JSON.stringify(body),
-      }, fetch, accepted);
+      }, fetch, accepted, progress);
     },
     prepare: (key, ops) => prepareOps(key, ops),
     uploading: (ops) => uploadingIn(ops),

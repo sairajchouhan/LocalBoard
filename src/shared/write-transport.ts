@@ -49,11 +49,16 @@ export async function classifyWriteResponse<T>(
   return { kind: "ok", data: data as T, status: response.status };
 }
 
+export type ReceiptProgress =
+  | { state: "pending"; attempts: number; error: string | null }
+  | { state: "unreachable" };
+
 export async function fetchWriteEndpoint(
   url: string,
   init: RequestInit,
   fetchFn: typeof fetch = fetch,
   onAccepted?: () => void,
+  onProgress?: (progress: ReceiptProgress) => void,
 ): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has("X-Localboard-Write-Id")) headers.set("X-Localboard-Write-Id", crypto.randomUUID());
@@ -64,16 +69,32 @@ export async function fetchWriteEndpoint(
   onAccepted?.();
   const statusURL = url.replace(/\/issues\/[^/]+\/(?:ops|attachments)(?:\?.*)?$/, `/writes/${encodeURIComponent(id)}`);
   if (statusURL === url) throw new Error("Invalid write status route.");
-  return pollWriteReceipt(statusURL, fetchFn);
+  return pollWriteReceipt(statusURL, fetchFn, onProgress);
 }
 
-export async function pollWriteReceipt(statusURL: string, fetchFn: typeof fetch = fetch): Promise<Response> {
+export async function pollWriteReceipt(
+  statusURL: string,
+  fetchFn: typeof fetch = fetch,
+  onProgress?: (progress: ReceiptProgress) => void,
+): Promise<Response> {
   // After durable acceptance, reconnect by receipt. Never resend the mutation or call it refused on a network failure.
   for (;;) {
     try {
       const response = await fetchFn(statusURL, { cache: "no-store" });
-      if (response.status !== 202 && response.status !== 503) return response;
-    } catch { /* The server still owns this write after a restart. */ }
+      if (response.status === 202) {
+        const body = (await response.json().catch(() => null)) as { attempts?: unknown; error?: unknown } | null;
+        onProgress?.({
+          state: "pending",
+          attempts: typeof body?.attempts === "number" ? body.attempts : 0,
+          error: typeof body?.error === "string" ? body.error : null,
+        });
+      } else if (response.status !== 503) {
+        return response;
+      }
+    } catch {
+      /* The server still owns this write after a restart. */
+      onProgress?.({ state: "unreachable" });
+    }
     await new Promise(resolve => setTimeout(resolve, 250));
   }
 }

@@ -1,6 +1,6 @@
 import { type Full, type Issue } from "@/shared/issue-model";
 import { DESCRIPTION_CONFLICT, mergeOps, opsFor, renameCommentIds, renameIds, type Op, type Side } from "@/shared/jira-ops";
-import { assertNever, classifyWriteResponse } from "@/shared/write-transport";
+import { assertNever, classifyWriteResponse, type ReceiptProgress } from "@/shared/write-transport";
 import { NoAnswer, Unreachable, withoutLocalMedia } from "./jira-media";
 
 
@@ -53,7 +53,7 @@ export type Answer = {
 };
 export type OutboxPorts = {
   /** `POST /api/issues/:key/ops`. Rejects when the server can't be reached; a 503 means Jira couldn't settle the write yet. */
-  post(key: string, body: object, accepted?: () => void): Promise<Response>;
+  post(key: string, body: object, accepted?: () => void, progress?: (status: ReceiptProgress) => void): Promise<Response>;
   /** Uploads the files a job places and returns the ops to send (jira-media's prepareOps). Rejects with `Unreachable` when
    *  the server can't be reached, with `NoAnswer` when Jira didn't answer an upload, and with any other error when a file
    *  can't be sent (Jira refused it). */
@@ -114,10 +114,12 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
   };
 
   function holdCommentDeletes(key: string, board: number | undefined, ops: Op[]): Op[] {
-    return ops.filter((op) => {
+    let changed = false;
+    const kept = ops.filter((op) => {
       if (op.op === "comment" && heldDeletes.has(op.ref)) {
         clock.clearTimeout(heldDeletes.get(op.ref));
         heldDeletes.delete(op.ref);
+        changed = true;
         return false;
       }
       if (op.op !== "comment.delete") return true;
@@ -130,8 +132,11 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           flush();
         }, COMMENT_UNDO_WINDOW),
       );
+      changed = true;
       return false;
     });
+    if (changed) events.pending(outbox.length + heldDeletes.size);
+    return kept;
   }
 
   function learnKeys(keys: Record<string, string> = {}) {
@@ -171,12 +176,13 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
    * the queue, so the edit still settles to it (R3-palette-shortcuts-D7). An empty write only reads (the server waits for it).
    */
   async function reread(key: string, board: number | undefined) {
-    const seen = answers.get(key);
+    const startKey = currentKey(key);
+    const seen = answers.get(startKey);
     try {
-      const response = await ports.post(key, { ops: [], ...(board === undefined ? {} : { board }) });
+      const response = await ports.post(startKey, { ops: [], ...(board === undefined ? {} : { board }) });
       const result: WriteResult = await response.json();
-      if (!response.ok || result.error || result.issue === undefined || answers.get(key) !== seen) return;
-      events.answered({ key, ops: [], result, created: new Map(), refused: false, describes: false });
+      if (!response.ok || result.error || result.issue === undefined || answers.get(currentKey(startKey)) !== seen) return;
+      events.answered({ key: currentKey(startKey), ops: [], result, created: new Map(), refused: false, describes: false });
     } catch {
       // Unreachable: the edit stays shown as made until the issue's next write settles it.
     }
@@ -266,7 +272,16 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
                   ? { settle: false }
                   : {}),
                 ...(job.tries ? { resend: true } : {}),
-              }, () => { job.accepted = true; acceptedSignal?.(); }).catch((cause) => {
+              }, () => { job.accepted = true; acceptedSignal?.(); }, (status) => {
+                if (status.state === "unreachable") {
+                  events.unreachable(currentKey(job.key));
+                } else {
+                  events.unreachable(null);
+                  if (status.attempts >= 2 && status.error) {
+                    events.retrying(currentKey(job.key), status.error, true);
+                  }
+                }
+              }).catch((cause) => {
                 throw new Unreachable(cause);
               });
         // Jira didn't answer, or can't tell yet whether an earlier send went through. The same job (same client ids) goes
@@ -300,7 +315,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           outbox.shift();
           if (job.ops.every((op) => op.op === "attachment.add" || op.op === "attachment.delete"))
             events.uploadsOnly(job.key);
-          events.pending(outbox.length);
+          events.pending(outbox.length + heldDeletes.size);
           if (job.settleAfterUpload) void reread(job.key, job.board);
           continue;
         }
@@ -313,7 +328,18 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
             const first = await Promise.race([answer, accepted]);
             if (first === null) {
               job.receiving = true;
-              void answer.then(result => { job.response = result; flush(); });
+              void answer.then(
+                (result) => {
+                  job.response = result;
+                  flush();
+                },
+                (cause) => {
+                  job.receiving = false;
+                  job.response = undefined;
+                  later(cause instanceof Error ? cause.message : "Jira didn't answer. The change will be sent again shortly.");
+                  flush();
+                },
+              );
               continue;
             }
             response = first;
@@ -385,7 +411,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
   }
   /** Starts sending (or wakes a loop waiting on a retry). */
   function flush() {
-    events.pending(outbox.length);
+    events.pending(outbox.length + heldDeletes.size);
     void run();
   }
 
@@ -473,8 +499,8 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
       return jobs.flatMap(({ key }) => (outbox.some((job) => job.key === key) ? [] : [key]));
     },
     flush,
-    /** Queued writes, including one being sent. */
-    pending: () => outbox.length,
+    /** Queued writes, including one being sent or a comment delete held for undo. */
+    pending: () => outbox.length + heldDeletes.size,
     /** Whether a write for `key` is queued or being sent. */
     has: (key: string) => outbox.some((job) => job.key === key),
     /** Ops still queued for `key`, used to keep local ownership across a split create rekey. */
@@ -495,7 +521,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
           if (outbox[i]!.started) outbox[i]!.cancelled = true;
           else outbox.splice(i, 1);
         }
-      events.pending(outbox.length);
+      events.pending(outbox.length + heldDeletes.size);
       return true;
     },
     /** Moves queued writes from an issue's app key to its Jira key. */

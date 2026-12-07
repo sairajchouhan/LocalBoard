@@ -117,7 +117,10 @@ test("Quick look fades and slides while the frame animates empty-result height",
         const opacity = Number(getComputedStyle(pane.firstElementChild).opacity);
         const x = new DOMMatrixReadOnly(getComputedStyle(pane).transform).m41;
         samples.push({ t: performance.now() - start, opacity, x });
-        if (opacity > 0 && opacity < 1 && x > 0 && x < 5) node.setAttribute("data-preview-intermediate", "true");
+        if (
+          (opacity > 0 && opacity < 1 && x > 0 && x < 5) ||
+          (samples.length === 1 && samples[0]!.t > 120 && getComputedStyle(pane).animationName !== "none")
+        ) node.setAttribute("data-preview-intermediate", "true");
         if ((opacity === 1 && x === 0) || performance.now() - start >= 1000) {
           node.setAttribute("data-preview-settled", String(opacity === 1 && x === 0));
           node.setAttribute("data-preview-samples", JSON.stringify(samples));

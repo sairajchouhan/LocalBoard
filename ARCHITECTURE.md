@@ -67,6 +67,42 @@ All requests below use the selected profile's API prefix.
 
 The server refuses cross-origin access to these APIs. Durable account scopes prevent another account using the same request ID from claiming the work. A disabled-write profile retains jobs without executing them.
 
+## Save & edit lifecycle contract
+
+Server acceptance (`202 Accepted` after durable commit into `write_jobs` in profile `user.db`) is the durability boundary. An optimistic browser paint is never durable on its own.
+
+### Lifecycle stages and promises
+
+| Stage | Where it lives | Who owns retries | Safe to close app? | UI promise (`app-chrome.tsx`) |
+| --- | --- | --- | --- | --- |
+| **Unsent draft / held delete** | Browser `local-edits.ts` + IndexedDB + `outbox.ts` (`!job.accepted` or `heldDeletes`) | Browser outbox (`reach()` every 5s or on `online` event) | **No** (`beforeunload` warns while `outbox.unsent()` is true) | `Sending N to Jira…` (or `Still sending N to Jira: Can't reach the LocalBoard server…` when offline) |
+| **Server-accepted (pending)** | Server `write_jobs` (`result IS NULL`) + browser `write-receipts.ts` (ID only) | Server `write-journal.ts` (`drain()`, exponential backoff `5s..60s`) | **Yes** (server completes or resumes on restart; browser reattaches by receipt ID) | `Sending N to Jira…` while first attempt runs; `Still sending N to Jira: <error>` once server retries or loses server contact |
+| **Uncertain (lost Jira answer / 5xx / 429 / crash mid-write)** | Server `write_jobs` (`attempts > 0`, `result IS NULL`) + `write_ledger` intent | Server `write-journal.ts` + `jira-writes.ts` reconciliation | **Yes** | `Still sending N to Jira: <error>` with `Retry now` action |
+| **Jira-confirmed** | Server `write_jobs` (`result` committed, `bytes = NULL`) + `write_aliases` + mirror | None (terminal) | **Yes** | `Saved to Jira` (only when `pendingWrites === 0`, `pendingInbox === 0`, and `!writeError`) |
+| **Refused (Jira 4xx / permission / validation)** | Terminal error in `write_jobs.result`; client rolls back via Jira's returned copy (or keeps draft for create/comment/description) | None (user action required) | **Yes** | `Not saved to Jira: <key>: <reason>` + error toast explaining what was kept or reverted |
+| **Conflicted (stale description base)** | Terminal `DESCRIPTION_CONFLICT` in `write_jobs.result`; editor keeps both versions | None (user picks version in editor) | **Yes** | `Not saved to Jira` + conflict banner in description editor |
+
+### Write types, idempotency, and dependencies
+
+Every `Op` in `src/shared/jira-ops.ts` (plus binary uploads via `/api/issues/:key/attachments`) follows one of three retry-safety rules:
+
+- **Idempotent overwrites / set-state:** `fields`, `status`, `rank`, `watcher`, `link`, `weblink`, `attachment.delete`, `comment.edit`, `comment.delete`, `delete`. Safe to replay on `resend: true` (Jira converges to the desired value; `fields.description` checks `descriptionBase` against Jira's current text to prevent silent clobbering; `comment.delete` waits out the 8s browser undo window while counting as pending so the UI never claims `Saved to Jira` early).
+- **At-most-once creates with durable dedupe keys:** `create` (`client` property tag `localboard`), `comment` (`client` property tag `localboard`), and `upload` (`client` digest + filename/size/author ledger match). `write-journal.ts` stamps a deterministic `client` ID (`request:<writeId>:<index>`) at acceptance if omitted, and persists `attempts = attempts + 1` **before** contacting Jira so a `SIGKILL` mid-request always enters the reconciliation path on restart.
+- **Ordering and dependency chains:**
+  - Writes to different issues run independently in `write-journal.ts`; a blocked or backing-off issue never stalls unrelated issues.
+  - Writes to the same issue stay strictly ordered by `seq`.
+  - A `create` (`PREFIX-NEWn`) runs before any edit, comment, upload, or cross-issue link referencing `PREFIX-NEWn`. When it succeeds, `write_aliases("issue", ...)` rewrites all queued dependents to Jira's real key. When it is refused, `write_aliases("refused", ...)` fails all dependents deterministically.
+  - A `comment` (`local-*`) runs before any `comment.edit`, `comment.delete`, or reply (`parentId`) referencing that `local-*` ID. When it succeeds, `write_aliases("comment", ...)` rewrites dependents; when refused, `write_aliases("refused-comment", ...)` fails dependents cleanly without sending a local ID to Jira.
+  - Stale responses and rereads: `local-edits.ts` tracks `answeredWrites` and pinned local fields so an older Jira read or `reread()` never overwrites a newer local edit; `outbox.ts` keys `answers` by `currentKey(key)` across rekeys.
+  - Undo: `undo-history.ts` rewrites local issue/comment IDs on rekey and sends inverse ops through the same outbox + durable journal pipeline (or cancels an unsent `heldDeletes` timer before it ever leaves the browser).
+
+### Adding a new write type to the contract and harness
+
+1. Add the variant to `Op` in `src/shared/jira-ops.ts` (with `opsFor`, `mergeOps`, `renameIds`/`renameCommentIds`, and `namesKey` support).
+2. Implement execution and replay-safety in `src/server/jira-writes.ts` (and assign a `client` dedupe key in `write-journal.ts` if non-idempotent).
+3. Add it to the exhaustive `ALL_OP_KINDS` inventory in `src/server/write-lifecycle-harness.ts` (TypeScript fails to compile if any `Op["op"]` is omitted).
+4. Run `bun test src/server/write-recovery.test.ts`, `bun run test:writes:explore`, and `bun run verify:models --prove-bugs`.
+
 ## Proving changes
 
 Run `bun test`, `bun run typecheck`, `bun run lint`, and `bun run verify:models --prove-bugs`. Browser journeys run with `bun --bun node_modules/@playwright/test/cli.js test`; use `--project=webkit` for the Desktop renderer subset. The explicit Bun invocation also works on machines whose default Node is too old for Playwright.

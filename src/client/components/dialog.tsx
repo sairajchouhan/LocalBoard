@@ -22,8 +22,8 @@ import {
   SIDE_PANEL_SURFACE,
   useElevation,
   useInitialFocus,
-  useReturnFocus,
 } from "./menu-surface";
+import { useFocusLayer } from "./focus-dom";
 import { Text } from "./text";
 import { ErrorBoundary, SurfaceError } from "./error-boundary";
 import "./control-tokens.css";
@@ -145,7 +145,7 @@ function DialogContent({
   level: number;
   children: ReactNode;
 }) {
-  useReturnFocus(box);
+  useFocusLayer({ ref: box, kind: "dialog", close });
   useInitialFocus(box, MENU_FOCUS);
   const closeLatest = useEffectEvent(close);
   // Focus can rest on the box itself, outside the content's handler: React Aria's Dialog focuses itself, and a press on the

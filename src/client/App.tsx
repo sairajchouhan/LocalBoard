@@ -6,6 +6,7 @@ import { AppRouterProvider } from "@/client/features/navigation/app-link";
 import { ReminderPicker, ReminderDelivery } from "@/client/features/reminders/reminders";
 import { InboxPushDelivery } from "@/client/features/inbox/desktop-notifications";
 import { get, useStore } from "@/client/state/store";
+import { getFocus, resolveIssueKey } from "@/client/lib/focus-store";
 import { countRender } from "@/client/lib/render-counts";
 import type { Board } from "@/shared/issue-model";
 import { chunkReload } from "@/client/lib/chunk-reload";
@@ -30,6 +31,7 @@ import { BootScreen } from "@/client/boot-screen";
 import { Button } from "@/client/components/button";
 import { ErrorBoundary, SurfaceError } from "@/client/components/error-boundary";
 import { OverlayBoundary } from "@/client/components/overlay-boundary";
+import { installFocusObserver } from "@/client/components/focus-dom";
 import { ShortcutHelp, useLinearHotkeys } from "@/client/features/navigation/shortcuts";
 import { useRecordVisits } from "@/client/features/navigation/recents";
 import { RouteTitle } from "@/client/features/navigation/route-title-updater";
@@ -154,6 +156,7 @@ function Shell({ children }: { children: ReactNode }) {
   const boards = useStore((s) => s.boards);
   const covered = useStore(boardsCovered);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
+  useEffect(() => installFocusObserver(() => get()), []);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -199,7 +202,6 @@ const boardsCovered = (s: ReturnType<typeof get>) =>
 const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; covered: boolean }) {
   countRender("Boards");
   const boardId = useStore((s) => s.board);
-  const selected = useStore((s) => s.selected);
   // Adjusted during render.
   const [visited, setVisited] = useState(() => new Set([boardId]));
   if (!visited.has(boardId)) setVisited(new Set(visited).add(boardId));
@@ -217,8 +219,6 @@ const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; cove
             board={b}
             active={b.id === boardId}
             shown={shown}
-            // Only the active board shows the selection, so J/K re-renders one board, not every visited one.
-            selected={b.id === boardId ? selected : null}
           />
         </ErrorBoundary>
       );
@@ -229,8 +229,8 @@ const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; cove
 function Overlays() {
   countRender("Overlays");
   const overlay = useStore((s) => s.overlay);
-  // A menu opened by a shortcut over a sub-issue row changes that row's issue; with no overlay open, nothing is read.
-  const target = useStore((s) => (s.overlay ? (s.target ?? s.selected) : null));
+  // A menu opened by a shortcut acts on its captured target or the single focus resolver; with no overlay open, nothing is read.
+  const target = useStore((s) => (s.overlay ? (s.target ?? resolveIssueKey(s, getFocus())) : null));
   const current = useStore((s) => (target ? s.issues.get(target) : undefined));
   return (
     <OverlayBoundary key={overlay} label={overlayLabel(overlay)} close={closeOverlay}>

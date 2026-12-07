@@ -39,9 +39,9 @@ import { countRender } from "@/client/lib/render-counts";
 import { actions, beginCreateInView, record } from "@/client/state/issue-actions";
 import { historyWarmer, loadFull } from "@/client/state/server-data";
 import { navigate, preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
-import { followPeek, togglePeek } from "@/client/features/views/view-peek-state";
-import { keyboardMode, movedPointer } from "@/client/components/pointer-intent";
-import { actionMenuOpen } from "@/client/components/open-action-menus";
+import { togglePeek } from "@/client/features/views/view-peek-state";
+import { hasOpenLayer, useSurfaceActiveKey } from "@/client/lib/focus-store";
+import { useFocusSurface } from "@/client/components/focus-dom";
 import { openInNewTabOnMiddleClick } from "@/client/features/navigation/middle-click";
 import { appURL } from "@/client/features/issue/issue-urls";
 import {
@@ -209,14 +209,15 @@ export const BoardView = memo(function BoardView({
   board: source,
   active,
   shown,
-  selected,
 }: {
   board: Board;
   active: boolean;
   shown: boolean;
-  selected: string | null;
 }) {
   countRender("BoardView", String(source.id));
+  const activeKey = useSurfaceActiveKey("board", active);
+  const sideOpenKey = useStore((s) => (active && s.panel && s.view === "side" ? s.selected : null));
+  const selected = activeKey ?? sideOpenKey;
   const liveIssues = useStore((s) => s.issues);
   const livePersonal = useStore(isMyIssues);
   const boards = useStore(s => s.boards);
@@ -433,93 +434,9 @@ export const BoardView = memo(function BoardView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
-  // Single chain of focus on the board/list (matching Linear):
-  // 1) Stale selection cleanup: if the selected issue is filtered out, deleted, or moved to a hidden group while
-  //    browsing the board/list, clear `selected` so shortcuts never act on an invisible issue.
-  // 2) selected -> DOM focus: j/k/arrows, layout switches (Mod+B), cross-column moves, and closing an issue/overlay
-  //    move DOM focus onto the selected row (and blur on clear).
-  // 3) DOM focus -> selected: Tabbing onto another row syncs `selected`; Tabbing onto a non-row control (column …,
-  //    "+", toolbar, sidebar) clears `selected` so two elements never show focus rings at the same time.
-  const panelOpen = useStore((s) => s.panel);
-  const overlayOpen = useStore((s) => !!s.overlay || !!s.toolbar);
-  const selectedColumn = useMemo(
-    () => (selected ? order.findIndex((col) => col.some((item) => item.key === selected)) : -1),
-    [order, selected],
-  );
-  const selectedLocation = selected ? `${d.layout}:${selectedColumn}:${selected}` : "";
-
-  useEffect(() => {
-    if (!active || panelOpen || overlayOpen || !selected || !issues.size) return;
-    if (selectedColumn < 0) navigate({ selected: null });
-  }, [active, panelOpen, overlayOpen, selected, selectedColumn, issues.size]);
-
-  const wasPanelOpen = useRef(panelOpen);
-  const wasOverlayOpen = useRef(overlayOpen);
-  const prevLocation = useRef(selectedLocation);
-  useEffect(() => {
-    const closedPanel = wasPanelOpen.current && !panelOpen;
-    const closedOverlay = wasOverlayOpen.current && !overlayOpen;
-    const movedLocation = prevLocation.current !== selectedLocation;
-    wasPanelOpen.current = panelOpen;
-    wasOverlayOpen.current = overlayOpen;
-    prevLocation.current = selectedLocation;
-    if (!active || panelOpen || overlayOpen) return;
-    if (!selected) {
-      const current = document.activeElement;
-      if (current instanceof HTMLElement && current.matches("[role='row'][data-key]")) current.blur();
-      return;
-    }
-    const current = document.activeElement;
-    const onAnotherRow =
-      current instanceof HTMLElement &&
-      current.matches("[role='row'][data-key]") &&
-      current.dataset.key !== selected;
-    if (!closedPanel && !closedOverlay && !movedLocation && !keyboardMode() && !onAnotherRow) return;
-    const frame = requestAnimationFrame(() => {
-      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
-      const activeEl = document.activeElement;
-      if (
-        activeEl instanceof Element &&
-        activeEl.closest(
-          'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="dialog"],[role="menu"]',
-        )
-      ) {
-        return;
-      }
-      const row = document.querySelector<HTMLElement>(`[role="row"][data-key="${CSS.escape(selected)}"]`);
-      if (row && document.activeElement !== row) row.focus({ preventScroll: true });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [panelOpen, overlayOpen, active, selected, selectedLocation]);
-
-  useEffect(() => {
-    if (!active || panelOpen) return;
-    const onFocusIn = (event: FocusEvent) => {
-      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
-      const el = event.target instanceof Element ? event.target : null;
-      if (!el || el.closest('[role="dialog"],[role="menu"],[role="alertdialog"]')) return;
-      const row = el.closest<HTMLElement>('[role="row"][data-key]');
-      const rowKey = row?.dataset.key ?? null;
-      if (rowKey) {
-        if (get().selected !== rowKey) navigate({ selected: rowKey });
-      } else if (get().selected !== null) {
-        navigate({ selected: null });
-      }
-    };
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return;
-      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
-      const el = event.target instanceof Element ? event.target : null;
-      if (!el || el.closest('[role="row"][data-key],[role="dialog"],[role="menu"],[role="alertdialog"]')) return;
-      if (get().selected !== null) navigate({ selected: null });
-    };
-    document.addEventListener("focusin", onFocusIn, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
-    return () => {
-      document.removeEventListener("focusin", onFocusIn, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
-    };
-  }, [active, panelOpen]);
+  // Publish the visible rendered keys to the single focus controller (handles stale pruning & post-close focus delivery).
+  const flatVisibleKeys = useMemo(() => order.flat().map(issueKey), [order]);
+  useFocusSurface("board", flatVisibleKeys, { active, shown });
 
   const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows });
   actionStateRef.current = { board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows };
@@ -1200,7 +1117,7 @@ function AddIssueSlot({ onClick }: { onClick: () => void }) {
 /** Enter on a focused row or card opens the issue's page; Space peeks into it, as the global Space does on the hovered one. */
 function issueKeys(key: string, event: KeyboardEvent) {
   if (event.key !== "Enter" && event.key !== " ") return;
-  if (get().overlay || get().toolbar || actionMenuOpen()) return;
+  if (get().overlay || get().toolbar || hasOpenLayer()) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;
@@ -1234,11 +1151,9 @@ function IssueTarget({
       data-menu={menu || undefined}
       // The preload waits for the pointer to rest on the card (Linear's hover intent), so it hears every move too.
       onPointerEnter={(e) => preloadOnHover({ selected: issue.key, panel: true }, { x: e.clientX, y: e.clientY })}
-      // Linear's focus follows the pointer as it moves (useListRowActivation's `onMouseMove`), and an open peek shows the focused
-      // item. A move of no distance is a card sliding under a still pointer, or ⌘ pressed over it: j/k's card keeps the peek.
+      // Pointer hover tracking & Peek following live in focus-dom.ts; keep hover-intent route preloading here.
       onPointerMove={(e) => {
         preloadOnHover({ selected: issue.key, panel: true }, { x: e.clientX, y: e.clientY });
-        if (movedPointer(e)) followPeek(issue.key);
       }}
       // Leaving a card never closes the peek: Linear skips its mouse-leave deactivate while a peek is mounted.
       onPointerLeave={() => preloadOnHover(null)}

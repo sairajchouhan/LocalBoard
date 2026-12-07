@@ -24,15 +24,12 @@ export type Commands = {
   /** Start an inline sub-issue under this issue; untaken, the shortcut opens the create dialog. */
   "create-sub-issue": { arg: string; result: true };
   /** The sub-issue row under the pointer or keyboard focus; issue shortcuts act on it. */
-  "hovered-sub-issue": { arg: void; result: string };
   /** Move this sub-issue within its parent's manual order (Linear's Move…); untaken when its list isn't ordered manually. */
   "reorder-sub-issue": { arg: { key: string; move: "top" | "up" | "down" | "bottom" }; result: true };
   "document-action": { arg: DocumentAction; result: true };
   /** The view Issue options, or the due or reminder menu, opens in. Kept until a menu that shows it mounts. */
   "issue-options-start": { arg: IssueOptionsStart; result: true };
   /** Step the Epics page's highlighted row up (-1) or down (1). */
-  "epics-step": { arg: number; result: true };
-  "epics-highlighted": { arg: void; result: string };
   "epics-filter": { arg: void; result: true };
   /** The composer created `key` from description text (BJ-69): the editor it came from swaps that text for a reference. */
   "issue-from-selection": { arg: { id: string; key: string }; result: true };

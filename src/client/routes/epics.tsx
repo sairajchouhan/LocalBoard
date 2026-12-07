@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/client/components/button";
 import { EmptyState } from "@/client/components/empty-state";
 import { FindField } from "@/client/components/find-field";
@@ -11,6 +11,8 @@ import { epicRows, groupEpicRows, visibleEpicRows, type EpicFilter } from "@/cli
 import { shelveLocalDraft } from "@/client/features/issue/composer-local-draft";
 import { PageHeader, SidebarToggle } from "@/client/features/navigation/breadcrumbs";
 import { focusNode, useCommand } from "@/client/features/navigation/commands";
+import { useSurfaceActiveKey } from "@/client/lib/focus-store";
+import { useFocusSurface } from "@/client/components/focus-dom";
 import { useBoardIssues } from "@/client/state/board-issues";
 import { beginCreate } from "@/client/state/issue-actions";
 import { useStore } from "@/client/state/store";
@@ -27,29 +29,22 @@ export function EpicsScreen() {
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
-  const [highlighted, setHighlighted] = useState<string | null>(null);
-  const links = useRef(new Map<string, HTMLAnchorElement>());
+  const highlighted = useSurfaceActiveKey("epics");
   const findRef = useRef<HTMLInputElement>(null);
-  // Stable, so a highlight moving re-renders only the epics it leaves and reaches.
-  const register = useCallback((key: string, link: HTMLAnchorElement | null) => {
-    if (link) links.current.set(key, link);
-    else links.current.delete(key);
-  }, []);
 
   const rows = useMemo(() => epicRows(issues, boards), [issues, boards]);
   const visible = useMemo(() => visibleEpicRows(rows, { display, filters, query }), [rows, display, filters, query]);
   const groups = useMemo(() => groupEpicRows(visible, display), [visible, display]);
-  const expandedRows = () => groups.flatMap((group) =>
-    display.layout === "board" || display.grouping === "none" || !collapsed.has(group.value) ? group.rows : [],
+  const expandedKeys = useMemo(
+    () =>
+      groups.flatMap((group) =>
+        display.layout === "board" || display.grouping === "none" || !collapsed.has(group.value)
+          ? group.rows.map((row) => row.epic.key)
+          : [],
+      ),
+    [groups, display.layout, display.grouping, collapsed],
   );
-  useCommand("epics-step", (direction) => {
-    const shown = expandedRows();
-    const at = shown.findIndex((row) => row.epic.key === highlighted);
-    const next = shown[at < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, at + direction))];
-    if (next) focusNode(links.current.get(next.epic.key));
-    return true;
-  });
-  useCommand("epics-highlighted", () => highlighted && links.current.has(highlighted) ? highlighted : undefined);
+  useFocusSurface("epics", expandedKeys, { active: true, shown: true });
   useCommand("focus-find", () => {
     if (findRef.current) {
       findRef.current.focus();
@@ -107,8 +102,6 @@ export function EpicsScreen() {
           }}
           orderBy={(ordering) => setDisplay({ ...display, ordering, descending: ordering === display.ordering && !display.descending })}
           highlighted={highlighted}
-          highlight={setHighlighted}
-          register={register}
         />
       ) : (
         <EmptyState icon={<Icon name="layers" size={28} />} title={rows.length ? "No matching epics" : "No epics"} />

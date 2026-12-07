@@ -6,7 +6,6 @@ import type { Keys } from "./keycap";
 import { Menu } from "./menu";
 import { MenuSurface, MenuSurfaceContext, MENU_POPUP, useElevation } from "./menu-surface";
 import { NoMatchesFooter, splitByMatches } from "./no-matches";
-import { useOpenActionMenu } from "./open-action-menus";
 
 /** One action row (Linear's action). `divider` starts a new group, drawn as a separator above the entry while the menu is unfiltered. */
 export type ActionEntry = {
@@ -151,7 +150,6 @@ export function ActionMenu({
    *  search stays hidden until typing starts. */
   placeholder?: string;
 }) {
-  useOpenActionMenu(close);
   return (
     <MenuSurface
       label={label}
@@ -162,6 +160,7 @@ export function ActionMenu({
       rounding="pixel"
       align={align}
       point={point}
+      layerKind="action-menu"
     >
       <Level entries={entries} label={label} placeholder={placeholder} highlight={highlight} />
     </MenuSurface>

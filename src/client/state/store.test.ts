@@ -882,6 +882,7 @@ test("image crops and comment counts undo and redo without changing the descript
 
 test("B5: creating stays on the board with a toast, Create more toasts too, and undoing the create closes it", async () => {
   const { get } = await import("./store");
+  const { getFocus } = await import("@/client/lib/focus-store");
   const { actions } = await import("./issue-actions");
   const { undoEdit } = await import("./undo-actions");
   const { navigate } = await import("@/client/features/navigation/app-navigation");
@@ -889,7 +890,8 @@ test("B5: creating stays on the board with a toast, Create more toasts too, and 
   toasts.dismissAll();
   const key = actions.create("Toasted")!;
   expect(get().panel).toBe(false);
-  expect(get().selected).toBe(key);
+  expect(get().selected).toBeNull();
+  expect(getFocus().active).toEqual({ surface: "board", id: key });
   expect(latestNotification()).toEqual({ text: "Issue created", key });
   expect(hasConfirmation()).toBe(true);
   toasts.dismissAll();
@@ -1753,7 +1755,7 @@ test("navigation: issues open beside the board or as a page, and the board remem
         "mine": false,
         "overlayFilters": 0,
         "panel": false,
-        "selected": "NAV-1",
+        "selected": null,
         "view": "page",
       },
       {
@@ -1916,7 +1918,7 @@ test("navigation: a link's view opens that issue once and never becomes the boar
         "mine": false,
         "overlayFilters": 0,
         "panel": false,
-        "selected": "NAV-2",
+        "selected": null,
         "view": "side",
       },
       {

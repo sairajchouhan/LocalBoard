@@ -27,7 +27,8 @@ import { createHoverIntent, type Point } from "./hover-intent";
 import { favoritesWithout, liveFavorites } from "./favorites";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 import { startKeyboardAction } from "@/client/lib/keyboard-timing";
-import { keyboardMode, keyStepped } from "@/client/components/pointer-intent";
+import { noteKeyStep, syncFocusFromRoute } from "@/client/lib/focus-store";
+import { flushPendingFocus } from "@/client/components/focus-dom";
 import { profileBasepath } from "@/client/lib/profile";
 
 type UiKey = keyof UiContext;
@@ -197,7 +198,8 @@ function lastVisitedOf(place: Place): LastVisitedPlace | null {
 }
 /** Applies a navigation step and its screen changes before updating the address. */
 function go(event: NavigationEvent, uiPatch: Partial<State> = {}) {
-  const t = transition(screen(), event, data());
+  const prevScreen = screen();
+  const t = transition(prevScreen, event, data());
   if (t.forgetDraft) drafts.forget(router.latestLocation.pathname);
   const before = get();
   const moved = MACHINE_FIELDS.filter((key) => before[key] !== t.screen[key]);
@@ -209,8 +211,10 @@ function go(event: NavigationEvent, uiPatch: Partial<State> = {}) {
   };
   for (const key of Object.keys(t.screen) as (keyof Screen)[])
     if (t.screen[key] !== before[key]) Object.assign(patch, { [key]: t.screen[key] });
-  if (keyboardMode() && ("selected" in patch || "panel" in patch)) keyStepped();
+  if ("selected" in patch || "panel" in patch) noteKeyStep();
   if (Object.keys(patch).length) commit(patch);
+  syncFocusFromRoute(prevScreen, t.screen);
+  flushPendingFocus();
   if (navigationReady) {
     const visited = lastVisitedOf(placeOf(t.screen, scopeOf));
     if (visited) rememberLastVisited(visited);

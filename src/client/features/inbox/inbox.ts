@@ -13,6 +13,8 @@ import type { InfiniteData } from "@tanstack/query-core";
 import { writeStored } from "@/client/state/stored-state";
 import { readStored } from "@/client/lib/browser-storage";
 import { NoAnswer, Unreachable } from "@/client/state/jira-media";
+import { syncFocusFromDom } from "@/client/lib/focus-store";
+import { scrollRegisteredNode } from "@/client/components/focus-dom";
 import { assertNever, sendWriteRequest } from "@/shared/write-transport";
 
 const storageKey = (name: string) =>
@@ -95,11 +97,8 @@ function openInboxRow(item: InboxItem, open: "side" | "page") {
       });
     }
   }
-  requestAnimationFrame(() =>
-    document
-      .querySelector(`[data-inbox-row="${CSS.escape(item.id)}"]`)
-      ?.scrollIntoView({ block: "nearest" }),
-  );
+  syncFocusFromDom({ surface: "inbox", id: item.id, issueKey: item.key || undefined });
+  scrollRegisteredNode("inbox", item.id);
 }
 
 export const inbox = createInboxStore({

@@ -15,6 +15,7 @@ import { navigationChoices, type NavigationChoice } from "./quick-navigation";
 import { ActionLabel, ActionMenu, hoistedChildren, type ActionEntry } from "@/client/components/action-menu";
 import { Icon, StatusIcon, TypeDot, type IconName } from "@/client/components/icons";
 import { get, set, timed, useStore, statusOf, issueBoardId } from "@/client/state/store";
+import { getFocus, resolveIssueKey } from "@/client/lib/focus-store";
 import { Text } from "@/client/components/text";
 import { currentKey } from "@/client/state/browser-outbox";
 import { toggleFavorite } from "./favorites";
@@ -1035,7 +1036,7 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
   const applicable = useStore((s) => shortcuts.filter((e) => shortcutApplies(e, s)).map((e) => e.id).join(" "));
   const applyingIds = new Set(applicable.split(" "));
   const applies = (entry: (typeof shortcuts)[number]) => applyingIds.has(entry.id);
-  const [scope, setScopeKey] = useState(get().document ? null : get().selected);
+  const [scope, setScopeKey] = useState(() => resolveIssueKey(get(), getFocus()));
   // The notification selected in the inbox: Linear targets it first (its group `OD` is the title, priority 0), then its issue.
   const [row, setRow] = useState(() => (get().inbox ? selectedNotification() : undefined));
   // A page (an "Open …" page or the targeted issue's field command) opens over the root, which keeps its search and highlight.

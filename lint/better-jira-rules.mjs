@@ -293,5 +293,33 @@ export default {
         };
       },
     },
+    "no-focus-sync-patch": {
+      create(context) {
+        const filename = context.filename.replaceAll("\\", "/");
+        if (isTestFile(filename) || !/(^|\/)src\/client\/routes\//.test(filename)) return {};
+        return {
+          CallExpression(node) {
+            const callee = node.callee;
+            if (
+              callee?.type === "MemberExpression" &&
+              !callee.computed &&
+              callee.property?.type === "Identifier" &&
+              callee.property.name === "addEventListener" &&
+              callee.object?.type === "Identifier" &&
+              (callee.object.name === "document" || callee.object.name === "window")
+            ) {
+              const evt = stringLiteralValue(node.arguments?.[0]);
+              if (evt === "focusin" || evt === "pointerdown") {
+                context.report({
+                  node,
+                  message:
+                    "Do not add ad-hoc document/window focusin or pointerdown sync patches in route views. Route focus and empty-space clearing through src/client/lib/focus-store.ts and src/client/components/focus-dom.ts.",
+                });
+              }
+            }
+          },
+        };
+      },
+    },
   },
 };

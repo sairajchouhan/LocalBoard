@@ -10,9 +10,9 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
-  type FocusEvent,
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import {
   Button,
@@ -28,6 +28,8 @@ import {
 } from "react-aria-components";
 import "./virtual-grid-list.css";
 import { dragItem } from "@/client/lib/clipboard";
+import { registerFocusable } from "./focus-dom";
+import { getFocus, type FocusSurface } from "@/client/lib/focus-store";
 
 /**
  * A React Aria `GridList` windowed within the scroll container it sits in (BJ-111), with React Aria's drag and drop.
@@ -354,6 +356,7 @@ function GridListWindow<T>({
   footer,
   shown = true,
   column = false,
+  focusSurface = "board",
   children,
 }: {
   "aria-label": string;
@@ -382,6 +385,8 @@ function GridListWindow<T>({
   shown?: boolean | number;
   /** An independently scrolling board column starts at the top and can mount its first viewport before measuring. */
   column?: boolean;
+  /** Focus surface this list belongs to for deterministic focus registration. */
+  focusSurface?: FocusSurface;
   /** One row's content. The row is the list's: React Aria's, with its state on it (`data-selected`, `data-focus-visible`,
    *  `data-dragging`) for the look inside (`in-data-*`). Keep it stable (a `useCallback`): a new one re-renders every row. */
   children: (item: T) => ReactNode;
@@ -392,7 +397,6 @@ function GridListWindow<T>({
   const [heights, setHeights] = useState<ReadonlyMap<string, number>>(() => new Map());
   // The measured window `[start, end)`. A board column can start with an estimate before layout.
   const [range, setRange] = useState<readonly [number, number] | null>(null);
-  const [focused, setFocused] = useState<string | null>(null);
   const [dragged, setDragged] = useState<ReadonlySet<string>>(() => new Set());
   const startFrame = useRef(0);
   const keys = useMemo(() => items.map(itemKey), [items, itemKey]);
@@ -490,8 +494,8 @@ function GridListWindow<T>({
   // This list's own selection: another list's selected item never changes this one's React Aria state or window.
   const own = at >= 0 ? selected : null;
   const windowed = useMemo<Window>(
-    () => ({ keys, index, offsets, start, end, pinned: [own, focused, ...dragged], footer }),
-    [keys, index, offsets, start, end, own, focused, dragged, footer],
+    () => ({ keys, index, offsets, start, end, pinned: [own, ...dragged], footer }),
+    [keys, index, offsets, start, end, own, dragged, footer],
   );
 
   // The selection scrolls into view. One made while its item was outside the window scrolls to the item's estimated place;
@@ -501,8 +505,9 @@ function GridListWindow<T>({
   const settling = useRef<string | null>(null);
   const row = (key: string) => list.current?.querySelector(`:scope > [data-key="${CSS.escape(key)}"]`);
   useLayoutEffect(() => {
-    settling.current = selectedOutside ? selected : null;
-    if (selected) row(selected)?.scrollIntoView({ block: "nearest" });
+    const shouldScroll = getFocus().reason !== "dom-focus";
+    settling.current = shouldScroll && selectedOutside ? selected : null;
+    if (selected && shouldScroll) row(selected)?.scrollIntoView({ block: "nearest" });
   }, [selected]); // oxlint-disable-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
   useLayoutEffect(() => {
     if (!selected || settling.current !== selected || selectedOutside) return;
@@ -572,10 +577,10 @@ function GridListWindow<T>({
         ? mountedIndices(
             start,
             end,
-            [own, focused, ...dragged].map((key) => (key == null ? -1 : (index.get(key) ?? -1))),
+            [own, ...dragged].map((key) => (key == null ? -1 : (index.get(key) ?? -1))),
           )
         : [],
-    [rowsMounted, start, end, own, focused, dragged, index],
+    [rowsMounted, start, end, own, dragged, index],
   );
   // A row re-renders only when its own selected or dragged state flips; memoising the list keeps hides/scrolls from recreating elements.
   const rows = useMemo(
@@ -591,10 +596,11 @@ function GridListWindow<T>({
           draggable={draggable}
           chosen={chosen.has(keys[i]!)}
           dragging={dragged.has(keys[i]!)}
+          focusSurface={focusSurface}
           content={children}
         />
       )),
-    [visibleIndices, items, keys, itemText, subscribeText, rowClassName, draggable, chosen, dragged, children],
+    [visibleIndices, items, keys, itemText, subscribeText, rowClassName, draggable, chosen, dragged, focusSurface, children],
   );
   return (
     <div
@@ -603,12 +609,6 @@ function GridListWindow<T>({
       className={className}
       // A column: the list grows to the room left, so a drop below the last row still lands in it.
       style={{ position: "relative", overflowAnchor: "none", display: "flex", flexDirection: "column" }}
-      onFocus={(event: FocusEvent) =>
-        setFocused((event.target as Element).closest<HTMLElement>("[data-key]")?.dataset.key ?? null)
-      }
-      onBlur={(event: FocusEvent) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(null);
-      }}
       // Capture: React Aria's press handling stops Enter and Space on a row from bubbling.
       onKeyDownCapture={(event) => {
         const row = event.target as HTMLElement;
@@ -654,8 +654,17 @@ type RowProps<T> = {
   chosen: boolean;
   /** Carried by the drag under way, though React Aria only drags the picked row: hidden as that one is (`data-dragging`). */
   dragging: boolean;
+  focusSurface: FocusSurface;
   content: (item: T) => ReactNode;
 };
+
+function mergeRowRef(ariaRef: Ref<HTMLDivElement> | undefined, surface: FocusSurface, id: string) {
+  return (node: HTMLDivElement | null) => {
+    if (typeof ariaRef === "function") ariaRef(node);
+    else if (ariaRef && typeof ariaRef === "object") (ariaRef as { current: HTMLDivElement | null }).current = node;
+    registerFocusable({ surface, id }, node);
+  };
+}
 
 /** One item of the collection: React Aria's row, its `id` the item's key (its `data-key`), named by `text`. Memoised, so an
  *  unchanged item never tells React Aria's collection anything new. Draggable rows carry React Aria's drag button, visually
@@ -663,24 +672,30 @@ type RowProps<T> = {
  *  writes its own `data-selected` and `data-dragging` last, so the row's element (`render`) sets the app's over them. */
 const RowElement = memo(function RowElement<T>({
   domProps,
+  id,
   item,
   text,
   subscribeText,
   chosen,
   dragging,
+  focusSurface,
 }: {
   domProps: Record<string, unknown>;
+  id: string;
   item: T;
   text: (item: T) => string;
   subscribeText?: (onStoreChange: () => void) => () => void;
   chosen: boolean;
   dragging: boolean;
+  focusSurface: FocusSurface;
 }) {
   const readText = () => text(item);
   const textValue = useSyncExternalStore(subscribeText ?? NOOP_SUBSCRIBE, readText, readText);
+  const ariaRef = domProps.ref as Ref<HTMLDivElement> | undefined;
   return (
     <div
       {...domProps}
+      ref={mergeRowRef(ariaRef, focusSurface, id)}
       aria-label={subscribeText ? textValue : (domProps["aria-label"] as string | undefined)}
       data-selected={chosen || undefined}
       aria-selected={chosen}
@@ -689,14 +704,16 @@ const RowElement = memo(function RowElement<T>({
   );
 }) as <T>(props: {
   domProps: Record<string, unknown>;
+  id: string;
   item: T;
   text: (item: T) => string;
   subscribeText?: (onStoreChange: () => void) => () => void;
   chosen: boolean;
   dragging: boolean;
+  focusSurface: FocusSurface;
 }) => ReactNode;
 
-const Row = memo(function Row<T>({ id, item, text, subscribeText, className, draggable, chosen, dragging, content }: RowProps<T>) {
+const Row = memo(function Row<T>({ id, item, text, subscribeText, className, draggable, chosen, dragging, focusSurface, content }: RowProps<T>) {
   return (
     <GridListItem
       id={id}
@@ -706,11 +723,13 @@ const Row = memo(function Row<T>({ id, item, text, subscribeText, className, dra
       render={(props) => (
         <RowElement
           domProps={props as Record<string, unknown>}
+          id={id}
           item={item}
           text={text}
           subscribeText={subscribeText}
           chosen={chosen}
           dragging={dragging}
+          focusSurface={focusSurface}
         />
       )}
     >

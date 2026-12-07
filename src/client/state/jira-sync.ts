@@ -23,6 +23,7 @@ import {
 import { rewriteHistory } from "./undo-history";
 import { jiraAnswered, rekeyNotification, showNotification } from "./app-notifications";
 import { returnRejectedComment } from "@/client/features/comments/rejected-comment";
+import { removeFocusKey, renameFocusKey } from "@/client/lib/focus-store";
 import { navigate } from "@/client/features/navigation/app-navigation";
 import { openSettings } from "@/client/features/navigation/preferences";
 import { flushLocalChanges, queueSave } from "./local-database";
@@ -216,6 +217,7 @@ function discard(key: string, reopen = true) {
 
   set({ issues, full });
   if (get().selected === key) navigate({ selected: null, panel: false });
+  removeFocusKey(key);
   queueSave();
   // The composer comes back with what was typed, so a create Jira refuses loses nothing (R2-comments-D3), as Linear's
   // opens again on a failed submit (`restoreFailedSubmission`). Over another dialog, it comes back once that one closes.
@@ -256,6 +258,7 @@ function rekey(from: string, to: string) {
   queueSave();
   rekeyNotification(from, to);
   if (get().selected === from) navigate({ selected: to });
+  renameFocusKey(from, to);
 }
 /** Takes up key moves another tab saved for issues it created (app key → Jira key). Returns whether any was new. */
 export const learnKeys = (keys?: Record<string, string>) => writes.learnKeys(keys);

@@ -85,9 +85,9 @@ function uiPatch(context: UiContext, event: UiEvent): Partial<UiContext> {
     }
     case "escape":
       if (context.document) return { document: null };
-      if (context.panel) return { panel: false };
+      if (context.panel) return { panel: false, selected: null };
       if (context.query) return { query: "" };
-      return { selected: null };
+      return {};
     case "sidebar.toggle":
       return { sidebarHidden: !context.sidebarHidden };
     case "mine.set":

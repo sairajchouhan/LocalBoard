@@ -14,6 +14,10 @@ import { createPortal, flushSync } from "react-dom";
 import { Popover as AriaPopover } from "react-aria-components";
 import { anchoredPlacement, menuRoom } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
+import { isFocusReturn, useFocusLayer } from "./focus-dom";
+import type { FocusLayer } from "@/client/lib/focus-store";
+
+export { isFocusReturn };
 
 /** What a popup offers the menus inside it: closing it (every level at once), as a menu's Enter or a submenu's Escape does. */
 export const MenuSurfaceContext = createContext<{ close: () => void; dismiss?: () => void } | null>(null);
@@ -144,91 +148,11 @@ const FOCUSABLE = [
 ]
   .map((selector) => `${selector}:not([tabindex="-1"])`)
   .join();
-const returnTargets = new WeakMap<Element, HTMLElement | null>();
-
-/** The element a closing popup is handing focus back to, while it does: a hover card's trigger opens on keyboard focus, never on
- *  focus given back (an Escape from the menu its badge opened reopened the card over the page). */
-let returning: HTMLElement | null = null;
-export const isFocusReturn = (target: EventTarget | null) => target !== null && target === returning;
-function giveFocus(node: HTMLElement | null | undefined) {
-  if (!node) return;
-  returning = node;
-  try {
-    node.focus();
-  } finally {
-    returning = null;
-  }
-}
-
 /** Whether focus is lost as a popup closes, so handing it back to the opener is ours to do: on the body, nowhere, or still in
  *  the popup. Anywhere else, the action the popup ran moved it on purpose (Edit into the comment editor, a table command into its
  *  cell): putting it back on the opener would undo that, and a plain focus() on an editor drops its caret. */
 export const focusLost = (active: object | null, body: object, popup: { contains(node: never): boolean } | null) =>
   !active || active === body || !!popup?.contains(active as never);
-
-/** One frame of handing focus back, with `active` what holds it now. Lost to the body, it goes to the opener while connected
- *  (`back`) until the opener has `held` it (after that, the body is where the user put it: an outside press on blank page);
- *  with the opener gone, to its re-rendered node (`keyed`), which ends it. Anywhere else but the opener, the user moved on. */
-export function refocusStep<T extends object>(
-  active: object | null,
-  body: object,
-  back: T | null,
-  held: boolean,
-  keyed: () => T | undefined,
-): { focus?: T; done: boolean } {
-  if (active && active !== body) return { done: active !== back };
-  if (back) return held ? { done: true } : { focus: back, done: false };
-  const node = keyed();
-  return { focus: node, done: !!node };
-}
-
-/**
- * Where focus goes when a popup closes: `returnTo`, else what had focus when it opened; when that was inside a popup that has
- * since closed (a menu item opening a dialog), what opened that popup. Every popup and Dialog share it. Returns the opener.
- *
- * Focus can't land at once: a Dialog's page stays inert until React Aria's modal lets go of it, after this cleanup, so the
- * opener refuses focus (the inbox's "Delete all notifications?" confirm left it on the body); and the opener may re-render away
- * as the menu's action lands (a card moved to another column), now or a few frames on. Focus the action moved is left where it
- * is (focusLost). So for half a second, while focus is
- * lost to the body and the opener hasn't held it yet, it goes to the opener, or to its new node found by its `data-key` (refocusStep).
- */
-export function useReturnFocus(ref: RefObject<HTMLElement | null>, returnTo?: RefObject<HTMLElement | null>) {
-  const [opener] = useState(() => document.activeElement as HTMLElement | null);
-  const [fallback] = useState(() => {
-    const parent = opener?.closest('[role="dialog"]');
-    return parent ? (returnTargets.get(parent) ?? null) : null;
-  });
-  useLayoutEffect(() => {
-    const target = returnTo?.current ?? opener;
-    // A ref on an ancestor (Dialog's box) is attached after this layout effect: then the box is registered a frame on.
-    let popup: HTMLElement | null = null;
-    const register = () => {
-      popup = ref.current;
-      if (popup) returnTargets.set(popup, opener?.closest('[role="dialog"]') ? fallback : opener);
-    };
-    const frame = ref.current ? (register(), 0) : requestAnimationFrame(register);
-    return () => {
-      cancelAnimationFrame(frame);
-      const back = target?.isConnected ? target : fallback?.isConnected ? fallback : null;
-      if (focusLost(document.activeElement, document.body, popup)) giveFocus(back);
-      const key = (target ?? fallback)?.closest<HTMLElement>("[data-key]")?.dataset.key;
-      const keyed = () =>
-        key
-          ? [...document.querySelectorAll<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)].find((node) => node.getClientRects().length)
-          : undefined;
-      const until = performance.now() + 500;
-      let held = !!back && document.activeElement === back;
-      const refocus = () => {
-        held ||= !!back && document.activeElement === back;
-        const step = refocusStep(document.activeElement, document.body, back?.isConnected ? back : null, held, keyed);
-        giveFocus(step.focus);
-        if (!step.done && performance.now() < until) requestAnimationFrame(refocus);
-      };
-      requestAnimationFrame(refocus);
-    };
-  }, [ref, opener, fallback, returnTo]);
-  return opener;
-}
 
 /** What `initialFocusTarget` reads of a node: the DOM's own, so a test can hand it plain objects. */
 export type FocusCandidate = {
@@ -307,9 +231,10 @@ function usePopupFocus(
   ref: RefObject<HTMLElement | null>,
   close: () => void,
   initialFocus: readonly string[],
+  kind: FocusLayer["kind"],
   returnTo?: RefObject<HTMLElement | null>,
 ) {
-  const opener = useReturnFocus(ref, returnTo);
+  const opener = useFocusLayer({ ref, kind, close, returnTo });
   useInitialFocus(ref, initialFocus);
   const keys = (e: KeyboardEvent) => {
     if (e.key === "Escape") {
@@ -364,7 +289,7 @@ export function Popover({
   close: () => void;
   children: ReactNode;
 }) {
-  const { keys } = usePopupFocus(popup, close, POPOVER_FOCUS, trigger);
+  const { keys } = usePopupFocus(popup, close, POPOVER_FOCUS, "popover", trigger);
   const { released, release, onOpenChange } = useRelease(close);
   const [anchor] = useState(() => trigger.current);
   // What a failure names: the trigger's name ("Display options").
@@ -461,6 +386,7 @@ export function MenuSurface({
   command = false,
   point,
   dismiss = close,
+  layerKind = "menu",
 }: {
   label: string;
   children: ReactNode;
@@ -479,10 +405,11 @@ export function MenuSurface({
   point?: { x: number; y: number };
   align?: "end";
   command?: boolean;
+  layerKind?: FocusLayer["kind"];
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const elevation = useElevation("surface");
-  const { keys, opener } = usePopupFocus(ref, close, MENU_FOCUS);
+  const { keys, opener } = usePopupFocus(ref, close, MENU_FOCUS, layerKind);
   const { released, release, onOpenChange } = useRelease(close);
   // The previously focused element is only a useful anchor when it is a real control, not <body> after keyboard navigation.
   const [fallback] = useState(

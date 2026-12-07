@@ -6,7 +6,6 @@ import { boardFor } from "@/shared/board-membership";
 import { useMemo, useSyncExternalStore } from "react";
 import { defaultPreferences, type Display, type FilterGroup, type Preferences } from "@/shared/view-model";
 import type { UiContext } from "./machines";
-import type { Peek } from "@/client/features/views/view-peek-state";
 import type { DeleteConfirmation } from "./inbox-store";
 import type { ViewGroups } from "@/client/features/views/view-groups";
 import { isMyIssues, type Screen } from "@/client/features/navigation/navigation";
@@ -107,7 +106,6 @@ export type State = {
   propertySync: PropertyProgress;
   searchTextStatus: "idle" | "loading" | "ready" | "unavailable";
   viewGroups: ReadonlyMap<number, ViewGroups>;
-  peek: Peek;
   mirrorRevision: number;
   clock: number;
   details: boolean;
@@ -210,7 +208,6 @@ queryClient.setQueryData<State>(application, {
   mirrorRevision: 0,
   searchTextStatus: "idle",
   viewGroups: new Map(),
-  peek: null,
   clock: Date.now(),
   details: false,
   issuePropertiesHidden: false,

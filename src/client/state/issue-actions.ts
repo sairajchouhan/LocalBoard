@@ -5,6 +5,8 @@ import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issu
  * locally first (local-database.ts), or uploaded to Jira at once on a writable site.
  */
 import { cancelWrites, send } from "./jira-sync";
+import { removeFocusKey } from "@/client/lib/focus-store";
+import { focusItemAndDeliver } from "@/client/components/focus-dom";
 import { startKeyboardAction } from "@/client/lib/keyboard-timing";
 import { fetchJson, loadFull, loadSearchText } from "./server-data";
 import { issueDescription } from "@/shared/issue-search-text";
@@ -868,7 +870,8 @@ export const actions = {
         }
         // "Create more" keeps the composer open; otherwise open the issue, or stay on the board with a toast.
         if (!more) {
-          navigate(open ? { selected: key, panel: true } : { selected: key });
+          if (open) navigate({ selected: key, panel: true });
+          else focusItemAndDeliver({ surface: "board", id: key }, "programmatic");
           ui.send({ type: "overlay.close" });
         }
         // "Create more" keeps the composer open, so the toast is its only confirmation (Linear); with Jira writes it waits for Jira.
@@ -904,6 +907,7 @@ export const actions = {
       });
       // A sub-issue row's delete keeps its parent open.
       if (get().selected === key) navigate({ selected: null, panel: false });
+      removeFocusKey(key);
       ui.send({ type: "overlay.close" });
     });
     if (get().writable) {

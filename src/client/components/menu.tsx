@@ -43,7 +43,8 @@ import { MenuSurfaceContext, placedProps, watchPlacement } from "./menu-surface"
 import { LIMIT_HEIGHT, LIMIT_ROWS, LIMIT_ROWS_HEIGHT, MENU, menuRoom, settle, submenuPlacement } from "./menu-geometry";
 import { arrange, EMPTY_STATE, relink, rowKeys, stepIndex, type RankCollection, type RankNode } from "./menu-rank";
 import { openedByPointer } from "./menu-pristine";
-import { keyboardMode, movedPointer } from "./pointer-intent";
+import { movedPointer } from "./pointer-intent";
+import { isKeyboardMode } from "./focus-dom";
 import { isMac, Shortcut, type Keys } from "./keycap";
 import { NO_AUTOFILL } from "@/client/components/field";
 import { menuFilter } from "@/client/lib/fuzzy-score";
@@ -780,7 +781,7 @@ function MenuRoot({
       },
       rest: ({ x, y }) => {
         // Linear's row takes this mouseenter only out of keyboard mode (`$4e`): a key pressed since keeps its highlight.
-        if (keyboardMode()) return;
+        if (isKeyboardMode()) return;
         const target = document.elementFromPoint(x, y);
         if (target && root.current?.contains(target)) level.actions.point(target, { x, y }, false);
       },

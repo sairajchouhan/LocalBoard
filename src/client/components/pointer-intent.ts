@@ -1,8 +1,5 @@
-import { setInteractionModality } from "react-aria-components";
-import { isMac } from "./keycap";
-
-// Hover follows the pointer only when the user moves it, as Linear's lists and menus do (startup-root.BhUCnb9L.js). Arrowing
-// through a list never snaps back to the row a still pointer rests on, whether the list scrolled under it or ⌘ went down.
+// Pure pointer/keyboard modality predicates (matching Linear's startup-root.BhUCnb9L.js).
+// All DOM listeners live in one place: `src/client/components/focus-dom.ts` (`installFocusObserver`).
 
 /** What a pointer event says about its move: how far it went since the last one, and from what device. */
 export type PointerMove = { movementX: number; movementY: number; pointerType?: string };
@@ -31,9 +28,7 @@ export type ActiveSource = "pointer" | "keys";
 
 /**
  * Linear's list keeps one active item: j/k (and the arrows) step it, and a row takes it only when the pointer moves over it
- * (`$4e`'s onMouseEnter/onMouseMove, skipped in keyboard mode). So after a step, a still pointer's row is no longer what an issue
- * shortcut acts on, until the pointer really moves (`movedPointer`) and hands the item back to the row under it. Live Linear,
- * 16 Nov 2026: pointer resting on RAJ-67, j j, S opens the status menu for RAJ-69; a pointer move over RAJ-67, S is RAJ-67's.
+ * (`$4e`'s onMouseEnter/onMouseMove, skipped in keyboard mode).
  */
 export function activeSourceAfter(source: ActiveSource, event: { type: string } & Partial<PointerMove>): ActiveSource {
   if (event.type === "step") return "keys";
@@ -68,36 +63,3 @@ export function ariaKeyboardAfter(
  */
 export const modalityAfterMove = (ariaKeyboard: boolean, event: PointerMove): "keep" | "leave" =>
   ariaKeyboard && !movedPointer(event) ? "keep" : "leave";
-
-let keyboard = false,
-  ariaKeyboard = false,
-  active: ActiveSource = "pointer";
-if (typeof window !== "undefined") {
-  // Capture, as Linear listens, so a row's own handler already sees the mode this event leaves.
-  const track = (event: Event) => {
-    keyboard = keyboardModeAfter(keyboard, event as Event & PointerMove);
-    active = activeSourceAfter(active, event as Event & PointerMove);
-  };
-  addEventListener("keydown", track, true);
-  addEventListener("mousemove", track, true);
-  addEventListener("pointermove", track, true);
-  // Keys and presses in capture, as React Aria reads them (a row's handler may stop them); moves bubbling on the document, so the
-  // modality is put back after React Aria's capture listener there has set "pointer".
-  const mirror = (event: Event) => {
-    ariaKeyboard = ariaKeyboardAfter(ariaKeyboard, event as Event & PointerMove, isMac());
-  };
-  for (const type of ["keydown", "pointerdown", "pointerup", "mousedown", "mouseup"]) document.addEventListener(type, mirror, true);
-  const keep = (event: Event) => {
-    const was = ariaKeyboard;
-    mirror(event);
-    if (modalityAfterMove(was, event as Event & PointerMove) === "keep") setInteractionModality("keyboard");
-  };
-  document.addEventListener("pointermove", keep);
-  document.addEventListener("mousemove", keep);
-}
-/** Whether the last input was a key, not a pointer that moved since (Linear's `isKeyboardModeRef`). */
-export const keyboardMode = () => keyboard;
-/** A key stepped the list's active item (j/k, the arrows): the row under a still pointer stops being it (`activeSourceAfter`). */
-export const keyStepped = () => void (active = activeSourceAfter(active, { type: "step" }));
-/** Whether the row under the pointer is the list's active item: the pointer moved over it since the last key step. */
-export const pointerLeads = () => active === "pointer";

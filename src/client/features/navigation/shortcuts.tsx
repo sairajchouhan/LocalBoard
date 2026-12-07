@@ -31,14 +31,23 @@ import { clearFilters, setDisplay, toggleAllCollapsed, toggleCollapsed, updateRu
 import { copyIssue, PAGE_URL_COPIED, type CopyKind } from "@/client/features/issue/issue-copy";
 import { codeBlockBindings, editorBindings } from "@/client/features/editor/editor-bindings";
 import { Dialog } from "@/client/components/dialog";
-import { actionMenuOpen } from "@/client/components/open-action-menus";
 import { TextInput } from "@/client/components/field";
 import { Shortcut as KeyboardShortcut, type Keys } from "@/client/components/keycap";
 import { Text } from "@/client/components/text";
 import { shortcutMatches, shortcutSections } from "./shortcut-panel";
 import { fetchPullRequests } from "@/client/state/pull-requests";
 import { openTab } from "./jira-trips";
-import { followPeek, isPeekOpen, togglePeek } from "@/client/features/views/view-peek-state";
+import { isPeekOpen, togglePeek } from "@/client/features/views/view-peek-state";
+import {
+  closePeek,
+  getFocus,
+  getSurfaceOrder,
+  hasOpenLayer,
+  noteKeyStep,
+  resolveEscapeAction,
+  resolveIssueKey,
+} from "@/client/lib/focus-store";
+import { clearFocusAndBlur, focusItemAndDeliver } from "@/client/components/focus-dom";
 import {
   clearFilters as clearInboxFilters,
   deleteAll,
@@ -58,7 +67,6 @@ import {
   undoInbox,
 } from "@/client/features/inbox/inbox";
 import { copyText } from "@/client/lib/clipboard";
-import { keyStepped, pointerLeads } from "@/client/components/pointer-intent";
 import { rowHandsKey } from "@/client/components/virtual-grid-list";
 import { recordKeydownStamp, startKeyboardAction } from "@/client/lib/keyboard-timing";
 import { focusedComment } from "@/client/features/comments/comment-focus";
@@ -96,35 +104,29 @@ const INBOX_BULK: Partial<Record<string, Parameters<typeof bulkApplies>[0]>> = {
 /** The issue a menu item runs a shortcut on (`runShortcut(id, key)`); a right-click menu's issue never becomes the selection. */
 let acting: string | null = null;
 const selected = (s = get()) => {
-  const key = acting ?? (s.overlay && s.target) ?? (!s.document && s.selected);
+  const key = resolveIssueKey(s, getFocus(), { overrideKey: acting, policy: "committed-only" });
   return key ? s.issues.get(key) : undefined;
 };
 /** The issue the title line names, and ⌘⇧↑ and ⌘⇧→ open: the parent Task ("Sub-issue of"), else the epic ("In epic")
  *  (shared/epics.ts titleParentOf, BJ-289). */
 const titleParentIn = (s: State, issue: Issue | undefined) => issue && titleParentOf(issue, (key) => s.issues.get(key))?.key;
-/** An issue shortcut acts on the highlighted epic, a sub-issue row, or a board card or list row (its React Aria row's
- *  `data-key`, ISSUE-10). The row under
- *  the pointer counts only while the pointer moved over it since the last j/k step (`pointerLeads`, BJ-382): Linear acts on its
- *  one active item, which a still pointer never takes back. */
-const hoveredRow = () => {
-  const s = get();
-  if (epicsShown(s)) {
-    const highlighted = command("epics-highlighted");
-    return highlighted ? s.issues.get(highlighted) : undefined;
-  }
-  const subIssue = command("hovered-sub-issue");
-  if (subIssue) return s.issues.get(subIssue);
-  // Board/list card hover only targets shortcuts while browsing the list itself — never when an issue panel or Inbox is open.
-  if (s.panel || s.inbox || !pointerLeads()) return undefined;
-  const key = globalThis.document?.querySelector<HTMLElement>("[data-key][role=row]:hover")?.dataset.key;
+/** Active or hovered sub-issue inside an open issue panel (pure focus-store read, zero DOM queries). */
+function activeSubIssueKey(): string | null {
+  const f = getFocus();
+  if (f.modality === "pointer" && f.hovered?.surface === "sub-issues") return f.hovered.id;
+  return f.active?.surface === "sub-issues" ? f.active.id : null;
+}
+
+/** Pure issue target resolver: explicit menu override, open issue/sub-issue, or active/hovered collection item. */
+const target = (s = get()) => {
+  const key = resolveIssueKey(s, getFocus(), { overrideKey: acting, policy: "issue-action" });
   return key ? s.issues.get(key) : undefined;
 };
-const lastViewed = (s: State) =>
-  recentIssues().map((key) => s.issues.get(currentKey(key))).find((i) => i && i.key !== s.selected);
+const lastViewed = (s: State) => {
+  const cur = resolveIssueKey(s, getFocus(), { policy: "committed-only" });
+  return recentIssues().map((key) => s.issues.get(currentKey(key))).find((i) => i && i.key !== cur);
+};
 const viewOf = (s: State) => s.savedViews.find((v) => v.id === s.activeViewId);
-/** A menu's own issue (`runShortcut(id, key)`) wins over the row under the pointer, which wins over the selection, as in
- *  `overlay()`; a hovered card needs no selection (ISSUE-10). */
-const target = () => (!acting && hoveredRow()) || selected();
 const issueAction = (fn: (issue: Issue) => void) => () => {
   const issue = target();
   if (issue) fn(issue);
@@ -132,9 +134,9 @@ const issueAction = (fn: (issue: Issue) => void) => () => {
 const overlay = (value: NonNullable<Overlay>) => () => {
   ui.send({ type: "overlay.open", overlay: value, target: null });
 };
-/** An issue's picker or menu, on the issue `target()` acts on when that isn't the selection. */
+/** An issue's picker or menu, on the issue `target()` acts on. */
 const issueOverlay = (value: NonNullable<Overlay>) => () => {
-  ui.send({ type: "overlay.open", overlay: value, target: acting ?? hoveredRow()?.key ?? null });
+  ui.send({ type: "overlay.open", overlay: value, target: target()?.key ?? null });
 };
 /** Open the issue and keep the intent, for that issue only, until its field owner mounts. */
 const focus = (name: "focus-title" | "focus-comment" | "edit-description" | "change-subscribers") =>
@@ -144,9 +146,16 @@ const focus = (name: "focus-title" | "focus-comment" | "edit-description" | "cha
   });
 const order = () => visibleOrder(get(), ME.id);
 function move(direction: number, horizontal = false) {
-  keyStepped();
+  noteKeyStep();
   if (get().inbox && !horizontal) return moveRow(direction);
-  if (epicsShown(get())) return void command("epics-step", direction);
+  if (epicsShown(get())) {
+    const shown = getSurfaceOrder("epics");
+    const cur = getFocus().active?.surface === "epics" ? getFocus().active!.id : null;
+    const at = cur ? shown.indexOf(cur) : -1;
+    const nextKey = shown[at < 0 ? 0 : Math.max(0, Math.min(shown.length - 1, at + direction))];
+    if (nextKey) focusItemAndDeliver({ surface: "epics", id: nextKey }, "step");
+    return;
+  }
   const s = get(),
     cols = order(),
     flat = [...new Map(cols.flat().map((i) => [i.key, i])).values()];
@@ -161,21 +170,21 @@ function move(direction: number, horizontal = false) {
     if (next) navigate({ selected: next.key, trail: s.trail });
     return;
   }
-  const col = cols.findIndex((c) => c.some((i) => i.key === s.selected)),
-    row = cols[col]?.findIndex((i) => i.key === s.selected) ?? 0;
+  const activeKey = getFocus().active?.surface === "board" ? getFocus().active!.id : null;
+  const col = cols.findIndex((c) => c.some((i) => i.key === activeKey)),
+    row = cols[col]?.findIndex((i) => i.key === activeKey) ?? 0;
   let next: Issue | undefined;
   if (col < 0) next = flat[0];
   else if (horizontal) {
     for (let c = col + direction; c >= 0 && c < cols.length; c += direction) {
       next =
-        cols[c]!.filter((i) => i.key !== s.selected)[row] ??
-        cols[c]!.find((i) => i.key !== s.selected);
+        cols[c]!.filter((i) => i.key !== activeKey)[row] ??
+        cols[c]!.find((i) => i.key !== activeKey);
       if (next) break;
     }
   } else next = cols[col]?.[row + direction];
   if (!next) return;
-  navigate({ selected: next.key });
-  followPeek(next.key);
+  focusItemAndDeliver({ surface: "board", id: next.key }, "step");
 }
 /** The status Move left/right takes the issue to on a status-grouped board: the first status of the nearest group the board
  *  shows (Linear's `Pvr`/`Fvr`, board layout only: `kvr`). */
@@ -197,7 +206,7 @@ function canReorder(issue: Issue, direction: number, s = get()) {
 }
 function reorder(direction: number, edge = false) {
   // The sub-issue row under the pointer moves within its parent's manual order (Linear's Move…, R3-relations-D4).
-  const child = command("hovered-sub-issue");
+  const child = activeSubIssueKey();
   if (child) {
     command("reorder-sub-issue", { key: child, move: edge ? (direction < 0 ? "top" : "bottom") : direction < 0 ? "up" : "down" });
     return;
@@ -265,16 +274,17 @@ export function isBranchBypassHotkey(
   );
 }
 function relation(kind: string) {
-  ui.send({ type: "overlay.open", overlay: "relations", kind, target: hoveredRow()?.key ?? null });
+  ui.send({ type: "overlay.open", overlay: "relations", kind, target: target()?.key ?? null });
 }
 function collapse(all = false) {
   // The groups the list shows, as boardView lays them out for J/K: never the board's unfiltered groups (BJ-278).
   const s = get(),
     view = boardView(s, ME.id),
-    target = view && collapseTarget(groupVisibility(view.columns, view.prefs).show, s.selected, all);
-  if (!view || !target) return;
-  if (target.from) toggleAllCollapsed(view.board.id, target.ids, target.from);
-  else toggleCollapsed(view.board.id, target.ids);
+    activeKey = resolveIssueKey(s, getFocus(), { policy: "committed-only" }),
+    targetGroup = view && collapseTarget(groupVisibility(view.columns, view.prefs).show, activeKey, all);
+  if (!view || !targetGroup) return;
+  if (targetGroup.from) toggleAllCollapsed(view.board.id, targetGroup.ids, targetGroup.from);
+  else toggleCollapsed(view.board.id, targetGroup.ids);
 }
 
 /** Live Linear Chrome reference, 6 Nov 2026. Only existing personal workflows are included. */
@@ -362,12 +372,33 @@ export const shortcuts: Shortcut[] = [
     group: "General",
     hotkey: "Escape",
     run: () => {
-      const step = escapeStep(get(), hasSelectedRow());
-      if (step === "columns") set({ columnSelection: new Set() });
-      else if (step === "sidebar") set({ sidebarOpen: false });
-      else if (step === "inbox") backToInbox();
-      else if (step === "inbox-root") leaveRow();
-      else if (step === "escape") ui.send({ type: "escape" });
+      const action = resolveEscapeAction(get(), getFocus(), hasSelectedRow());
+      switch (action.kind) {
+        case "layer":
+          action.layer.close();
+          break;
+        case "peek":
+          closePeek();
+          break;
+        case "column-selection":
+          set({ columnSelection: new Set() });
+          break;
+        case "sidebar":
+          set({ sidebarOpen: false });
+          break;
+        case "inbox-back":
+          backToInbox();
+          break;
+        case "inbox-root":
+          leaveRow();
+          break;
+        case "ui-escape":
+          ui.send({ type: "escape" });
+          break;
+        case "clear-focus":
+          clearFocusAndBlur();
+          break;
+      }
     },
   },
   {
@@ -391,7 +422,7 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Mod+[",
     when: () => canGoBack(),
     run: () => {
-      keyStepped();
+      noteKeyStep();
       goBack();
     },
   },
@@ -401,7 +432,7 @@ export const shortcuts: Shortcut[] = [
     group: "Navigation",
     hotkey: "Mod+]",
     run: () => {
-      keyStepped();
+      noteKeyStep();
       goForward();
     },
   },
@@ -1060,7 +1091,7 @@ export const shortcuts: Shortcut[] = [
     // Board moves act on the selection (or a menu's issue), never the card that slides under the pointer as the board
     // re-lays out; a hovered sub-issue row reorders within its parent (R3-relations-D4).
     when: (s: State, issue: Issue | undefined) => {
-      if (issue && issue.key === command("hovered-sub-issue")) return true;
+      if (issue && issue.key === activeSubIssueKey()) return true;
       const move = moveAvailability(id, selected(s), s);
       return !!move && !move.disabledReason;
     },
@@ -1242,7 +1273,7 @@ export function runShortcut(id: string, key?: string) {
  *  An open action menu keeps them wherever focus is, as Linear's isActionMenuOpen does (BJ-216: ⇧⌘. beside the PR menu's
  *  "Copy branch name" must not copy the issue's branch); ⌘K and ⌘/ still pass it, as before.
  *  ⌘C keeps the browser's copy whenever page text is selected. */
-export function hotkeyEnabled(entry: Shortcut, s: State, issue: Issue | undefined, menuOpen = actionMenuOpen()) {
+export function hotkeyEnabled(entry: Shortcut, s: State, issue: Issue | undefined, menuOpen = hasOpenLayer()) {
   return (
     s.boards.length > 0 &&
     ((!s.overlay && !s.toolbar && (!menuOpen || entry.id === "commands" || entry.id === "shortcuts")) ||
@@ -1316,7 +1347,7 @@ export function useLinearHotkeys() {
         !get().boards.length ||
         get().overlay ||
         get().toolbar ||
-        actionMenuOpen()
+        hasOpenLayer()
       )
         return;
       if (
@@ -1374,7 +1405,7 @@ export function useLinearHotkeys() {
       recordKeydownStamp(event.timeStamp);
       const s = get(),
         focused = document.activeElement,
-        menuOpen = actionMenuOpen();
+        menuOpen = hasOpenLayer();
       let issue: Issue | undefined;
       let issueLoaded = false;
       for (const { entry, filter, handle } of bound) {

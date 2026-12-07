@@ -34,6 +34,7 @@ import { MenuSurface } from "@/client/components/menu-surface";
 import { ConfirmDialog } from "@/client/components/dialog";
 import { hotkeyOf, runShortcut } from "@/client/features/navigation/shortcuts";
 import { focusNode, useCommand } from "@/client/features/navigation/commands";
+import { registerFocusable, useFocusSurface } from "@/client/components/focus-dom";
 import { shortcutTitle } from "@/client/components/keycap";
 import { get, isWatching, useStore, issueBoardId } from "@/client/state/store";
 import { preloadOnHover, ui } from "@/client/features/navigation/app-navigation";
@@ -143,9 +144,11 @@ export function Row({
   const isConfluence = !item.key && notificationSource(item) === "Confluence";
   return (
     <a
+      ref={(node) => registerFocusable({ surface: "inbox", id: item.id, issueKey: item.key || undefined }, node)}
       href={item.link || item.url}
       data-trip="inbox-row"
       data-inbox-row={item.id}
+      data-issue-key={item.key || undefined}
       data-unread={item.unread || undefined}
       aria-current={selected || undefined}
       data-menu={menuOpen || undefined}
@@ -833,6 +836,8 @@ export function InboxList() {
     return false;
   };
   const suppressedCount = rows.filter(isSuppressedRow).length;
+  const visibleRowIds = groups.flatMap((group) => group.rows.filter((item) => !isSuppressedRow(item)).map((item) => item.id));
+  useFocusSurface("inbox", visibleRowIds, { active: true, shown: true });
   const [menu, setMenu] = useState<{
     item: InboxItem;
     point: { x: number; y: number };

@@ -14,6 +14,7 @@ const webkitSpecs = [
   "comments-journeys.e2e.ts",
   "description-editor.e2e.ts",
   "create-issue.e2e.ts",
+  "submenu-hover.e2e.ts",
   "edit.e2e.ts",
   "inbox-notifications.e2e.ts",
   "inbox-rich-content.e2e.ts",

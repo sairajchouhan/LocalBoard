@@ -1325,16 +1325,10 @@ function drawTriangle(node: HTMLElement, popup: HTMLElement | null, row: HTMLEle
 }
 
 /**
- * Linear's JCe: an invisible box over the parent menu, from the pointer (sampled every 50ms, as Linear's throttled qCe) to the
- * submenu, clipped to the triangle between them (safeTriangle). Rows under it get no pointer events, so a diagonal move into the
- * submenu crosses other rows without opening theirs. It follows the pointer by writing its style, never by re-rendering.
- * `placed` is null until the submenu has its place and then changes whenever it moves: the triangle is drawn against the box the
- * submenu has, never the unplaced one, which would leave it over the wrong parent rows while the pointer rests.
- * TRIANGLE_EXPIRY after the last sample with the pointer off the submenu's own row (`row`), it hides until the pointer is back on
- * that row, and the row then under the pointer takes it (`rest`), as Linear's row takes the mouseenter the triangle's unmounting
- * brings: highlighted, its own submenu opening.
- * React Aria's own submenu guard (useSafelyMouseToSubmenu) turns the parent's pointer events off by its own estimate instead; the
- * menu list keeps them on (index.css) so this one decides.
+ * An invisible triangle from the pointer to the placed submenu. It covers sibling rows while the pointer moves diagonally
+ * into the submenu. Layout sampling is throttled, but the triangle releases a sibling row as soon as the pointer rests there
+ * for TRIANGLE_EXPIRY. The triangle arms again when the pointer returns to the submenu's own row.
+ * The menu list keeps pointer events enabled so React Aria's useSafelyMouseToSubmenu cannot override this guard.
  */
 function SafeTriangle({
   popup,
@@ -1350,11 +1344,10 @@ function SafeTriangle({
   rest: (point: Point) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  // The point the triangle was last sampled at, whether the submenu has its place to draw against, and whether it has expired.
+  // The last pointer movement, whether the submenu is placed, and whether the triangle has expired.
   const at = useRef<Point | null>(null),
     ready = useRef(false),
-    expired = useRef(false),
-    expiry = useRef<ReturnType<typeof setTimeout>>(undefined);
+    expired = useRef(false);
   // The latest `rest`, read when the triangle expires.
   const resting = useRef(rest);
   useInsertionEffect(() => {
@@ -1363,32 +1356,39 @@ function SafeTriangle({
   useEffect(() => {
     const node = ref.current;
     if (!node) return;
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const stays = (point: Point) => triangleStays(row?.current?.getBoundingClientRect(), point.x, point.y);
-    const sample = (point: Point) => {
+    const throttle = new Throttler(
+      (point: Point) => {
+        if (expired.current) {
+          if (!stays(point)) return;
+          expired.current = false;
+        }
+        if (ready.current) drawTriangle(node, popup.current, row?.current, point);
+      },
+      { wait: 50, leading: true, trailing: true },
+    );
+    const move = (event: globalThis.PointerEvent) => {
+      if (event.pointerType === "touch" || !movedPointer(event)) return;
+      const point = { x: event.clientX, y: event.clientY };
       at.current = point;
-      if (expired.current) {
-        if (!stays(point)) return;
-        expired.current = false;
-      }
-      if (ready.current) drawTriangle(node, popup.current, row?.current, point);
-      clearTimeout(expiry.current);
-      expiry.current = setTimeout(() => {
-        if (stays(point)) return;
+      clearTimeout(expiry);
+      expiry = setTimeout(() => {
+        if (expired.current || stays(point)) return;
         expired.current = true;
         node.style.cssText = "display:none";
         resting.current(point);
       }, TRIANGLE_EXPIRY);
+      throttle.maybeExecute(point);
     };
-    const throttle = new Throttler(sample, { wait: 50, leading: true, trailing: true });
-    const move = (event: globalThis.PointerEvent) => throttle.maybeExecute({ x: event.clientX, y: event.clientY });
     addEventListener("pointermove", move, { passive: true });
     return () => {
       removeEventListener("pointermove", move);
       throttle.cancel();
-      clearTimeout(expiry.current);
+      clearTimeout(expiry);
     };
   }, [popup, row]);
-  // Once the submenu is placed, and again whenever it moves, the triangle is redrawn from the last sample: at first, where the
+  // Once the submenu is placed, and again whenever it moves, the triangle is redrawn from the last position: at first, where the
   // pointer opened the submenu, so the first move toward it is already covered.
   useEffect(() => {
     ready.current = placed !== null;

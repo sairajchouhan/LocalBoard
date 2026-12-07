@@ -10,12 +10,12 @@ const within = (edges: Edges, x: number, y: number) => x >= edges.left && x <= e
  * submenu's nearer edges. Rows under it get no pointer events, so a diagonal move toward the submenu crosses them without taking
  * the highlight. Undefined while the pointer is inside the submenu.
  *
- * Changes from XCe, so a press lands where the pointer is and a stopped pointer stays off the rows it crosses:
+ * Changes from XCe preserve hit testing on the trigger and protect the path while crossing sibling rows:
  * - On the submenu's own row (`row`), the box stops 1px short of the pointer: a press or hover there is the row's.
  * - Off it, the apex sits APEX px behind the pointer, so the pointer is inside the triangle, not on its corner. Each sample
  *   redraws the triangle under a pointer that has stopped, and Chromium then hit-tests the pointer again: on the corner it fell
  *   through to the row beneath, which took the highlight and opened its own submenu (a slow diagonal lost Status for Assignee).
- *   TRIANGLE_EXPIRY later the triangle hides and that row takes the pointer.
+ *   After TRIANGLE_EXPIRY without pointer movement, the triangle hides and the row under the pointer can take it.
  * - With `parent` (the parent menu's box) it is drawn only while the pointer is over the parent menu. Nothing outside it needs
  *   covering, and a press where the pointer rests outside both menus must land on what is under it, not on the invisible box
  *   inside the submenu (which kept both menus open).
@@ -84,8 +84,8 @@ export function safeTriangle(
 /** How far behind the pointer the triangle's apex sits: the pointer's own pixel lies well inside the triangle. */
 export const APEX = 3;
 
-/** Linear's JCe: the triangle hides this long after the pointer's last sample, unless the pointer rests on the submenu's own row. */
-export const TRIANGLE_EXPIRY = 150;
+/** A pause off the submenu's own row releases the triangle so the sibling under the pointer can take the highlight. */
+export const TRIANGLE_EXPIRY = 32;
 
 /**
  * Whether the triangle stays once the pointer has rested TRIANGLE_EXPIRY at (x, y) (JCe's `YCe(triggerSelector, sample)`): only

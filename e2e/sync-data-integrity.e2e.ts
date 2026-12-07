@@ -501,7 +501,7 @@ test("57 a new issue's file whose upload the connection cut off is sent once bac
   );
   await create.click();
 
-  await expect(saveStatus(page)).toContainText("Sending");
+  await expect(saveStatus(page)).toContainText(/sending/i);
   expect(await app.uploads()).toEqual([]);
 
   await page.context().setOffline(false);

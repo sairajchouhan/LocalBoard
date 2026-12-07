@@ -27,6 +27,7 @@ import { createHoverIntent, type Point } from "./hover-intent";
 import { favoritesWithout, liveFavorites } from "./favorites";
 import { bindJiraTripScreen, watchJiraLinks } from "./jira-trips";
 import { startKeyboardAction } from "@/client/lib/keyboard-timing";
+import { keyboardMode, keyStepped } from "@/client/components/pointer-intent";
 import { profileBasepath } from "@/client/lib/profile";
 
 type UiKey = keyof UiContext;
@@ -129,6 +130,16 @@ export function backToInbox() {
   if (router.history.canGoBack()) router.history.back();
   else navigate({ view: "side" });
 }
+/** Whether browser/app history has a previous screen to return to (`Mod+[`). */
+export const canGoBack = () => router.history.canGoBack();
+/** Step back in navigation history (e.g. returning from a followed related issue to the previous issue or board). */
+export const goBack = () => {
+  if (router.history.canGoBack()) router.history.back();
+};
+/** Step forward in navigation history (`Mod+]`). */
+export const goForward = () => {
+  router.history.forward();
+};
 /** The user's switch of the open issue between the side panel and the full page, remembered as the list's "Open issues in". */
 export const openIssuesIn = (view: View) => go({ type: "open-in", view });
 /** Opens an issue by its key here, whether or not the mirror holds it yet (`navigate`). */
@@ -198,6 +209,7 @@ function go(event: NavigationEvent, uiPatch: Partial<State> = {}) {
   };
   for (const key of Object.keys(t.screen) as (keyof Screen)[])
     if (t.screen[key] !== before[key]) Object.assign(patch, { [key]: t.screen[key] });
+  if (keyboardMode() && ("selected" in patch || "panel" in patch)) keyStepped();
   if (Object.keys(patch).length) commit(patch);
   if (navigationReady) {
     const visited = lastVisitedOf(placeOf(t.screen, scopeOf));

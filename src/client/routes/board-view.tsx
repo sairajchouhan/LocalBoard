@@ -432,6 +432,23 @@ export const BoardView = memo(function BoardView({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Prefetch and draft recovery follow selection/load transitions, not render-local arrays or refreshed full issue objects.
   }, [active, selected, visible]);
 
+  // Closing an issue back to the board or list returns DOM focus to the selected row instead of dropping it to document.body.
+  const panelOpen = useStore((s) => s.panel);
+  const wasPanelOpen = useRef(panelOpen);
+  useEffect(() => {
+    const closedPanel = wasPanelOpen.current && !panelOpen;
+    wasPanelOpen.current = panelOpen;
+    if (!closedPanel || !active || !selected) return;
+    const frame = requestAnimationFrame(() => {
+      const current = document.activeElement;
+      if (current && current !== document.body && current !== document.documentElement) return;
+      document
+        .querySelector<HTMLElement>(`[role="row"][data-key="${CSS.escape(selected)}"]`)
+        ?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [panelOpen, active, selected]);
+
   const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows });
   actionStateRef.current = { board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows };
   const groupActions = useMemo<BoardActions>(

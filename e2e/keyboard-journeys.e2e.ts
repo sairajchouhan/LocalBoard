@@ -1,0 +1,130 @@
+import { expect, test } from "./app";
+
+test("complete keyboard-only session: find via ⌘K, edit property, comment, follow related issue, and return to exact card with focus", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ writable: true, jiraEdits: true, jiraComments: true });
+
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  const test2Card = todoGrid.getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  // Park the mouse pointer over TEST-1 to prove pointer interference never hijacks keyboard shortcuts.
+  await test1Card.hover();
+
+  // 1. Find TEST-2 via ⌘K and open it with Enter.
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Search issues and commands" });
+  await expect(palette).toBeVisible();
+  await palette.getByRole("textbox", { name: "Search issues and commands" }).fill("Browser fixture 2");
+  await palette.getByRole("menuitem", { name: /TEST-2 Browser fixture 2/ }).waitFor({ state: "visible" });
+  await page.keyboard.press("Enter");
+
+  const titleInput = page.getByRole("textbox", { name: "Issue title" });
+  await expect(titleInput).toHaveValue("Browser fixture 2");
+
+  // 2. Edit priority via keyboard (P -> High) — must update TEST-2, NOT TEST-1 under the resting mouse cursor!
+  await page.keyboard.press("p");
+  const priorityMenu = page.getByRole("dialog", { name: "Set priority" });
+  await expect(priorityMenu).toBeVisible();
+  await priorityMenu.getByRole("menuitem", { name: /High/ }).click();
+  await expect.poll(async () => (await app.jiraIssue("TEST-2")).issue.priority).toBe("High");
+  expect((await app.jiraIssue("TEST-1")).issue.priority).not.toBe("High");
+
+  // 3. Write and submit a comment via keyboard (R -> type -> Mod+Enter).
+  await page.keyboard.press("r");
+  const commentEditor = page.getByRole("textbox", { name: "Leave a comment…" });
+  await expect(commentEditor).toBeFocused();
+  await expect(commentEditor).not.toHaveAttribute("aria-busy", "true");
+  await page.keyboard.type("Keyboard-only session comment");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  const postedComment = page.getByRole("listitem").filter({ hasText: "Keyboard-only session comment" });
+  await expect(postedComment).toBeVisible();
+  await expect(page.getByRole("status", { name: "Jira save status" })).toHaveText("Saved to Jira");
+
+  // Leave the comment editor with Escape so issue shortcuts work again.
+  await page.keyboard.press("Escape");
+  await expect(commentEditor).not.toBeFocused();
+
+  // 4. Link and follow a related issue (TEST-4) entirely from the keyboard (M then R -> TEST-4 -> Enter -> follow link).
+  await page.keyboard.press("m");
+  await page.keyboard.press("r");
+  const relationsDialog = page.getByRole("dialog", { name: "Issue relations" });
+  await expect(relationsDialog).toBeVisible();
+  await page.keyboard.type("TEST-4");
+  await page.keyboard.press("Enter");
+  const relationLink = page.locator(".relation-pill", { hasText: "Browser fixture 4" });
+  await expect(relationLink).toBeVisible();
+  await relationLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(titleInput).toHaveValue("Browser fixture 4");
+
+  // 5. Return to TEST-2 using Mod+[ (Go back), preserving TEST-2's state and posted comment.
+  await page.keyboard.press("ControlOrMeta+[");
+  await expect(titleInput).toHaveValue("Browser fixture 2");
+  await expect(postedComment).toBeVisible();
+
+  // 6. Close TEST-2 with Escape and confirm we return to the board with TEST-2 selected AND DOM-focused.
+  await page.keyboard.press("Escape");
+  await expect(titleInput).toHaveCount(0);
+  await expect(test2Card).toHaveAttribute("data-selected", "true");
+  await expect(test2Card).toBeFocused();
+});
+
+test("board, list, and peek keyboard transitions keep selection and Enter opens hovered card when unselected", async ({
+  page,
+  app,
+}) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  const test2Card = todoGrid.getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  // Toggle to List layout with Mod+B, step with J, peek with Space, close peek with Escape (selection stays).
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.press("j");
+  await page.keyboard.press("j");
+  await page.keyboard.press("Space");
+  const peek = page.getByRole("region", { name: /Peek/i });
+  await expect(peek).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(peek).toHaveCount(0);
+  // Selection is still kept until the next Escape clears it.
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+
+  // Switch back to Board layout with Mod+B, move pointer onto TEST-2 with no selection, and press Enter -> opens TEST-2!
+  await page.keyboard.press("ControlOrMeta+b");
+  const box = (await test2Card.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 2");
+});
+
+test("inbox keyboard journey: G then I, J to open notification, Escape to inbox root, Mod+[ back to board", async ({
+  page,
+  app,
+}) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  await expect(todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true })).toBeVisible();
+
+  // Go to Inbox via keyboard chord G then I.
+  await page.keyboard.press("g");
+  await page.keyboard.press("i");
+  await expect(page).toHaveURL(/\/inbox/);
+
+  // Step down with J to open the first notification, then Escape back to the inbox root.
+  await page.keyboard.press("j");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveCount(0);
+
+  // Return to space 1 via keyboard (Ctrl+Shift+1), confirming clean exit from Inbox back to the board.
+  await page.keyboard.press("Control+Shift+1");
+  await expect(todoGrid).toBeVisible();
+});

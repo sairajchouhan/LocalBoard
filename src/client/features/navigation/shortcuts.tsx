@@ -12,7 +12,7 @@ import { VIEW_SHORTCUT_IDS, viewShortcutId } from "@/client/features/views/view-
 import { createToolbarView } from "@/client/features/views/view-toolbar-actions";
 import { GROUPING_ACTION, ORDERING_ACTION } from "@/client/features/views/view-choices";
 import { activeView } from "@/client/features/views/saved-views";
-import { saveOverlayToView, backToInbox, navigate, openIssueByKey, ui, pageURL } from "@/client/features/navigation/app-navigation";
+import { saveOverlayToView, backToInbox, canGoBack, goBack, goForward, navigate, openIssueByKey, ui, pageURL } from "@/client/features/navigation/app-navigation";
 import { canMergeOverlay } from "@/shared/saved-view-model";
 import { boardView, filterCount, groupStep, groupVisibility, visibleOrder } from "@/shared/view-model";
 import { collapseTarget } from "@/client/features/views/group-collapse";
@@ -107,16 +107,17 @@ const titleParentIn = (s: State, issue: Issue | undefined) => issue && titlePare
  *  the pointer counts only while the pointer moved over it since the last j/k step (`pointerLeads`, BJ-382): Linear acts on its
  *  one active item, which a still pointer never takes back. */
 const hoveredRow = () => {
-  if (epicsShown(get())) {
+  const s = get();
+  if (epicsShown(s)) {
     const highlighted = command("epics-highlighted");
-    return highlighted ? get().issues.get(highlighted) : undefined;
+    return highlighted ? s.issues.get(highlighted) : undefined;
   }
-  const key =
-    command("hovered-sub-issue") ??
-    (pointerLeads()
-      ? globalThis.document?.querySelector<HTMLElement>("[data-key][role=row]:hover")?.dataset.key
-      : undefined);
-  return key ? get().issues.get(key) : undefined;
+  const subIssue = command("hovered-sub-issue");
+  if (subIssue) return s.issues.get(subIssue);
+  // Board/list card hover only targets shortcuts while browsing the list itself — never when an issue panel or Inbox is open.
+  if (s.panel || s.inbox || !pointerLeads()) return undefined;
+  const key = globalThis.document?.querySelector<HTMLElement>("[data-key][role=row]:hover")?.dataset.key;
+  return key ? s.issues.get(key) : undefined;
 };
 const lastViewed = (s: State) =>
   recentIssues().map((key) => s.issues.get(currentKey(key))).find((i) => i && i.key !== s.selected);
@@ -382,6 +383,27 @@ export const shortcuts: Shortcut[] = [
     group: "General",
     hotkey: "Mod+Shift+Z",
     run: redoEdit,
+  },
+  {
+    id: "history-back",
+    name: "Go back",
+    group: "Navigation",
+    hotkey: "Mod+[",
+    when: () => canGoBack(),
+    run: () => {
+      keyStepped();
+      goBack();
+    },
+  },
+  {
+    id: "history-forward",
+    name: "Go forward",
+    group: "Navigation",
+    hotkey: "Mod+]",
+    run: () => {
+      keyStepped();
+      goForward();
+    },
   },
   {
     id: "sidebar",
@@ -973,8 +995,10 @@ export const shortcuts: Shortcut[] = [
     run: () => {
       if (get().inbox) openRow();
       else {
+        const issue = target();
+        if (!issue) return;
         startKeyboardAction("open-issue");
-        navigate({ panel: true, view: "page" });
+        navigate({ selected: issue.key, panel: true, view: "page" });
       }
     },
   },

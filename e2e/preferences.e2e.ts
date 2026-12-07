@@ -60,7 +60,8 @@ test("Preferences: theme override, default home view, and branch copy starts wor
   await expect(card1).toBeVisible();
 
   // Select TEST-1 and copy branch with Alt bypass (Alt+Shift+Mod+.) -> stays in Todo, unassigned.
-  await card1.click();
+  await page.keyboard.press("j");
+  await expect(card1).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press(`${mod}+Shift+Alt+Period`);
   await expect(page.getByText("Branch name copied to clipboard.")).toBeVisible();
   await expect(todoCol.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true })).toBeVisible();

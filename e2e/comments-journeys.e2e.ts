@@ -159,7 +159,9 @@ test("42. a comment Jira refuses goes back into the box, so its text is not lost
   await commentBox(page).fill("A comment Jira will refuse");
   await page.getByRole("button", { name: "Submit comment" }).click();
 
-  await expect(page.getByText("Comments are closed on this issue.", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Comments are closed on this issue. Your comment was kept in the composer.", { exact: true }),
+  ).toBeVisible();
   await expect(commentBox(page)).toHaveText("A comment Jira will refuse");
   await expect(page.getByRole("listitem").filter({ hasText: "A comment Jira will refuse" })).toHaveCount(0);
   expect(await jiraComments(app, "TEST-2")).toEqual([]);
@@ -243,7 +245,7 @@ test("46. comment composer: Enter submits once 'Send comments on… Enter' is ch
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: /^Send comments on…:/ }).click();
   await page.getByRole("option", { name: "Enter", exact: true }).click();
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 
   await openIssue(page, "TEST-2", "Browser fixture 2");

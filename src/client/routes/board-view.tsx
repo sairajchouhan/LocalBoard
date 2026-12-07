@@ -29,7 +29,7 @@ import {
   type ReactNode,
   type SyntheticEvent,
 } from "react";
-import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
+import { finishKeyboardAction, startKeyboardAction } from "@/client/lib/keyboard-timing";
 import { Badge, IconMenuButton } from "@/client/components/badge";
 import { PropertyPicker, type IssueField } from "@/client/features/issue/personal-controls";
 import { hasPullRequests, LinkBadges, PullRequestBadge, SubIssueBadge } from "@/client/features/issue/card-badges";
@@ -1121,8 +1121,10 @@ function issueKeys(key: string, event: KeyboardEvent) {
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;
-  if (event.key === "Enter") navigate({ selected: key, panel: true, view: "page" });
-  else togglePeek(key);
+  if (event.key === "Enter") {
+    startKeyboardAction("open-issue");
+    navigate({ selected: key, panel: true, view: "page" });
+  } else togglePeek(key);
 }
 
 /** What a row and a card share: the clickable surface inside the list's row, with the menu highlight and the pointer behaviour.

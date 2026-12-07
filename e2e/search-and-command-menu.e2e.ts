@@ -99,7 +99,7 @@ test("Search Jira lists unmirrored issues once and keeps one only when opened", 
   await expect(local).toHaveCount(1);
   expect((await app.requests()).some(({ path }) => path.startsWith("/rest/api/3/search/jql?"))).toBe(true);
 
-  await search.press("End");
+  await search.press("Alt+ArrowDown");
   await search.press("ArrowUp");
   await expect(dialog.locator(".menu-item[data-focused]")).toContainText("FAR-1");
   await search.press("ArrowRight");

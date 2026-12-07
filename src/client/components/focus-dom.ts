@@ -241,6 +241,7 @@ export function installFocusObserver(getAppState: () => AppFocusBlockerState = (
   if (typeof window === "undefined" || typeof document === "undefined") return () => {};
 
   let ariaKeyboard = false;
+  let lastPointer: { x: number; y: number } | null = null;
   const mac = isMac();
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -274,9 +275,15 @@ export function installFocusObserver(getAppState: () => AppFocusBlockerState = (
   };
 
   const onPointerMoveCapture = (event: Event) => {
-    const move = event as Event & PointerMove;
+    const move = event as PointerEvent;
+    const firstOrMoved =
+      movedPointer(move) ||
+      lastPointer === null ||
+      move.clientX !== lastPointer.x ||
+      move.clientY !== lastPointer.y;
+    lastPointer = { x: move.clientX, y: move.clientY };
     keyboardFlag = keyboardModeAfter(keyboardFlag, move);
-    if (!movedPointer(move)) return;
+    if (!firstOrMoved) return;
     setInputModality("pointer");
     const target = resolveDomTarget(event.target instanceof Element ? event.target : null);
     setHoveredItem(target);
@@ -296,7 +303,7 @@ export function installFocusObserver(getAppState: () => AppFocusBlockerState = (
   const onPointerLeaveDoc = () => setHoveredItem(null);
 
   const onFocusIn = (event: FocusEvent) => {
-    if (applyingFocus) return;
+    if (applyingFocus || getPendingFocus()) return;
     const current = getFocus();
     const app = readAppState();
     if (current.layers.length > 0 || app.overlay || app.toolbar) return;

@@ -30,7 +30,6 @@ test("Open issue matches live dialog geometry and keeps preview navigation usabl
   const result = dialog.getByRole("menuitem", { name: /^TEST-5 Browser fixture 5/ });
   await expect(result).toBeVisible();
   await capture("typed");
-  await input.press("Home");
   await input.press("ArrowLeft");
   await expect(dialog.getByRole("button", { name: /Quick look/ })).toHaveCount(0);
   await input.press("ArrowRight");

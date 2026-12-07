@@ -76,3 +76,22 @@ Run `bun test`, `bun run typecheck`, `bun run lint`, and `bun run verify:models 
 The formal journal model checks commit-before-ACK, retained upload bytes and lost-answer deduplication. Deliberately broken variants must fail. It models process crashes, not hardware power loss or every behavior of Jira's remote API.
 
 Desktop builds without a configured signing identity use an explicit ad-hoc macOS signature and verify the resulting bundle. This supports local use; it does not provide notarization for teammate distribution.
+
+## Keyboard & focus interaction contract
+
+LocalBoard follows a single-focus-chain model verified against live Linear (`linear.app`):
+
+| Context | Keyboard owner | Focus / selection / hover rules | Escape & transition behavior |
+| --- | --- | --- | --- |
+| **Board / List** (`!panel`, `!overlay`) | `board-view.tsx` + `shortcuts.tsx` | Single chain: `selected` and DOM focus (`[role="row"][data-key]`) stay bidirectionally synced on `j`/`k`/arrows, `Tab`, `Mod+B`, and cross-column moves. Tabbing onto a non-row control (`…`, `+`, toolbar, sidebar) clears `selected` so two elements never show competing focus rings. Pointer hover targets shortcuts only while browsing (`!panel && !inbox && pointerLeads()`). | First `Escape` clears selection and blurs the row; if the active issue is filtered out or deleted, `selected` clears immediately so shortcuts never act on an invisible issue. |
+| **Issue Peek** (`Space`) | `view-peek-state.ts` (non-modal) | DOM focus stays on the board/list card. | `Escape` (or `Space`) closes Peek first while keeping card selection and focus intact. |
+| **Full Issue / Side Panel** (`panel`) | `issue-view.tsx` + `shortcuts.tsx` | Issue shortcuts (`S`/`P`/`A`/`L`/`R`) always target the open issue (never a background board card). `Mod+[` / `Mod+]` step history back/forward (e.g. returning from a followed related issue). | `Escape` exits an active editor first; the next `Escape` closes the panel and restores DOM focus to the selected board/list row. |
+| **Inbox** (`G` then `I`) | `inbox.tsx` + `shortcuts.tsx` | `j`/`k` steps notifications and opens the right pane; board card hover never interferes. | `Escape` closes the notification pane back to the inbox root with nothing selected. |
+| **Command Palette / Search / Pickers / Menus / Nested Dialogs** | Foreground `Dialog` / `ActionMenu` (`menu-surface.tsx`) | Foreground `FocusScope` owns all keys; background row handlers (`issueKeys`, `shortcuts.tsx`) ignore keys while `overlay`, `toolbar`, or `actionMenuOpen()` is active. | `Escape` closes the topmost layer only; `useReturnFocus` restores focus to the opener (or its re-rendered `[data-key]` node) without stealing focus moved by an action. |
+| **Editors** (title, description, comments) | ProseMirror / `rich-editor.tsx` | Typing, selection, IME composition, and `Mod+Enter` submit stay inside the editor; single-key app shortcuts are ignored (`ignoreInputs`). | `Escape` dismisses any open caret menu first, else blurs the editor back to the issue. |
+
+### Adding new routes, overlays, or shortcuts
+
+1. **Shortcuts:** Register in `src/client/features/navigation/shortcuts.tsx` with accurate `when` guards and `ignoreInputs` semantics; never bind ad-hoc global `keydown` listeners that bypass `overlay` / `toolbar` / `actionMenuOpen()`.
+2. **Overlays / Dialogs / Menus:** Use `Dialog` (`src/client/components/dialog.tsx`) or `ActionMenu` (`src/client/components/action-menu.tsx`) so `useReturnFocus` and foreground focus trapping apply automatically.
+3. **Verification:** Run `bun run test:keyboard` (Chromium + WebKit, also enforced in CI via `playwright.keyboard-parity.config.ts`) and `bun run test:keyboard:explore` for broader seeded state-machine runs (`KEYBOARD_EXPLORE_SEED`, `KEYBOARD_EXPLORE_STEPS`).

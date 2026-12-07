@@ -37,6 +37,8 @@
     "lint:fix": "oxlint --fix",
     "verify:models": "bun scripts/verify-models.ts",
     "test:e2e": "playwright test",
+    "test:keyboard": "playwright test -c playwright.keyboard-parity.config.ts",
+    "test:keyboard:explore": "KEYBOARD_EXPLORE_STEPS=60 KEYBOARD_EXPLORE_SEED=2026 playwright test -c playwright.keyboard-parity.config.ts e2e/keyboard-state-machine.e2e.ts",
     "e2e:webkit": "playwright test --project=webkit",
     "test:real": "playwright test -c playwright.real.config.ts",
     "speed": "bun scripts/speed.ts",

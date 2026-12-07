@@ -57,6 +57,7 @@ jobs:
         run: bunx playwright install --with-deps chromium webkit
       - run: bunx playwright test --grep-invert "speed:" --workers=2 --retries=1
       - run: bunx playwright test -c playwright.search-parity.config.ts --workers=1 --retries=1
+      - run: bunx playwright test -c playwright.keyboard-parity.config.ts --workers=2 --retries=1
       - uses: actions/upload-artifact@v6
         if: failure()
         with:

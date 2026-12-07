@@ -434,15 +434,36 @@ export const BoardView = memo(function BoardView({
   }, [active, selected, visible]);
 
   // Single chain of focus on the board/list (matching Linear):
-  // 1) selected -> DOM focus: j/k/arrows and closing an issue move DOM focus onto the selected row (and blur on clear).
-  // 2) DOM focus -> selected: Tabbing onto another row syncs `selected`; Tabbing onto a non-row control (e.g. column
-  //    options, "+", toolbar, sidebar) clears `selected` so two elements never show focus rings at the same time.
+  // 1) Stale selection cleanup: if the selected issue is filtered out, deleted, or moved to a hidden group while
+  //    browsing the board/list, clear `selected` so shortcuts never act on an invisible issue.
+  // 2) selected -> DOM focus: j/k/arrows, layout switches (Mod+B), cross-column moves, and closing an issue/overlay
+  //    move DOM focus onto the selected row (and blur on clear).
+  // 3) DOM focus -> selected: Tabbing onto another row syncs `selected`; Tabbing onto a non-row control (column …,
+  //    "+", toolbar, sidebar) clears `selected` so two elements never show focus rings at the same time.
   const panelOpen = useStore((s) => s.panel);
+  const overlayOpen = useStore((s) => !!s.overlay || !!s.toolbar);
+  const selectedColumn = useMemo(
+    () => (selected ? order.findIndex((col) => col.some((item) => item.key === selected)) : -1),
+    [order, selected],
+  );
+  const selectedLocation = selected ? `${d.layout}:${selectedColumn}:${selected}` : "";
+
+  useEffect(() => {
+    if (!active || panelOpen || overlayOpen || !selected || !issues.size) return;
+    if (selectedColumn < 0) navigate({ selected: null });
+  }, [active, panelOpen, overlayOpen, selected, selectedColumn, issues.size]);
+
   const wasPanelOpen = useRef(panelOpen);
+  const wasOverlayOpen = useRef(overlayOpen);
+  const prevLocation = useRef(selectedLocation);
   useEffect(() => {
     const closedPanel = wasPanelOpen.current && !panelOpen;
+    const closedOverlay = wasOverlayOpen.current && !overlayOpen;
+    const movedLocation = prevLocation.current !== selectedLocation;
     wasPanelOpen.current = panelOpen;
-    if (!active || panelOpen || get().overlay || get().toolbar) return;
+    wasOverlayOpen.current = overlayOpen;
+    prevLocation.current = selectedLocation;
+    if (!active || panelOpen || overlayOpen) return;
     if (!selected) {
       const current = document.activeElement;
       if (current instanceof HTMLElement && current.matches("[role='row'][data-key]")) current.blur();
@@ -453,7 +474,7 @@ export const BoardView = memo(function BoardView({
       current instanceof HTMLElement &&
       current.matches("[role='row'][data-key]") &&
       current.dataset.key !== selected;
-    if (!closedPanel && !keyboardMode() && !onAnotherRow) return;
+    if (!closedPanel && !closedOverlay && !movedLocation && !keyboardMode() && !onAnotherRow) return;
     const frame = requestAnimationFrame(() => {
       if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
       const activeEl = document.activeElement;
@@ -469,7 +490,7 @@ export const BoardView = memo(function BoardView({
       if (row && document.activeElement !== row) row.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [panelOpen, active, selected]);
+  }, [panelOpen, overlayOpen, active, selected, selectedLocation]);
 
   useEffect(() => {
     if (!active || panelOpen) return;
@@ -1168,6 +1189,7 @@ function AddIssueSlot({ onClick }: { onClick: () => void }) {
 /** Enter on a focused row or card opens the issue's page; Space peeks into it, as the global Space does on the hovered one. */
 function issueKeys(key: string, event: KeyboardEvent) {
   if (event.key !== "Enter" && event.key !== " ") return;
+  if (get().overlay || get().toolbar || actionMenuOpen()) return;
   event.preventDefault();
   event.stopPropagation();
   if (event.repeat) return;

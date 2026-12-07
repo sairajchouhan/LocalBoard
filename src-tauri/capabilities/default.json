@@ -10,6 +10,9 @@
     "core:default",
     "core:window:allow-start-dragging",
     "allow-desktop-notify",
+    "allow-desktop-update-status",
+    "allow-desktop-check-update",
+    "allow-desktop-install-update",
     "opener:default"
   ]
 }

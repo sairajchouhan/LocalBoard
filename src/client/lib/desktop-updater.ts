@@ -68,12 +68,21 @@ export function useDesktopUpdate(): DesktopUpdateStatus | null {
   return useSyncExternalStore(subscribe, getSnapshot, () => null);
 }
 
+function reportError(err: unknown) {
+  const message = err instanceof Error ? err.message : typeof err === "string" ? err : "Update failed";
+  emit({
+    ...(current ?? { currentVersion: "" }),
+    phase: "error",
+    error: message,
+  });
+}
+
 export function checkForDesktopUpdate() {
   if (!isDesktopApp()) return Promise.resolve();
-  return invokeTauri<void>("desktop_check_update").catch(() => {});
+  return invokeTauri<void>("desktop_check_update").catch(reportError);
 }
 
 export function installDesktopUpdate() {
   if (!isDesktopApp()) return Promise.resolve();
-  return invokeTauri<void>("desktop_install_update").catch(() => {});
+  return invokeTauri<void>("desktop_install_update").catch(reportError);
 }

@@ -10,6 +10,7 @@ import {
   getSurfaceOrder,
   hasOpenLayer,
   isPeekOpen,
+  isTargetVisible,
   noteKeyStep,
   PEEK_HOLD_MS,
   popFocusLayer,
@@ -27,6 +28,7 @@ import {
   syncFocusFromDom,
   syncFocusFromRoute,
   togglePeek,
+  type FocusTarget,
 } from "./focus-store";
 
 function baseApp(overrides: Partial<Parameters<typeof resolveIssueKey>[0]> = {}) {
@@ -194,6 +196,18 @@ describe("focus-store", () => {
     expect(getFocus().peek).toBeNull();
   });
 
+  test("filtering out the hovered card returns issue shortcuts to the visible active card", () => {
+    setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    setHoveredItem({ surface: "board", id: "TEST-1" });
+    setInputModality("pointer");
+    expect(resolveIssueKey(baseApp(), getFocus())).toBe("TEST-1");
+
+    setSurfaceOrder("board", ["TEST-2"], true);
+    expect(getFocus().hovered).toBeNull();
+    expect(resolveIssueKey(baseApp(), getFocus())).toBe("TEST-2");
+  });
+
   test("syncFocusFromRoute remembers panelReturn on open, updates on step, restores on close, and clears on route change", () => {
     setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
     const board = baseScreen();
@@ -259,6 +273,31 @@ describe("focus-store", () => {
     setSurfaceOrder("board", ["TEST-1"], true);
     const filterPop = popFocusLayer(filterId);
     expect(filterPop.restore).toEqual({ kind: "clear" });
+  });
+
+  test("visibility rejects an action's focus destination filtered out before the last layer closes", () => {
+    const opener = { surface: "board", id: "TEST-1" } satisfies FocusTarget;
+    const destination = { ...opener, id: "TEST-2" };
+    setSurfaceOrder("board", [opener.id, destination.id], true);
+    focusItem(opener, "step");
+    const layerId = pushFocusLayer({
+      kind: "dialog",
+      element: () => null,
+      close: () => {},
+      returnElement: null,
+      returnTarget: opener,
+    });
+
+    focusItem(destination, "programmatic");
+    expect(isTargetVisible(destination)).toBe(true);
+    setSurfaceOrder("board", [opener.id], true);
+    expect(getFocus().active).toEqual(destination);
+
+    const closed = popFocusLayer(layerId);
+    expect(hasOpenLayer()).toBe(false);
+    expect(getFocus().focusRevision).not.toBe(closed.openedAtRevision);
+    expect(closed.restore).toEqual({ kind: "target", target: opener });
+    expect(isTargetVisible(destination)).toBe(false);
   });
 
   test("resolveEscapeAction enforces strict Escape precedence chain", () => {

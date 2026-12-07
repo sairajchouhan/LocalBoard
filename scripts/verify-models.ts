@@ -132,6 +132,73 @@ const MODELS: ModelRun[] = [
       },
     ],
   },
+  {
+    name: "focus_state",
+    spec: join(ROOT, "specs/focus_state.tla"),
+    config: join(ROOT, "specs/focus_state.cfg"),
+    brokenVariants: [
+      {
+        name: "clear-focus-skips-dom-blur",
+        bugFlag: "BUG_DOUBLE_FOCUS_OWNER",
+        expectedInvariant: "SingleFocusOwnership",
+        pastCommit: "focus-dom-single-owner",
+      },
+      {
+        name: "flush-pending-steals-focus-from-layer",
+        bugFlag: "BUG_FLUSH_THROUGH_LAYER",
+        expectedInvariant: "ForegroundOverlayIsolation",
+        pastCommit: "focus-dom-layer-guard",
+      },
+      {
+        name: "escape-bypasses-topmost-layer",
+        bugFlag: "BUG_ESCAPE_BYPASSES_LAYER",
+        expectedInvariant: "ForegroundOverlayIsolation",
+        pastCommit: "focus-store-escape-chain",
+      },
+      {
+        name: "resting-hover-hijacks-keyboard-target",
+        bugFlag: "BUG_HOVER_HIJACKS_KEYBOARD",
+        expectedInvariant: "ActivationTargetAccuracy",
+        pastCommit: "focus-store-modality-guard",
+      },
+      {
+        name: "open-panel-leaks-shortcut-to-background-board",
+        bugFlag: "BUG_PANEL_LEAKS_BACKGROUND",
+        expectedInvariant: "ActivationTargetAccuracy",
+        pastCommit: "focus-store-panel-precedence",
+      },
+      {
+        name: "menu-to-dialog-handoff-drops-return-target",
+        bugFlag: "BUG_HANDOFF_LOSES_RETURN",
+        expectedInvariant: "FocusRestoration",
+        pastCommit: "focus-store-layer-handoff",
+      },
+      {
+        name: "restore-strands-focus-on-filtered-out-item",
+        bugFlag: "BUG_RESTORE_STALE_HIDDEN",
+        expectedInvariant: "SingleFocusOwnership",
+        pastCommit: "focus-store-visibility-check",
+      },
+      {
+        name: "layer-close-clobbers-explicit-action-focus",
+        bugFlag: "BUG_RESTORE_CLOBBERS_ACTION",
+        expectedInvariant: "FocusRestoration",
+        pastCommit: "focus-dom-revision-guard",
+      },
+      {
+        name: "filter-leaves-hover-on-hidden-card",
+        bugFlag: "BUG_STALE_HOVER_ON_FILTER",
+        expectedInvariant: "SingleFocusOwnership",
+        pastCommit: "60b596a4",
+      },
+      {
+        name: "layer-close-keeps-hidden-action-focus",
+        bugFlag: "BUG_MOVED_ACTION_STALE_VISIBLE",
+        expectedInvariant: "SingleFocusOwnership",
+        pastCommit: "60b596a4",
+      },
+    ],
+  },
 ];
 
 function findJava(): string {

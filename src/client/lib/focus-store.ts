@@ -297,6 +297,9 @@ export function setSurfaceOrder(surface: FocusSurface, orderedIds: readonly stri
     pendingFocus = null;
     next = { ...next, active: null, reason: "clear" };
   }
+  if (next.hovered?.surface === surface && !visible.has(next.hovered.id)) {
+    next = { ...next, hovered: null };
+  }
   if (next.peek && surface === "board" && !visible.has(next.peek.key)) {
     next = { ...next, peek: null };
   }

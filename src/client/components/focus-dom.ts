@@ -20,6 +20,7 @@ import {
   getFocus,
   getPendingFocus,
   hasOpenLayer,
+  isTargetVisible,
   popFocusLayer,
   pushFocusLayer,
   releasePeekHold,
@@ -439,6 +440,10 @@ export function useFocusLayer({
       // respect that destination instead of restoring the old opener.
       const movedByAction = after.focusRevision !== result.openedAtRevision;
       if (movedByAction) {
+        if (after.layers.length === 0 && after.active && !isTargetVisible(after.active)) {
+          clearFocusAndBlur(after.active.surface);
+          return;
+        }
         scheduleFlush();
         return;
       }

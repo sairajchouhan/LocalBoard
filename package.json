@@ -1,6 +1,6 @@
 {
   "name": "localboard",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "description": "A fast, Linear-inspired local UI for Jira Cloud Kanban boards.",
   "license": "MIT",
   "repository": {

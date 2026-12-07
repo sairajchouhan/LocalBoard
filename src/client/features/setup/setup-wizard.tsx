@@ -285,7 +285,7 @@ export function SetupWizard({
             </form>
           ) : (
             <form onSubmit={handleComplete} className="flex flex-col gap-4 p-5">
-              <div className="flex items-center justify-between gap-2 rounded-[6px] border border-line bg-bg/50 px-3 py-2">
+              <div className="flex items-center justify-between gap-2 rounded-[6px] border border-line bg-panel/50 px-3 py-2">
                 <div className="min-w-0">
                   <Text as="p" variant="miniPlus" color="base" className="truncate">
                     {connected.user.name}
@@ -326,7 +326,7 @@ export function SetupWizard({
                 </div>
 
                 {looksLikeDirect && (
-                  <div className="flex items-center justify-between gap-2 rounded-[6px] border border-line bg-bg/40 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2 rounded-[6px] border border-line bg-panel/40 px-3 py-2">
                     <Text variant="mini" color="muted" className="truncate">
                       Add board directly: {trimmedQuery}
                     </Text>
@@ -373,7 +373,7 @@ export function SetupWizard({
                 )}
 
                 {!looksLikeUrl && (
-                  <div className="overflow-hidden rounded-[6px] border border-line bg-bg/40">
+                  <div className="overflow-hidden rounded-[6px] border border-line bg-panel/40">
                     {visibleBoards.length > 0 ? (
                       <div
                         role="listbox"
@@ -445,7 +445,7 @@ export function SetupWizard({
                 )}
               </div>
 
-              <div className="flex items-center justify-between gap-3 rounded-[6px] border border-line bg-bg/40 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3 rounded-[6px] border border-line bg-panel/40 px-3 py-2.5">
                 <div className="min-w-0">
                   <Text as="p" variant="miniPlus" color="base">
                     Send edits to Jira

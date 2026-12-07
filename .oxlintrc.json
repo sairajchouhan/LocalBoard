@@ -15,6 +15,7 @@
     "better-jira/no-raw-react-lazy": "error",
     "better-jira/no-raw-json-parse-storage": "error",
     "better-jira/no-prod-as-any": "error",
+    "better-jira/no-undefined-bg-token": "error",
     "react/react-in-jsx-scope": "off",
     "react/refs": "warn",
     "react/set-state-in-effect": "warn",

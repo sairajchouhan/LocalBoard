@@ -169,4 +169,18 @@ test("single focus chain: j -> Enter -> Escape -> j moves DOM focus and selectio
   await page.keyboard.press("Escape");
   await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
   await expect(test2Card).not.toBeFocused();
+
+  // Same single-focus-chain invariant in List view (Mod+B): j -> Enter -> Escape -> j -> Enter.
+  await page.keyboard.press("ControlOrMeta+b");
+  await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(titleInput).toHaveValue("Rich browser fixture");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(titleInput).toHaveValue("Browser fixture 2");
 });

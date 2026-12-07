@@ -271,5 +271,27 @@ export default {
         };
       },
     },
+    "no-undefined-bg-token": {
+      create(context) {
+        if (isTestFile(context.filename) || !isClientFile(context.filename)) return {};
+        const checkClass = (node, text) => {
+          if (typeof text === "string" && /(?:^|\s)bg-bg(?:\s|$|\/)/.test(text)) {
+            context.report({
+              node,
+              message:
+                "Tailwind token 'bg-bg' is not defined in src/client/index.css and renders transparent. Use a defined Linear surface token (bg-app, bg-panel, bg-col, or bg-card).",
+            });
+          }
+        };
+        return {
+          Literal(node) {
+            if (typeof node.value === "string") checkClass(node, node.value);
+          },
+          TemplateElement(node) {
+            checkClass(node, node.value?.cooked ?? node.value?.raw);
+          },
+        };
+      },
+    },
   },
 };

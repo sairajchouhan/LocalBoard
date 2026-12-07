@@ -8,10 +8,23 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 - Out of scope: bulk actions, sprints/cycles, shared views, triage, templates, recurring issues, real-time collaboration, and anything Jira can't store or run.
 - Notifications and activity must carry everything the production Jira web app shows, drawn cleanly in Linear's style.
 
-# Reference UI
+# Reference UI & Verification (Mandatory)
 
-- **Local reference bundle (optional, gitignored):** `.raj/linear-bundle/` (when present locally, exact tokens, timings, and wording can be checked there).
-- **Live reference workspace (optional):** use your personal Linear workspace in a dedicated browser profile when checking interactive behavior.
+This app is a Linear clone on Jira Cloud. Never guess Linear's layout, styling, focus, or keyboard behavior from code alone:
+
+1. **Check live Linear first (mandatory before UI, keyboard, focus, or interaction edits):** Use Browse MCP against the user's personal Linear workspace (`raj-chrome`, `https://linear.app/sairajchouhan`) to observe exact interactive behavior, focus chain, Escape rules, and transitions, and check `.raj/linear-bundle/` (when present locally) for exact CSS tokens, timings, and wording.
+2. **Drive `:4747` visually before finishing (mandatory after UI, keyboard, focus, or interaction edits):** Rebuild and restart `:4747`, then open it via Browse MCP (read-only on default Contentstack, or writable on `/p/personal` per `verify-better-jira`), run through the changed flow end-to-end, and verify both visual output and DOM/focus invariants. Always close any tab you opened when done.
+3. **Test one step past every transition & assert negative invariants:** Never stop an E2E test right at the state transition you changed (e.g. `Escape` restoring focus). Exercise the *next* user action (`j` → `Enter`) and assert uniqueness invariants (e.g. `toHaveCount(1)` on `[data-selected='true']` and `[data-focus-visible='true']`, `0px` layout shift).
+
+## Rule enforcement table
+
+| Rule | Enforced by |
+| --- | --- |
+| No undefined `bg-bg` surface token (use `bg-app`/`bg-panel`/`bg-col`/`bg-card`) | `better-jira/no-undefined-bg-token` in `lint/better-jira-rules.mjs` (`bun run lint`, CI) |
+| Single focus chain on Board & List (`j`/`k`/arrows, `Enter`, `Escape` never leave two focus rings) | `e2e/keyboard-journeys.e2e.ts` (CI Playwright suite) |
+| `⌘K` opens with 0px layout shift across Chromium & WebKit | `e2e/search-dialog-parity.e2e.ts` (CI Playwright suite) |
+| Sync & inbox protocol invariants (outbox, uploads, read/unread marks, offline recovery) | `bun run verify:models --prove-bugs` (TLA+/TLC in CI) |
+| Check live Linear (`raj-chrome`) before UI/keyboard/focus edits & verify visually on `:4747` before finishing | Mandatory workflow rule above (`AGENTS.md`, injected every turn) |
 
 # Sites and servers
 

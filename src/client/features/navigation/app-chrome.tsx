@@ -777,7 +777,7 @@ export const BoardHeader = memo(function BoardHeader() {
               role="status"
               aria-label="Syncing space issues"
               title="Loading remaining issues in the background — active issues are ready to use"
-              className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-line bg-bg/60 px-2 text-[11px] font-medium text-fg-3 tabular-nums"
+              className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-line bg-panel/60 px-2 text-[11px] font-medium text-fg-3 tabular-nums"
             >
               <GridLoader variant="hourglass" size="small" />
               <span>

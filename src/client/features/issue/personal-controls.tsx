@@ -1775,7 +1775,7 @@ export function AddBoard() {
           </div>
 
           {!looksLikeUrl && (
-            <div className="mt-2 overflow-hidden rounded-[6px] border border-line bg-bg/40">
+            <div className="mt-2 overflow-hidden rounded-[6px] border border-line bg-panel/40">
               {loading ? (
                 <div role="status" aria-busy className="p-1">
                   <span className="sr-only">Loading Jira spaces…</span>

@@ -176,9 +176,8 @@ function fitRows(node: HTMLElement, current: number | undefined, floor: number) 
 }
 
 /**
- * Sizes a menu as `k3e` does, by writing its root's min-width (no re-render): as it mounts, as its rows change (a search, rows
- * arriving, the list scrolling new rows in: at once and once more within 150ms, Linear's throttle), and as the window resizes. The
- * Virtualizer places rows absolutely, so the list adds nothing to the menu's width itself, as Linear's `width: var(--row-width)` list.
+ * Writes the menu's min-width at mount, after row mutations, and on window resize. The Virtualizer positions rows absolutely,
+ * so measure each mutation batch before paint to size the menu as soon as its rows appear.
  */
 function useRowWidth(root: RefObject<HTMLDivElement | null>, measured: boolean) {
   useLayoutEffect(() => {
@@ -190,8 +189,7 @@ function useRowWidth(root: RefObject<HTMLDivElement | null>, measured: boolean) 
       current = fitRows(node, current, floor) ?? current;
     };
     measure();
-    const changed = new Throttler(measure, { wait: 150, leading: true, trailing: true });
-    const rows = new MutationObserver(() => changed.maybeExecute());
+    const rows = new MutationObserver(measure);
     rows.observe(node, { childList: true, subtree: true, characterData: true });
     let frame = 0;
     const resized = () => {
@@ -204,7 +202,6 @@ function useRowWidth(root: RefObject<HTMLDivElement | null>, measured: boolean) 
     addEventListener("resize", resized);
     return () => {
       rows.disconnect();
-      changed.cancel();
       cancelAnimationFrame(frame);
       removeEventListener("resize", resized);
     };

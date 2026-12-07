@@ -18,6 +18,55 @@ const pick = async (page: Page, pill: string, item: RegExp) => {
   await page.getByRole("menuitem", { name: item }).click();
 };
 
+test("the Create issue space picker opens at its final size and keeps the draft", async ({ page, app }) => {
+  const spaceName = "Platform engineering and developer experience";
+  await page.route("**/api/boards", async (route) => {
+    const response = await route.fetch();
+    const boards: { id: number; name: string }[] = await response.json();
+    await route.fulfill({ response, json: boards.map((board) => board.id === 2 ? { ...board, name: spaceName } : board) });
+  });
+  await app.seed({ writable: true, sharedBoards: true });
+  await pressC(page);
+  const title = composer(page).getByRole("textbox", { name: "Issue title", exact: true });
+  await title.fill("An existing draft");
+  const trigger = composer(page).getByRole("button", { name: /^Space:/ });
+  const popup = page.getByRole("dialog", { name: "Choose space" });
+  const frames = trigger.evaluate((button) => new Promise<number[][]>((resolve) => {
+    button.addEventListener("click", () => {
+      const samples: number[][] = [];
+      const start = performance.now();
+      const sample = () => {
+        const picker = document.querySelector('[aria-label="Choose space"][role="dialog"]');
+        if (picker) {
+          const style = getComputedStyle(picker);
+          if (style.visibility === "visible" && Number(style.opacity) > 0) {
+            const { x, y, width, height } = picker.getBoundingClientRect();
+            samples.push([x, y, width, height]);
+          }
+        }
+        if (performance.now() - start < 350) requestAnimationFrame(sample);
+        else resolve(samples);
+      };
+      requestAnimationFrame(sample);
+    }, { once: true });
+  }));
+  await trigger.click();
+  const samples = await frames;
+  expect(samples.length).toBeGreaterThan(1);
+  expect(samples.filter((box) => box.some((value, i) => value !== samples.at(-1)?.[i]))).toEqual([]);
+
+  const search = popup.getByRole("textbox", { name: "Choose space" });
+  await expect(search).toBeFocused();
+  await search.fill("developer experience");
+  await expect(popup.getByRole("menuitem")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(popup).toHaveCount(0);
+  await expect(composer(page).getByRole("button", { name: `Space: ${spaceName}` })).toBeVisible();
+  await expect(title).toHaveValue("An existing draft");
+  await expect(composer(page)).toHaveCount(1);
+  expect(await app.jiraWrites()).toEqual([]);
+});
+
 test("16 an issue created with C, with a title, description and status, lands in its column and in Jira", async ({ page, app }) => {
   await app.seed({ writable: true, createSuccess: true });
   await pressC(page);

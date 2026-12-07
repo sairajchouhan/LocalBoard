@@ -615,6 +615,19 @@ function GridListWindow<T>({
         if (row.getAttribute("role") === "row" && row.dataset.key) onRowKeyDown?.(row.dataset.key, event);
         if (!event.isPropagationStopped()) passRowKeysToShortcuts(event);
       }}
+      onMouseDown={(event) => {
+        // React Aria's useSelectableCollection calls preventDefault() on mousedown directly on the
+        // grid container (to stop scrollbar clicks focusing the grid), which also suppresses the
+        // browser's default blur of an unrelated focused control when clicking empty board/list space.
+        if (
+          event.button === 0 &&
+          event.target === list.current &&
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement !== document.body
+        ) {
+          document.activeElement.blur();
+        }
+      }}
     >
       <CollectionRendererContext value={WINDOWED}>
         <WindowContext value={windowed}>

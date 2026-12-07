@@ -219,3 +219,30 @@ test("Tabbing off a focused card clears card selection so two controls never loo
   await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
   await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(0);
 });
+
+test("Clicking empty board column space blurs an unrelated focused top-bar control", async ({ page, app }) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  // Focus a top-bar tab button so it holds DOM focus.
+  const allIssues = page.getByRole("button", { name: "All issues" }).or(page.getByRole("link", { name: "All issues" })).first();
+  await expect(allIssues).toBeVisible();
+  await allIssues.focus();
+  await expect(allIssues).toBeFocused();
+
+  // Click empty space inside the Todo column's VirtualGridList below the cards.
+  const box = (await todoGrid.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+
+  // Matching Linear: clicking empty board space blurs the top-bar button instead of leaving its focus ring stuck.
+  await expect(allIssues).not.toBeFocused();
+
+  // One step past the transition: j -> Enter focuses and opens a single card cleanly.
+  await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
+});

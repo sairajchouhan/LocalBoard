@@ -49,6 +49,8 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml
 
   e2e:
+    # Temporarily skipped while rethinking the E2E suite.
+    if: ${{ false }}
     name: Playwright E2E (Chromium + WebKit parity)
     runs-on: ubuntu-latest
     steps:

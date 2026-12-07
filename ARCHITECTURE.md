@@ -103,6 +103,36 @@ Every `Op` in `src/shared/jira-ops.ts` (plus binary uploads via `/api/issues/:ke
 3. Add it to the exhaustive `ALL_OP_KINDS` inventory in `src/server/write-lifecycle-harness.ts` (TypeScript fails to compile if any `Op["op"]` is omitted).
 4. Run `bun test src/server/write-recovery.test.ts`, `bun run test:writes:explore`, and `bun run verify:models --prove-bugs`.
 
+## Rich-text document integrity contract
+
+Every Jira description and comment passes through `normalizeDocument` (`src/shared/document.ts`) → `toEditorDocument` (`src/client/features/editor/rich-document.ts`) → ProseMirror transactions → `fromEditorDocument` → `descriptionSession` (`src/client/features/issue/description-session.ts`) → `opsFor` (`src/shared/jira-ops.ts`) → `jira-writes.ts`.
+
+### Node, mark, and attribute preservation matrix
+
+| ADF category | Nodes / marks | Preservation status | Notes |
+| --- | --- | --- | --- |
+| **Editable blocks** | `doc`, `paragraph`, `heading`, `bulletList`, `orderedList`, `listItem`, `taskList`, `taskItem`, `codeBlock`, `blockquote`, `panel`, `expand`, `rule`, `table`, `tableRow`, `tableCell`, `tableHeader` | **Editable + extra attrs preserved** | Each node carries `original` (`data` + `hadContent`). Untouched extra attributes (e.g. `table.attrs.layout`, `tableCell.attrs.background`, `colspan`, `rowspan`, `colwidth`, `localId`) survive round-trip. |
+| **Editable inline marks** | `strong`, `em`, `underline`, `strike`, `code`, `link`, `subsup`, `textColor`, `backgroundColor` | **Editable + extra attrs & order preserved** | Mark order is retained via `textMetadata.order`. Extra mark attributes survive via `mark.attrs.original`. `code` excludes formatting marks other than `link` and opaque marks (Jira's schema rule). |
+| **Preserved read-only atoms** | `mention`, `emoji`, `status`, `date`, `inlineCard`, `blockCard`, `embedCard`, `mediaSingle`, `mediaGroup`, `media`, `mediaInline` | **Preserved read-only** | Stored with their full original ADF payload (`original` or `raw`) and emitted unchanged on save. |
+| **Unknown / invalid ADF** | Any unfamiliar node type (e.g. `decisionList`, `nestedExpand`, custom app nodes), any unfamiliar mark (e.g. `annotation`, `alignment`, `indentation`, `border`), extra attributes on known nodes/marks, or invalid nesting | **Preserved opaquely** | Unknown blocks → `opaqueBlock`, unknown inline nodes → `opaqueInline`, unknown marks → `opaqueMark` (on both text and blocks via `BLOCK_MARKS`). Editing around them leaves their exact ADF JSON untouched. |
+
+### Intentional normalization vs. damage
+
+- **Intentional normalization:** key ordering (`sameDocument` canonicalizes object keys), stripping editor-only `mediaBoundary` helper paragraphs, stripping empty `{ type: "text", text: "" }` nodes, omitting `codeBlock.attrs.language: null`, minting missing `localId` on newly created `taskList`/`taskItem`, and swapping temporary local media IDs (`collection: "local"`) to Jira attachment IDs after upload.
+- **Damage (forbidden):** dropping or altering unknown nodes/marks/attributes, reordering table cells, stripping `colspan`/`rowspan`/`colwidth`/`background`, mutating untouched regions when editing one sentence, or discarding formatting-only/media-only drafts or remote conflicts.
+
+### Unchanged semantics, conflict detection, and late media
+
+- **Unchanged:** `sameDocument(a, b)` compares canonicalized ADF JSON. Opening and saving without edits sends nothing.
+- **Conflict detection (client & server):** Both `descriptionSession` (`observe`/`recover`) and `jira-writes.ts` (`descriptionBaseDigest` via `documentDigest`) detect **text, formatting-only, link-only, checkbox-only, table-only, and media-only** remote changes while ignoring mere local→Jira media-ID swaps. On conflict, saves pause and both versions stay recoverable in the editor/history.
+- **Late media:** Media uploads finishing after the editor closes merge into the latest issue description via `descriptionSession.lateMedia()`, unless `discardLateMedia(scope)` marked the draft discarded.
+
+### Adding a new ADF node or mark to the contract and corpus
+
+1. Add its schema spec and conversion in `src/client/features/editor/rich-document.ts` (preserving `original` for extra attributes).
+2. Add a representative fixture to the synthetic ADF corpus in `src/client/features/editor/rich-document.test.ts` with independent preservation expectations.
+3. Run `bun test src/client/features/editor/rich-document.test.ts` and `bun run test:docs:explore` (`DOC_EXPLORE_SEED`, `DOC_EXPLORE_STEPS`).
+
 ## Proving changes
 
 Run `bun test`, `bun run typecheck`, `bun run lint`, and `bun run verify:models --prove-bugs`. Browser journeys run with `bun --bun node_modules/@playwright/test/cli.js test`; use `--project=webkit` for the Desktop renderer subset. The explicit Bun invocation also works on machines whose default Node is too old for Playwright.

@@ -1,5 +1,5 @@
 import { type Full, type FullDescription, type Issue, type CommentState } from "@/shared/issue-model";
-import { descriptionBaseText, textToAdf, type AdfDocument } from "./document";
+import { descriptionBaseText, documentDigest, textToAdf, type AdfDocument } from "./document";
 import { inwardKind, outwardKind } from "./relations";
 import type { IssueComment } from "./comment-thread";
 import { rankOp } from "./board-rank";
@@ -10,6 +10,8 @@ type Fields = {
   description?: FullDescription;
   /** The text the description edit started from; the server refuses the edit when Jira's text has changed since (someone else's edit). */
   descriptionBase?: string;
+  /** Structural digest of the base description so formatting-only and media-only remote changes also trigger a conflict. */
+  descriptionBaseDigest?: string;
   priority?: string | null;
   assignee?: string | null;
   labels?: string[];
@@ -268,7 +270,10 @@ export function opsFor(before: Side, after: Side, issues: Map<string, Issue>): O
   if (after.full && db !== undefined && !same(da, db)) {
     fields.description = db;
     // Unknown on replay after a reload (the base wasn't kept): sent unchecked, as before.
-    if (da !== undefined) fields.descriptionBase = descriptionBaseText(da);
+    if (da !== undefined) {
+      fields.descriptionBase = descriptionBaseText(da);
+      fields.descriptionBaseDigest = documentDigest(da);
+    }
   }
   if (Object.keys(fields).length) ops.push({ op: "fields", fields });
   if (a.status !== b.status) ops.push({ op: "status", status: b.status });
@@ -352,6 +357,9 @@ export function mergeOps(first: Op[], second: Op[]): Op[] {
           // Merged edits started from the first one's text, which is what Jira still has.
           ...(first.descriptionBase !== undefined
             ? { descriptionBase: first.descriptionBase }
+            : {}),
+          ...(first.descriptionBaseDigest !== undefined
+            ? { descriptionBaseDigest: first.descriptionBaseDigest }
             : {}),
           ...(labelEdits ? { labelEdits } : {}),
         },

@@ -359,10 +359,11 @@ function editorMarks(marks: AdfMark[] = []) {
       : []),
   ];
 }
-function nodeToEditor(node: AdfNode, inline = false): EditorNode {
+function nodeToEditor(node: AdfNode, inline = false): EditorNode | null {
   if (MEDIA_TYPES.has(node.type))
     return richSchema.nodes[node.type]!.create({ raw: structuredClone(node) });
-  if (node.type === "text" && node.text) {
+  if (node.type === "text") {
+    if (!node.text) return null;
     const { type, text, marks, ...metadata } = node;
     return richSchema.text(text, [
       ...editorMarks(marks),
@@ -378,7 +379,10 @@ function nodeToEditor(node: AdfNode, inline = false): EditorNode {
   const type = richSchema.nodes[node.type];
   if (type && !["opaqueBlock", "opaqueInline", "text"].includes(node.type)) {
     try {
-      const children = (node.content ?? []).map((c) => nodeToEditor(c, type.inlineContent));
+      const children = (node.content ?? []).flatMap((c) => {
+        const mapped = nodeToEditor(c, type.inlineContent);
+        return mapped ? [mapped] : [];
+      });
       const editorAttrs = { original: originalOf(node), ...node.attrs };
       const converted = type.create(editorAttrs, children, editorMarks(node.marks));
       if (type.validContent(converted.content)) return converted;
@@ -392,12 +396,14 @@ function nodeToEditor(node: AdfNode, inline = false): EditorNode {
 }
 export function toEditorDocument(value: unknown): EditorNode {
   const doc = normalizeDocument(value);
+  const children = (doc.content ?? []).flatMap((n) => {
+    const mapped = nodeToEditor(n);
+    return mapped ? [mapped] : [];
+  });
   return mediaCaretDocument(
     richSchema.nodes.doc!.create(
       { original: originalOf(doc) },
-      doc.content?.length
-        ? doc.content.map((n) => nodeToEditor(n))
-        : richSchema.nodes.paragraph!.create(),
+      children.length ? children : richSchema.nodes.paragraph!.create(),
     ),
   );
 }

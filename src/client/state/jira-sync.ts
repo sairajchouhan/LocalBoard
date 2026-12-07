@@ -93,7 +93,10 @@ async function beforeRecovered(answer: Answer) {
     if (op.op === "fields") {
       const accepted = Object.assign({}, ...submitted.flatMap(old => old.op === "fields" || old.op === "create" ? [old.fields] : []));
       const fields = Object.fromEntries(Object.entries(op.fields).filter(([field, value]) => JSON.stringify(value) !== JSON.stringify(accepted[field])));
-      if (!("description" in fields)) delete fields.descriptionBase;
+      if (!("description" in fields)) {
+        delete fields.descriptionBase;
+        delete fields.descriptionBaseDigest;
+      }
       return Object.keys(fields).length ? [{ op: "fields", fields }] : [];
     }
     return submitted.some(old => JSON.stringify(old) === JSON.stringify(op)) ? [] : [op];

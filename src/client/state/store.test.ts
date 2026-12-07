@@ -2520,7 +2520,14 @@ test("#3: a refused description and Keep mine send the description again, never 
     expect(kinds.filter((kind) => kind === "status")).toHaveLength(1);
     expect(kinds.filter((kind) => kind.includes("label"))).toHaveLength(1);
     expect(sent.at(-1)).toEqual([
-      { op: "fields", fields: { description: doc("mine, edited"), descriptionBase: "theirs" } },
+      {
+        op: "fields",
+        fields: {
+          description: doc("mine, edited"),
+          descriptionBase: "theirs",
+          descriptionBaseDigest: expect.any(String),
+        },
+      },
     ]);
     expect(description).toEqual(doc("mine, edited"));
   } finally {

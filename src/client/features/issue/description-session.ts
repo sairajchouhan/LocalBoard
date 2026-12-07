@@ -1,6 +1,5 @@
-import { adfToText } from "@/client/state/document-text";
 import { createActor, type ActorOptions, type AnyActorLogic } from "xstate";
-import { normalizeDocument, sameDocument, type AdfDocument } from "@/shared/document";
+import { mediaIdSwapOnly, normalizeDocument, sameDocument, type AdfDocument } from "@/shared/document";
 import { autosaveMachine, inspector } from "@/client/state/machines";
 import { DESCRIPTION_CONFLICT } from "@/shared/jira-ops";
 
@@ -36,7 +35,6 @@ export type DescriptionPorts = {
   clock?: ActorOptions<AnyActorLogic>["clock"];
 };
 
-const textOf = (doc: string) => adfToText(JSON.parse(doc || "null"));
 /** The files a document shows, as their attributes (id and size). */
 function mediaKey(node: unknown): string {
   if (!node || typeof node !== "object") return "";
@@ -44,20 +42,7 @@ function mediaKey(node: unknown): string {
   if (type === "media" || type === "mediaInline") return JSON.stringify(attrs);
   return Array.isArray(content) ? content.map(mediaKey).join("") : "";
 }
-/** The ids of the files a document shows. */
-function mediaIds(node: unknown, ids = new Set<string>()) {
-  if (!node || typeof node !== "object") return ids;
-  const { type, attrs, content } = node as { type?: string; attrs?: { id?: unknown }; content?: unknown };
-  if ((type === "media" || type === "mediaInline") && typeof attrs?.id === "string") ids.add(attrs.id);
-  if (Array.isArray(content)) for (const child of content) mediaIds(child, ids);
-  return ids;
-}
 const stringify = (doc: unknown) => JSON.stringify(normalizeDocument(doc as AdfDocument));
-const sameMedia = (a: unknown, b: unknown) => {
-  const one = mediaIds(a),
-    other = mediaIds(b);
-  return one.size === other.size && [...one].every((id) => other.has(id));
-};
 
 /**
  * `key` is the issue's key when the editor opened; it stays the session's key (and draft key) after the issue moves to
@@ -193,11 +178,15 @@ export function descriptionSession(
     observe(stored: string, inside: boolean): boolean {
       opened(stored);
       if (!stored || stored === shown || conflict) return false;
-      if (autosave.getSnapshot().matches("dirty") && textOf(stored) !== textOf(shown ?? "")) {
+      const storedDoc = JSON.parse(stored || "null");
+      const shownDoc = JSON.parse(shown || "null");
+      if (sameDocument(storedDoc, shownDoc)) return false;
+      const isMediaSwap = mediaIdSwapOnly(storedDoc, shownDoc);
+      if (autosave.getSnapshot().matches("dirty") && !isMediaSwap) {
         conflict = true;
         publish();
       } else if (!inside) show(stored);
-      else if (textOf(stored) !== textOf(shown ?? "")) {
+      else if (!isMediaSwap) {
         show(stored);
         return true;
       }
@@ -223,9 +212,10 @@ export function descriptionSession(
         const saved = JSON.parse(raw),
           doc: AdfDocument = saved?.type === "doc" ? saved : saved.doc,
           base: string | undefined = saved?.type === "doc" ? undefined : saved.base;
-        // A file placed is a change too, even when the text is Jira's.
-        if (textOf(JSON.stringify(doc)) === textOf(stored) && sameMedia(doc, JSON.parse(stored || "null"))) forget();
-        else if (held() || (base && textOf(base) !== textOf(stored))) {
+        const storedDoc = JSON.parse(stored || "null");
+        // Only drop a draft when it is structurally identical to Jira's stored document (preserving formatting-only & media-only drafts).
+        if (sameDocument(doc, storedDoc)) forget();
+        else if (held() || (base && !sameDocument(JSON.parse(base), storedDoc) && !mediaIdSwapOnly(JSON.parse(base), storedDoc))) {
           typed = doc;
           if (!held()) conflict = true;
           remount();

@@ -389,7 +389,7 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
             if (queued.key === job.key && !queued.started)
               queued.ops = queued.ops.flatMap((op): Op[] => {
                 if (op.op !== "fields" || op.fields.description === undefined) return [op];
-                const { description: _d, descriptionBase: _b, ...fields } = op.fields;
+                const { description: _d, descriptionBase: _b, descriptionBaseDigest: _bd, ...fields } = op.fields;
                 return Object.keys(fields).length ? [{ op: "fields", fields }] : [];
               });
         answers.set(currentKey(job.key), (answers.get(currentKey(job.key)) ?? 0) + 1);

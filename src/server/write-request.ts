@@ -15,7 +15,7 @@ function fields(value: unknown): value is Extract<Op, { op: "fields" }>["fields"
   if (!object(value)) return false;
   return Object.entries(value).every(([key, v]) => {
     switch (key) {
-      case "summary": case "descriptionBase": case "type": case "status": return typeof v === "string";
+      case "summary": case "descriptionBase": case "descriptionBaseDigest": case "type": case "status": return typeof v === "string";
       case "priority": case "assignee": case "due": case "parent": case "project": return v === null || typeof v === "string";
       case "description": return v === null || typeof v === "string" || document(v);
       case "labels": case "milestones": return texts(v);

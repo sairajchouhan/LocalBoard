@@ -2,7 +2,7 @@ import { JiraError, type JiraRequest } from "./jira";
 import type { createMirror } from "./mirror";
 import type { WriteLedger } from "./write-ledger";
 import { DESCRIPTION_CONFLICT, renameCommentIds, type Op } from "@/shared/jira-ops";
-import { descriptionBases } from "@/shared/document";
+import { descriptionBases, documentDigest } from "@/shared/document";
 import { inwardKind, jiraLinkType, LINEAR_TYPES } from "@/shared/relations";
 import { TITLE_MAX, TITLE_TOO_LONG } from "@/shared/issue-title";
 import { defaultIssueType } from "@/shared/issue-properties";
@@ -463,7 +463,7 @@ export function createJiraWrites({
           throw new UserError("Jira's API cannot move an issue to another project.");
         // Jira refuses to clear a saved issue's priority; refuse here, before any write, whatever the client sent (R3 G10).
         if (op.fields.priority === null) throw new UserError(PRIORITY_REQUIRED);
-        const { labelEdits, descriptionBase, ...rest } = op.fields,
+        const { labelEdits, descriptionBase, descriptionBaseDigest, ...rest } = op.fields,
           fields = fieldPayload(rest, estimates);
         let edits = labelEdits;
         let observed: Record<string, unknown> | undefined;
@@ -479,11 +479,13 @@ export function createJiraWrites({
           if (!Object.keys(fields).length && !edits?.add.length && !edits?.remove.length) return;
         }
         // An already-applied replay is settled above, before comparing its old description base.
-        if (descriptionBase !== undefined && Object.hasOwn(fields, "description")) {
+        if ((descriptionBase !== undefined || descriptionBaseDigest !== undefined) && Object.hasOwn(fields, "description")) {
           const current = observed?.description ?? (await jira(`${at(key)}?fields=description`)).fields?.description,
             squash = (text: string) => text.replace(/\s+/g, " ").trim();
-          // Bases are compared as text, not ADF: Jira rewrites ADF it stores. Any form a build may have sent counts (#2).
-          if (!descriptionBases(current).some((text) => squash(text) === squash(descriptionBase)))
+          if (descriptionBase !== undefined && !descriptionBases(current).some((text) => squash(text) === squash(descriptionBase)))
+            throw new UserError(DESCRIPTION_CONFLICT);
+          // Structural digest catches formatting-only, link-only, table-only, and media-only remote changes.
+          if (descriptionBaseDigest !== undefined && current && typeof current === "object" && documentDigest(current) !== descriptionBaseDigest)
             throw new UserError(DESCRIPTION_CONFLICT);
         }
         // Single adds and removes, so labels someone else added meanwhile survive.

@@ -137,6 +137,47 @@ export function adfToText(node: any, details?: (url: string) => SmartLinkDetails
   );
 }
 
+/** Canonical structural shape of an ADF node, stripping only non-semantic Jira noise (version, localId, __* keys)
+ *  while preserving every node type, mark, link href, media id/collection, table colspan/rowspan, and unknown attrs. */
+function structuralShape(value: unknown, stripMediaIds = false): unknown {
+  if (Array.isArray(value)) {
+    const items = value
+      .map((child) => structuralShape(child, stripMediaIds))
+      .filter((child) => child !== undefined);
+    return items.length ? items : undefined;
+  }
+  if (!value || typeof value !== "object") return value ?? undefined;
+  const obj = value as Record<string, unknown>;
+  const isMedia = obj.type === "media" || obj.type === "mediaInline";
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(obj).sort()) {
+    if (key === "localId" || key === "version" || key.startsWith("__")) continue;
+    if (stripMediaIds && isMedia && key === "attrs" && obj.attrs && typeof obj.attrs === "object") {
+      const { id: _id, collection: _col, ...restAttrs } = obj.attrs as Record<string, unknown>;
+      const shaped = structuralShape(restAttrs, stripMediaIds);
+      if (shaped !== undefined) out[key] = shaped;
+      continue;
+    }
+    const shaped = structuralShape(obj[key], stripMediaIds);
+    if (shaped !== undefined && !(typeof shaped === "object" && !Array.isArray(shaped) && !Object.keys(shaped as object).length)) {
+      out[key] = shaped;
+    }
+  }
+  return out;
+}
+
+/** Wire-stable structural digest of a description for detecting formatting-only and media-only remote conflicts. */
+export const documentDigest = (node: unknown): string =>
+  JSON.stringify(structuralShape(normalizeDocument(node), false));
+
+/** Whether two descriptions differ ONLY by temporary local→Jira media id/collection swaps (same structure & media count). */
+export function mediaIdSwapOnly(a: unknown, b: unknown): boolean {
+  const docA = normalizeDocument(a);
+  const docB = normalizeDocument(b);
+  if (sameDocument(docA, docB)) return false;
+  return JSON.stringify(structuralShape(docA, true)) === JSON.stringify(structuralShape(docB, true));
+}
+
 export const descriptionBaseText = (node: unknown): string =>
   plainText(node, (card) => String(card.attrs?.url ?? ""));
 

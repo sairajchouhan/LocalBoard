@@ -1,3 +1,6 @@
+#[cfg(target_os = "macos")]
+mod macos_notifications;
+
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -257,10 +260,10 @@ async fn desktop_install_update(app: tauri::AppHandle) -> Result<(), String> {
     app.restart();
 }
 
-/// Shows a native macOS notification for the page. `payload` is what a click opens: `{ item }` for an issue in the
+/// Shows a native OS notification for the page. `payload` is what a click opens: `{ item }` for an issue in the
 /// app, or `{ target }` for a Jira link the app does not mirror.
 #[tauri::command]
-fn desktop_notify(
+async fn desktop_notify(
     app: tauri::AppHandle,
     state: tauri::State<'_, NotificationState>,
     title: String,
@@ -280,6 +283,18 @@ fn desktop_notify(
         }
         payloads.insert(id, payload);
     }
+    let title = if app.config().identifier.ends_with(".dev") && title == "LocalBoard" {
+        "LocalBoard Dev".to_string()
+    } else {
+        title
+    };
+    #[cfg(target_os = "macos")]
+    {
+        if macos_notifications::is_bundled_app() {
+            let req_id = format!("lb-{id}");
+            return macos_notifications::show_notification(&req_id, &title, &body).await;
+        }
+    }
     app.notification()
         .builder()
         .id(id)
@@ -287,6 +302,43 @@ fn desktop_notify(
         .body(body)
         .show()
         .map_err(|error| error.to_string())
+}
+
+fn handle_notification_click(app: &tauri::AppHandle, id: i32) {
+    let payload = app
+        .state::<NotificationState>()
+        .payloads
+        .lock()
+        .ok()
+        .and_then(|mut payloads| payloads.remove(&id));
+    // A click with no payload (e.g. a test or confirmation banner) still brings the app forward.
+    let Some(payload) = payload else {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.unminimize();
+            let _ = window.set_focus();
+        }
+        return;
+    };
+    // Only an absolute http(s) link ever leaves the app; anything else is ignored.
+    if let Some(target) = payload.get("target").and_then(Value::as_str) {
+        if is_external_http_url(target) {
+            let _ = app.opener().open_url(target, None::<&str>);
+        }
+        return;
+    }
+    // An in-app item: show and focus the window, then let the page open the exact issue/comment.
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        if payload.get("item").is_some() {
+            let arg = embed_js_json(&payload);
+            let _ = window.eval(format!(
+                "window.__localboardOpenPush && window.__localboardOpenPush(JSON.parse(\"{arg}\"))"
+            ));
+        }
+    }
 }
 
 fn is_local_app_url(url: &Url, allowed_origin: &Option<String>) -> bool {
@@ -391,6 +443,17 @@ pub fn run() {
 
             // A click on a native notification opens the issue at its comment in the app, or the Jira page when the
             // app does not mirror that issue, exactly as a click on the browser notification does.
+            #[cfg(target_os = "macos")]
+            {
+                let click_handle = app.handle().clone();
+                macos_notifications::init(app.handle(), move |req_id| {
+                    let id = req_id
+                        .strip_prefix("lb-")
+                        .and_then(|s| s.parse::<i32>().ok())
+                        .unwrap_or(-1);
+                    handle_notification_click(&click_handle, id);
+                });
+            }
             let notification_handle = app.handle().clone();
             let _ = app.notification().on_action(move |performed| {
                 if performed.action_id() != "tap" {
@@ -399,38 +462,7 @@ pub fn run() {
                 let Some(notification) = performed.notification() else {
                     return;
                 };
-                let payload = notification_handle
-                    .state::<NotificationState>()
-                    .payloads
-                    .lock()
-                    .ok()
-                    .and_then(|mut payloads| payloads.remove(&notification.id()));
-                // A click with no payload (e.g. a test or confirmation banner) still brings the app forward.
-                let Some(payload) = payload else {
-                    if let Some(window) = notification_handle.get_webview_window("main") {
-                        let _ = window.show();
-                        let _ = window.set_focus();
-                    }
-                    return;
-                };
-                // Only an absolute http(s) link ever leaves the app; anything else is ignored.
-                if let Some(target) = payload.get("target").and_then(Value::as_str) {
-                    if is_external_http_url(target) {
-                        let _ = notification_handle.opener().open_url(target, None::<&str>);
-                    }
-                    return;
-                }
-                // An in-app item: show and focus the window, then let the page open the exact issue/comment.
-                if let Some(window) = notification_handle.get_webview_window("main") {
-                    let _ = window.show();
-                    let _ = window.set_focus();
-                    if payload.get("item").is_some() {
-                        let arg = embed_js_json(&payload);
-                        let _ = window.eval(format!(
-                            "window.__localboardOpenPush && window.__localboardOpenPush(JSON.parse(\"{arg}\"))"
-                        ));
-                    }
-                }
+                handle_notification_click(&notification_handle, notification.id());
             });
 
             let nav_handle = app.handle().clone();
@@ -445,6 +477,11 @@ pub fn run() {
                 .inner_size(1440.0, 900.0)
                 .min_inner_size(960.0, 600.0)
                 .initialization_script(DESKTOP_INIT_SCRIPT)
+                .initialization_script(if is_dev_app {
+                    r#"document.documentElement.dataset.desktopEnv = "dev";"#
+                } else {
+                    r#"document.documentElement.dataset.desktopEnv = "prod";"#
+                })
                 .on_navigation(move |url| {
                     let allowed = nav_origin.lock().ok().and_then(|g| g.clone());
                     if is_local_app_url(url, &allowed) {

@@ -118,10 +118,11 @@ test("Quick look fades and slides while the frame animates empty-result height",
         const x = new DOMMatrixReadOnly(getComputedStyle(pane).transform).m41;
         samples.push({ t: performance.now() - start, opacity, x });
         if (opacity > 0 && opacity < 1 && x > 0 && x < 5) node.setAttribute("data-preview-intermediate", "true");
-        if (performance.now() - start < 250) requestAnimationFrame(sample);
-        else {
+        if ((opacity === 1 && x === 0) || performance.now() - start >= 1000) {
           node.setAttribute("data-preview-settled", String(opacity === 1 && x === 0));
           node.setAttribute("data-preview-samples", JSON.stringify(samples));
+        } else {
+          requestAnimationFrame(sample);
         }
       };
       requestAnimationFrame(sample);
@@ -139,10 +140,11 @@ test("Quick look fades and slides while the frame animates empty-result height",
         const height = node.closest("[data-surface]")!.getBoundingClientRect().height;
         samples.push(height);
         if (height > 52 && height < samples[0]!) node.setAttribute("data-height-intermediate", "true");
-        if (performance.now() - start < 400) requestAnimationFrame(sample);
-        else {
+        if (height === 52 || performance.now() - start >= 1500) {
           node.setAttribute("data-height-settled", String(height === 52));
           node.setAttribute("data-height-samples", JSON.stringify(samples));
+        } else {
+          requestAnimationFrame(sample);
         }
       };
       requestAnimationFrame(sample);

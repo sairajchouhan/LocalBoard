@@ -212,4 +212,10 @@ test("Tabbing off a focused card clears card selection so two controls never loo
   await page.keyboard.press("j");
   await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
   await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+
+  // Clicking empty board space clears selection and focus (matching Linear).
+  const box = (await todoGrid.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 4);
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(0);
 });

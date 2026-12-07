@@ -506,8 +506,19 @@ export const BoardView = memo(function BoardView({
         navigate({ selected: null });
       }
     };
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.button !== 0) return;
+      if (get().panel || get().overlay || get().toolbar || actionMenuOpen()) return;
+      const el = event.target instanceof Element ? event.target : null;
+      if (!el || el.closest('[role="row"][data-key],[role="dialog"],[role="menu"],[role="alertdialog"]')) return;
+      if (get().selected !== null) navigate({ selected: null });
+    };
     document.addEventListener("focusin", onFocusIn, true);
-    return () => document.removeEventListener("focusin", onFocusIn, true);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
   }, [active, panelOpen]);
 
   const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows });

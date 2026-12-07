@@ -6,7 +6,7 @@
  * - Confluence Page Created & Shared: lead excerpt, H2 outline chips, [NEEDS INPUT] detector, sibling-page bundles, share note
  * - Jira Status / Field Changes / Mentions / Reactions / Comment Edits: net-change milestone cards, field-diff tables, answered/live triage, word diffs
  */
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/client/components/button";
 import { GridLoader } from "@/client/components/loader";
 import { Text } from "@/client/components/text";
@@ -24,9 +24,7 @@ import {
   type StateTone,
 } from "@/shared/inbox-context";
 import { notificationSource, type InboxItem } from "@/shared/inbox-model";
-import type { Issue } from "@/shared/issue-model";
-import { mergeJiraContexts } from "@/shared/inbox-jira-context";
-import { rowJiraContext, useInboxContext } from "./inbox-context-query";
+import { useInboxContext } from "./inbox-context-query";
 
 const TONE_CLASS: Record<StateTone, string> = {
   ok: "border-emerald-500/30 bg-emerald-500/12 text-emerald-700 dark:text-emerald-400",
@@ -764,21 +762,6 @@ export function InboxRichPane({
       <ConfluenceAiRunsSection runs={ctx.aiRuns} />
       <ConfluenceFooterRepliesSection threads={ctx.footerThreads} />
       <ConfluenceOutlineSection ctx={ctx} siblingPages={siblingPages} />
-    </div>
-  );
-}
-
-/** The notification's context above a mirrored Jira issue opened from Inbox. It paints from the row and the mirror (the
- *  status, the move, the mention, the comment) and the read only fills it in, so the issue below never moves: the card is
- *  mounted from the pane's first frame, a reminder (which has no notification context) aside. */
-export function InboxMirroredBanner({ row, issue }: { row: InboxItem | undefined; issue?: Issue }) {
-  const { data: ctx } = useInboxContext(row);
-  const base = useMemo(() => (row ? rowJiraContext(row, issue) : undefined), [row, issue]);
-  if (!row || !row.key || !base || row.kind === "reminder") return null;
-  const enriched = ctx?.kind === "jira" && ctx.key === row.key ? ctx : undefined;
-  return (
-    <div className="shrink-0 px-4">
-      <JiraRichCard ctx={enriched ? mergeJiraContexts(base, enriched) : base} />
     </div>
   );
 }

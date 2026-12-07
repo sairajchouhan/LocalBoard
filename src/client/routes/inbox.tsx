@@ -21,7 +21,7 @@ import { Icon, PriorityIcon, StatusIcon, TypeDot, type IconName } from "@/client
 import { FILTER_FIELDS, filterOperator, withOperator, withoutFilter, describe, emptyInbox, groupSummary, rowLabel, feedCategory, hasFilters, missingIssueNote, needsWholeFeed, notificationSource, shortAgo, statusChange, type FilterField, type InboxItem, type InboxView, snoozeMarks, type SnoozeMarks } from "@/shared/inbox-model";
 import { CommentCard, InboxGroupUpdates } from "@/client/features/inbox/inbox-group";
 import { NoteSentence } from "@/client/features/inbox/note-sentence";
-import { InboxMirroredBanner, InboxRichPane } from "@/client/features/inbox/inbox-rich-pane";
+import { InboxRichPane } from "@/client/features/inbox/inbox-rich-pane";
 import { rememberCommentBody } from "@/client/features/inbox/inbox-context-query";
 import { findSiblingPageBundles, isThirdPartyAssignment } from "@/shared/inbox-context";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "@/client/features/time-options/time-option-rows";
@@ -1163,7 +1163,6 @@ function InboxIssueActions() {
  *  address opened in its pane (tree.tsx `InboxHost`). */
 export function InboxScreen() {
   const open = useStore((s) => (s.panel && s.selected ? s.issues.get(s.selected) : undefined));
-  const selectedRow = useSelectedRow();
   const activity = useRouterState({
     select: (state) => state.location.pathname === "/inbox" &&
       new URLSearchParams(state.location.searchStr).get("activity") === "1",
@@ -1177,7 +1176,6 @@ export function InboxScreen() {
           key={firstKey(open.key)}
           issue={open}
           notificationActions={<InboxIssueActions />}
-          notificationBanner={<InboxMirroredBanner row={selectedRow} issue={open} />}
         />
       ) : (
         <InboxPane />
@@ -1262,7 +1260,7 @@ export function InboxNotification({ row }: { row: InboxItem }) {
   const { rows } = useInboxOrder();
   const siblingPages = findSiblingPageBundles(rows).get(row.id) ?? [];
   return (
-    <div className="mx-auto w-full max-w-[680px] p-8">
+    <div className="w-full max-w-[820px] px-8 py-7" data-inbox-notification-pane>
       <Text as="h1" variant="title2">
         {row.title}
       </Text>

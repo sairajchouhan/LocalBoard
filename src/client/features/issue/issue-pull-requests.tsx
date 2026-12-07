@@ -21,13 +21,45 @@ import { PullRequestCard, pullRequestActions } from "./card-badges";
 import { usePullRequests } from "@/client/state/pull-requests";
 import { IssueDetailsSection, ShowMoreToggle } from "./issue-details-section";
 
-/** Linear's "Diffs" section (`Cg`): nothing until the issue has a pull request. The list is the one the issue's badge, card and menu
- *  read (Jira's development panel and GitHub), read when the issue opens if Jira counts any. */
+/** Linear's "Diffs" section (`Cg`): nothing until the issue has a pull request. When the mirror already knows `prCount > 0`
+ *  while `/pull-requests` is still loading, reserves the exact `ui-property-trigger` row heights so `Properties` below never shifts. */
 export function IssueDiffs({ issue }: { issue: Issue }) {
   const linked = linkedPullRequestEntries(issue);
-  const { data } = usePullRequests(issue, !!issue.prCount || linked.length > 0);
+  const expected = issue.prCount ?? 0;
+  const { data, isPending } = usePullRequests(issue, expected > 0 || linked.length > 0);
   const prs = reconcilePullRequests({ server: data, fallback: linked });
-  if (!prs.length) return null;
+  if (!prs.length) {
+    if (!expected || !isPending) return null;
+    const rows = Math.min(expected, 3);
+    const more = expected - rows;
+    return (
+      <IssueDetailsSection name="Diffs">
+        <div className="w-full" data-pull-requests-loading>
+          <div className="flex w-full flex-col gap-1">
+            {Array.from({ length: rows }, (_, i) => (
+              <div key={i} className="issue-pull-request-row">
+                <span className="ui-property-trigger pointer-events-none" data-state="empty">
+                  <PullRequestStatusIcon status={i === 0 ? (issue.prStatus ?? "open") : "open"} size={16} />
+                  {i === 0 && issue.prNumber ? (
+                    <Text variant="smallPlus" color="muted" wrap="truncate" className="issue-pull-request-title">
+                      {issue.prNumber}
+                    </Text>
+                  ) : (
+                    <span className="h-3 w-32 animate-pulse rounded bg-fg-3/15" aria-hidden />
+                  )}
+                </span>
+              </div>
+            ))}
+          </div>
+          {more > 0 && (
+            <ShowMoreToggle expanded={false} onToggle={() => {}}>
+              {`Show ${more} more`}
+            </ShowMoreToggle>
+          )}
+        </div>
+      </IssueDetailsSection>
+    );
+  }
   return (
     <IssueDetailsSection name="Diffs">
       <PullRequestList key={issue.key} prs={issuePullRequestOrder(prs)} collapseKey={`issue-diffs-${issue.key}`} />

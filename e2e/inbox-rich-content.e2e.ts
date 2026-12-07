@@ -179,8 +179,10 @@ test("rich inbox content renders Confluence section diffs, inline Q&A sweep, AI 
   await expect(confRow).toContainText("· cc you");
   const textBeforeClick = await confRow.innerText();
 
-  // 2. Selecting the Confluence page renders the rich right pane WITHOUT mutating the left-sidebar row
+  // 2. Selecting the Confluence page renders the rich right pane left-aligned WITHOUT mutating the left-sidebar row
   await confRow.click();
+  const confPane = page.locator("[data-inbox-notification-pane]");
+  await expect(confPane).toBeVisible();
   await expect(page.locator("[data-inbox-confluence-diff]")).toContainText("§ Requirements");
   await expect(page.locator("[data-inbox-confluence-diff]")).toContainText("R8. Every preview iframe loads only an http or https src.");
   await expect(page.locator("[data-inbox-confluence-diff]")).toContainText("[IN REVIEW] #693");
@@ -188,10 +190,13 @@ test("rich inbox content renders Confluence section diffs, inline Q&A sweep, AI 
   await expect(page.locator("[data-inbox-inline-sweep]")).toContainText("Mentions you");
   await expect(page.locator("[data-inbox-ai-runs]")).toContainText("FIX-900");
   expect(await confRow.innerText()).toBe(textBeforeClick);
+  const inboxBox = (await page.getByRole("region", { name: "Inbox" }).boundingBox())!;
+  const confBox = (await confPane.boundingBox())!;
+  // Left-aligned inside the right pane (no mx-auto centering gap).
+  expect(confBox.x - (inboxBox.x + inboxBox.width)).toBeLessThan(20);
 
-  // 3. Selecting a mirrored Jira issue renders the compact Jira milestone banner above the issue body
+  // 3. Selecting a mirrored Jira issue opens the clean Linear-style Issue view with no custom banner above the title
   await page.getByRole("region", { name: "Inbox" }).getByRole("link", { name: /TEST-1 / }).click();
-  await expect(page.locator("[data-inbox-jira-context]")).toContainText("Ready to Deploy · PR merged");
-  await expect(page.locator("[data-inbox-jira-context]")).toContainText("#3038 merged");
-  await expect(page.locator("[data-inbox-jira-context]")).toContainText("+ TEST-99");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
+  await expect(page.locator("[data-inbox-jira-context]")).toHaveCount(0);
 });

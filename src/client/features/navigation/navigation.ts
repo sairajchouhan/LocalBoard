@@ -3,7 +3,7 @@
  * screen and the preference it changes, and the place (what an address names) each screen shows. app-navigation.ts
  * applies the result to the store, the ui machine and the router; nothing here touches the browser, so tests run it directly.
  */
-import { defaultPreferences, type Display, type FilterGroup, type Preferences, type Scope } from "@/shared/view-model";
+import { defaultPreferences, type Display, type DisplayDefault, type FilterGroup, type Preferences, type Scope } from "@/shared/view-model";
 import { decodeOverlay, emptyOverlay, encodeOverlay, type SavedView, type ViewDraft } from "@/shared/saved-view-model";
 import type { View } from "@/client/state/store";
 import type { PersonTab } from "@/shared/people";
@@ -102,7 +102,7 @@ export type NavigationData = {
   preferences: Record<number, Preferences>;
   /** Each page's temporary filter, by `pageKey`. */
   pageFilters: PageFilters;
-  defaults: Record<number, Display>;
+  defaults: Record<number, DisplayDefault>;
   boards: { id: number }[];
   /** The mirrored issue a key names, following Jira's renames. */
   issue: (key: string) => { key: string; boards: number[] } | undefined;
@@ -157,7 +157,7 @@ function openInOf(s: Screen, data: NavigationData): View {
   const own = (s.editorDraft ?? data.savedViews.find((v) => v.id === s.activeViewId))?.display.openIn;
   if (own) return own;
   const board = isMyIssues(s) ? 0 : s.board;
-  return data.preferences[board]?.display.openIn ?? data.defaults[board]?.openIn ?? "side";
+  return data.preferences[board]?.display.openIn ?? data.defaults[board]?.display.openIn ?? "side";
 }
 /** The list a screen shows, as far as how it opens issues goes. */
 const listKey = (s: Screen) =>

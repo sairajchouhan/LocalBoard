@@ -14,7 +14,7 @@ import { navigate, setOverlay, setViewDraft } from "@/client/features/navigation
 import { savedViewData, viewError } from "./saved-views";
 import { saveDefaults } from "@/client/state/browser-preferences";
 import {
-  defaultDisplay,
+  defaultDisplayBaseline,
   defaultPreferences,
   hasContentFilter,
   hasEstimates,
@@ -23,6 +23,7 @@ import {
   storedGroupOrder,
   updateFilter,
   type Display,
+  type DisplayDefault,
   type FilterGroup,
   type Preferences,
   type Rule,
@@ -87,8 +88,10 @@ export function setDisplay(board: number, patch: Partial<Display>) {
 }
 /** Linear's Reset: back to the display saved as this browser's default for the board, else the app's, dropping the hidden
  *  groups and group order with it (resetDisplayPreferences). */
-export const resetDisplay = (board: number) =>
-  write(board, resetDisplayPreferences(get().defaults[board] ?? defaultDisplay()));
+export const resetDisplay = (board: number) => {
+  const s = get();
+  write(board, resetDisplayPreferences(s.defaults[boardPreferenceKey(s, board)] ?? defaultDisplayBaseline()));
+};
 
 /** Hidden and collapsed groups, and the group order, belong to the current column grouping. */
 const grouped = (board: number, key: "hidden" | "collapsed" | "order", change: (ids: string[]) => string[]) => {
@@ -112,16 +115,25 @@ export const toggleCollapsed = (board: number, groups: string[]) =>
 /** Every group in `groups` takes the opposite of `ref`'s state (Linear's toggle-all, `collapseAllFrom`). */
 export const toggleAllCollapsed = (board: number, groups: string[], ref: string) =>
   grouped(board, "collapsed", (ids) => collapseAllFrom(ids, groups, ref));
-/** "Save as default": the board's display becomes its default in this browser. Not while a view is open. */
-export async function saveDefault(board: number) {
-  if (get().activeViewId) return;
-  const display = viewSettings(board).display;
+/** "Save my default": the board's (or My issues') display, hidden groups, and group order become its default in this browser. Not while a view is open. */
+export async function saveDefault(board: number): Promise<boolean> {
+  const s = get();
+  if (s.activeViewId) return false;
+  const key = boardPreferenceKey(s, board);
+  const { display, hidden, order } = viewSettings(board, s);
+  const next: DisplayDefault = {
+    display: structuredClone(display),
+    hidden: structuredClone(hidden),
+    order: structuredClone(order),
+  };
   try {
-    const defaults = { ...get().defaults, [board]: structuredClone(display) };
+    const defaults = { ...s.defaults, [key]: next };
     saveDefaults(defaults);
     set({ defaults, perf: "Saved your default in this browser" });
+    return true;
   } catch {
     set({ perf: "Could not save your default in this browser" });
+    return false;
   }
 }
 

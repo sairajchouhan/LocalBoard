@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { ConfirmDialog } from "@/client/components/dialog";
 import { MenuSurface, POPOVER_SURFACE, Popover } from "@/client/components/menu-surface";
 import { dateValueLabel, plural, PropertyFilter, useChoiceLabels, useChoicesAmong } from "@/client/features/filters/property-filter";
 import { Menu } from "@/client/components/menu";
@@ -33,10 +34,10 @@ import { hotkeyOf } from "@/client/features/navigation/shortcuts";
 import { shortcutTitle, type Keys } from "@/client/components/keycap";
 import { GROUPING_ACTION, ORDERING_ACTION, estimateChoices, groupingOptions, orderingOptions } from "./view-choices";
 import { shortDate } from "@/client/lib/due-date";
-import { ME, timed, useStore } from "@/client/state/store";
+import { boardPreferenceKey, ME, timed, useStore } from "@/client/state/store";
 import {
   canOrderGroups,
-  defaultDisplay,
+  defaultDisplayBaseline,
   defaultPreferences,
   hasDisplayChanges,
   sameDisplay,
@@ -155,10 +156,24 @@ export function BoardControls({ board }: { board: Board }) {
   const toolbar = useStore((s) => s.toolbar);
   const preferences = useViewSettings(board.id);
   const displayChanged = useDisplayChanged(board.id);
+  const [confirmSaveDefault, setConfirmSaveDefault] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
   const filterRef = useRef<HTMLButtonElement>(null);
   const displayRef = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const count = filterCount(preferences.filters);
+  const handleConfirmSaveDefault = async () => {
+    setSavingDefault(true);
+    const ok = await saveDefault(board.id);
+    setSavingDefault(false);
+    setConfirmSaveDefault(false);
+    if (ok) {
+      closeToolbar();
+      showNotification({ text: "Saved display options as default" });
+    } else {
+      showNotification({ text: "Could not save your default in this browser" });
+    }
+  };
   return (
     <>
       <AddFilterButton
@@ -191,8 +206,19 @@ export function BoardControls({ board }: { board: Board }) {
       </IconButton>
       {toolbar === "display" && (
         <ViewOptions.Popover label="Display options" trigger={displayRef} close={closeToolbar}>
-          <DisplayMenu board={board} />
+          <DisplayMenu board={board} onRequestSaveDefault={() => setConfirmSaveDefault(true)} />
         </ViewOptions.Popover>
+      )}
+      {confirmSaveDefault && (
+        <ConfirmDialog
+          title="Save display options for this view?"
+          description="Saving this configuration will make it your default for this view in this browser."
+          confirmLabel={savingDefault ? "Saving…" : "Save"}
+          confirmDisabled={savingDefault}
+          tone="primary"
+          onConfirm={() => void handleConfirmSaveDefault()}
+          close={() => setConfirmSaveDefault(false)}
+        />
       )}
       {toolbar === "advanced" && (
         <Popover trigger={filterRef} placement="bottom-right" popup={popup} close={closeToolbar}>
@@ -208,10 +234,10 @@ export function BoardControls({ board }: { board: Board }) {
 function useDisplayChanged(boardId: Board["id"]) {
   const view = useActiveView();
   const settings = useViewSettings(boardId);
-  const savedDefault = useStore((s) => s.defaults[boardId]);
+  const savedDefault = useStore((s) => s.defaults[boardPreferenceKey(s, boardId)]);
   return view
     ? !sameDisplay(settings.display, view.display)
-    : hasDisplayChanges(settings, savedDefault ?? defaultDisplay());
+    : hasDisplayChanges(settings, savedDefault ?? defaultDisplayBaseline());
 }
 
 const LAYOUTS = [
@@ -244,21 +270,30 @@ const OPEN_IN = [
  * then the layout's options, each a Content section, with the footer only while the display differs from its default.
  * Group ordering opens its page in place of these sections; Back returns to them, with focus on its button again.
  */
-function DisplayMenu({ board }: { board: Board }) {
+function DisplayMenu({ board, onRequestSaveDefault }: { board: Board; onRequestSaveDefault: () => void }) {
   const [page, setPage] = useState<"options" | "group-ordering" | "back">("options");
   const { display: d } = useViewSettings(board.id);
   if (page === "group-ordering")
     return <GroupOrdering board={board.id} by={d.columns} onBack={() => setPage("back")} />;
-  return <DisplayOptions board={board} openGroupOrdering={() => setPage("group-ordering")} returned={page === "back"} />;
+  return (
+    <DisplayOptions
+      board={board}
+      openGroupOrdering={() => setPage("group-ordering")}
+      onRequestSaveDefault={onRequestSaveDefault}
+      returned={page === "back"}
+    />
+  );
 }
 
 function DisplayOptions({
   board,
   openGroupOrdering,
+  onRequestSaveDefault,
   returned,
 }: {
   board: Board;
   openGroupOrdering: () => void;
+  onRequestSaveDefault: () => void;
   /** Back from Group ordering: its button takes focus again. */
   returned: boolean;
 }) {
@@ -266,7 +301,6 @@ function DisplayOptions({
   // Saved views and the view editor own their display, so the board-default footer stays out (Linear).
   const inView = useStore((s) => !!s.activeViewId || !!s.editorDraft);
   const changed = useDisplayChanged(board.id);
-  const [saving, setSaving] = useState(false);
   const patch = (p: Partial<Display>) => timed("display", () => setDisplay(board.id, p));
   const isBoard = d.layout === "board";
   const estimates = useBoardHasEstimates(board.id);
@@ -363,15 +397,10 @@ function DisplayOptions({
           <Button
             variant="borderless"
             size="small"
-            disabled={saving}
             title="Save your view as your default in this browser"
-            onClick={async () => {
-              setSaving(true);
-              await saveDefault(board.id);
-              setSaving(false);
-            }}
+            onClick={onRequestSaveDefault}
           >
-            <span className="ui-vo-footer-link">{saving ? "Saving…" : "Save my default"}</span>
+            <span className="ui-vo-footer-link">Save my default</span>
           </Button>
         </ViewOptions.Footer>
       )}

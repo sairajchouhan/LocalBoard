@@ -4,7 +4,7 @@ import type { User, Issue, Board, Full, IssueDraft, JiraOptions } from "@/shared
 import { issueStatus, knownPeople } from "@/shared/board-catalog";
 import { boardFor } from "@/shared/board-membership";
 import { useMemo, useSyncExternalStore } from "react";
-import { defaultPreferences, type Display, type FilterGroup, type Preferences } from "@/shared/view-model";
+import { defaultPreferences, type DisplayDefault, type FilterGroup, type Preferences } from "@/shared/view-model";
 import type { UiContext } from "./machines";
 import type { DeleteConfirmation } from "./inbox-store";
 import type { ViewGroups } from "@/client/features/views/view-groups";
@@ -101,7 +101,7 @@ export type State = {
   overlay: Overlay;
   perf: string;
   preferences: Record<number, Preferences>;
-  defaults: Record<number, Display>;
+  defaults: Record<number, DisplayDefault>;
   toolbar: "display" | "filter" | "add-filter" | "advanced" | null;
   propertySync: PropertyProgress;
   searchTextStatus: "idle" | "loading" | "ready" | "unavailable";

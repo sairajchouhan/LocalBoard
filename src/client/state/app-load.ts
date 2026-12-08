@@ -40,7 +40,7 @@ import { mergeBootRemainder, resetLocalEdits, savedChanges } from "./local-edits
 import { navigate, startNavigation, ui, refreshSavedViews } from "@/client/features/navigation/app-navigation";
 import { liveFavorites } from "@/client/features/navigation/favorites";
 import { savedViewData, viewError } from "@/client/features/views/saved-views";
-import { defaultPreferences, parsePreferences } from "@/shared/view-model";
+import { defaultPreferences, parseDisplayDefault } from "@/shared/view-model";
 import { createActor, fromPromise, waitFor } from "xstate";
 import { appMachine, inspector, StillSyncing } from "./machines";
 import { syncProgress } from "./sync-problem";
@@ -154,10 +154,13 @@ async function loadApplication() {
     pageFilters = savedPageFilters();
   for (const b of boards)
     if (!preferences[b.id]) {
-      const display = parsePreferences({ display: defaults[b.id] }).display;
-      if (!defaults[b.id]) display.openIn = savedOpenIn();
-      preferences[b.id] = { ...defaultPreferences(), display };
+      const saved = parseDisplayDefault(defaults[b.id]);
+      if (!defaults[b.id]) saved.display.openIn = savedOpenIn();
+      preferences[b.id] = { ...defaultPreferences(), ...saved };
     }
+  if (!preferences[0] && defaults[0]) {
+    preferences[0] = { ...defaultPreferences(), ...parseDisplayDefault(defaults[0]) };
+  }
   const last = savedBoard();
   const lastVisited = savedLastVisited();
   const fallbackBoard = boards.some((b) => b.id === last) ? last : boards[0]!.id;

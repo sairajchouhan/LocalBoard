@@ -32,6 +32,7 @@ import {
   parsePreferences,
   sameDisplay,
   hasDisplayChanges,
+  parseDisplayDefault,
   resetDisplayPreferences,
   selectIssues,
   statusDuration,
@@ -542,6 +543,34 @@ describe("QA round 1 (G7)", () => {
     expect(hasDisplayChanges({ ...reset, hidden: { status: ["done"] } }, baseline)).toBe(true);
     expect(hasDisplayChanges({ ...reset, order: { status: ["done"] } }, baseline)).toBe(true);
     expect(hasDisplayChanges({ ...reset, hidden: { assignee: ["me"] } }, baseline)).toBe(false);
+  });
+  test("saving hidden columns and group order as default clears changes and restores on Reset", () => {
+    const base = defaultPreferences();
+    const withHidden = {
+      ...base,
+      hidden: { status: ["backlog"] },
+      order: { status: ["in-progress", "todo"] },
+      collapsed: { status: ["todo"] },
+    };
+    const savedDefault = {
+      display: structuredClone(withHidden.display),
+      hidden: structuredClone(withHidden.hidden),
+      order: structuredClone(withHidden.order),
+    };
+    expect(hasDisplayChanges(withHidden, savedDefault)).toBe(false);
+    // Hiding an additional column marks changes against the saved default; Reset restores the saved hidden column.
+    const changed = { ...withHidden, hidden: { status: ["backlog", "done"] } };
+    expect(hasDisplayChanges(changed, savedDefault)).toBe(true);
+    const reset = { ...changed, ...resetDisplayPreferences(savedDefault) };
+    expect(reset.hidden).toEqual({ status: ["backlog"] });
+    expect(reset.order).toEqual({ status: ["in-progress", "todo"] });
+    expect(reset.collapsed).toEqual({ status: ["todo"] });
+    expect(hasDisplayChanges(reset, savedDefault)).toBe(false);
+    // Backward compatibility: legacy Display-only records still parse cleanly.
+    const legacy = parseDisplayDefault({ ...base.display, layout: "list" });
+    expect(legacy).toEqual({ display: { ...base.display, layout: "list" }, hidden: {}, order: {} });
+    const modern = parseDisplayDefault(savedDefault);
+    expect(modern).toEqual(savedDefault);
   });
   test("R1-D91: parent groups and choices show the parent's title", () => {
     expect(parentName("A-1", [issue("A-1", { summary: "Epic title" })])).toBe("A-1 Epic title");

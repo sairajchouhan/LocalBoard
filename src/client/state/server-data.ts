@@ -10,7 +10,7 @@ import type { KeptOutcome } from "@/shared/inbox-model";
  */
 import { QueryObserver, replaceEqualDeep, type QueryObserverOptions } from "@tanstack/query-core";
 import { createHistoryWarmer } from "./issue-history-query";
-import { defaultPreferences, parsePreferences } from "@/shared/view-model";
+import { defaultPreferences, parseDisplayDefault } from "@/shared/view-model";
 import { mergeBootSearchText, mergeFull, mergeProperties, mergePropertiesDelta, needsFull, needsPropertySnapshot, writeAnswerRevision, writesAnswered } from "./local-edits";
 import { queryClient, get, set, subscribe, useStore, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
@@ -310,7 +310,7 @@ export function applyMirrorUpdate(update: MirrorUpdate): "applied" | "stale" | "
     for (const b of update.boards)
       preferences[b.id] ??= {
         ...defaultPreferences(),
-        display: parsePreferences({ display: get().defaults[b.id] }).display,
+        ...parseDisplayDefault(get().defaults[b.id]),
       };
     set({
       boards: update.boards,

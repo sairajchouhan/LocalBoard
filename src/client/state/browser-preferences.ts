@@ -3,7 +3,13 @@
  * never throw: a missing, unreadable or malformed value reads as the default. Issue data lives in IndexedDB instead
  * (local-database.ts); a preference failure never touches it.
  */
-import { defaultPreferences, parsePreferences, type Display, type Preferences } from "@/shared/view-model";
+import {
+  defaultPreferences,
+  parseDisplayDefault,
+  parsePreferences,
+  type DisplayDefault,
+  type Preferences,
+} from "@/shared/view-model";
 import { migratePageFilters, parsePageFilters, type PageFilters } from "@/shared/page-filters";
 import { AUTO_ASSIGN_DEFAULTS, parseAutoAssign, type AutoAssignPreferences } from "@/shared/auto-assign";
 import {
@@ -92,17 +98,17 @@ export function savedPageFilters(): PageFilters {
   if (stored === null) return migratePageFilters(storedViewPreferences());
   return decodeStored(stored, parsePageFilters, {});
 }
-/** Each board's default display ("Save as default"). */
-export const savedDefaults = (): Record<number, Display> =>
+/** Each board's default display, hidden groups, and group order ("Save my default"). */
+export const savedDefaults = (): Record<number, DisplayDefault> =>
   readJson(DEFAULTS, {}, (saved) =>
     saved && typeof saved === "object" && !Array.isArray(saved)
       ? Object.fromEntries(
-          Object.entries(saved).map(([id, display]) => [id, parsePreferences({ display }).display]),
+          Object.entries(saved).map(([id, entry]) => [id, parseDisplayDefault(entry)]),
         )
       : {},
   );
 /** Throws when the browser refuses to store them. */
-export function saveDefaults(defaults: Record<number, Display>) {
+export function saveDefaults(defaults: Record<number, DisplayDefault>) {
   if (namespace) writeSharedPreference("board-defaults", defaults);
   else localStorage.setItem(scoped(DEFAULTS), JSON.stringify(defaults));
 }

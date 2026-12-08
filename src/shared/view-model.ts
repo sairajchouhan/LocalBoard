@@ -293,23 +293,59 @@ export const equalOperators = (count: number): [EqualOperator, string][] => [
 export const sameDisplay = (a: Display, b: Display) =>
   JSON.stringify({ ...a, properties: [...a.properties].sort() }) ===
   JSON.stringify({ ...b, properties: [...b.properties].sort() });
-/**
- * Linear's `hasUserChanges` (`userPreferencesHaveNoEffect`): whether anything Reset clears is set, so the toolbar's dot and
- * the Reset footer show. That is the display against `baseline`, plus the current grouping's hidden groups
- * (`hiddenColumns`/`hiddenGroupsList`) and group order (`columnOrderBoard`/`columnOrderList`), which Linear keeps among the
- * same view preferences. Collapsed groups are not view preferences (Linear keeps them per user, `collapsedGroups`).
- */
-export const hasDisplayChanges = (prefs: Pick<Preferences, "display" | "hidden" | "order">, baseline: Display) =>
-  !sameDisplay(prefs.display, baseline) ||
-  !!prefs.hidden[prefs.display.columns]?.length ||
-  !!prefs.order[prefs.display.columns]?.length;
-/** Linear's `disregardSettings` → `clearPreferencesOrDelete`: `preferences = {}`, every user preference at once. The display
- *  returns to `baseline` and the hidden groups and group order of every grouping go; collapsed groups stay. */
-export const resetDisplayPreferences = (baseline: Display): Pick<Preferences, "display" | "hidden" | "order"> => ({
-  display: structuredClone(baseline),
+/** What "Save my default" stores and Reset restores: display options plus hidden groups and group order (Linear keeps all
+ *  three in the same view preferences; collapsed groups stay per user). */
+export type DisplayDefault = Pick<Preferences, "display" | "hidden" | "order">;
+export const defaultDisplayBaseline = (): DisplayDefault => ({
+  display: defaultDisplay(),
   hidden: {},
   order: {},
 });
+/** Accepts both current `{ display, hidden, order }` defaults and legacy `Display`-only records. */
+export function parseDisplayDefault(raw: unknown): DisplayDefault {
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const record = raw as Record<string, unknown>;
+    const parsed = "display" in record ? parsePreferences(record) : parsePreferences({ display: record });
+    return { display: parsed.display, hidden: parsed.hidden, order: parsed.order };
+  }
+  return defaultDisplayBaseline();
+}
+const asDisplayDefault = (baseline: Display | DisplayDefault): DisplayDefault =>
+  "display" in baseline ? baseline : { display: baseline, hidden: {}, order: {} };
+const sameSet = (a: string[] = [], b: string[] = []) => {
+  const sa = [...new Set(a)].sort();
+  const sb = [...new Set(b)].sort();
+  return sa.length === sb.length && sa.every((v, i) => v === sb[i]);
+};
+const sameList = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((v, i) => v === b[i]);
+/**
+ * Linear's `hasUserChanges` (`userPreferencesHaveNoEffect`): whether anything Reset clears differs from `baseline`, so the
+ * toolbar's dot and the Reset footer show. That is the display against `baseline.display`, plus the current grouping's
+ * hidden groups (`hiddenColumns`/`hiddenGroupsList`) and group order (`columnOrderBoard`/`columnOrderList`), which Linear
+ * keeps among the same view preferences. Collapsed groups are not view preferences (Linear keeps them per user).
+ */
+export const hasDisplayChanges = (
+  prefs: Pick<Preferences, "display" | "hidden" | "order">,
+  baseline: Display | DisplayDefault,
+) => {
+  const base = asDisplayDefault(baseline);
+  const by = prefs.display.columns;
+  return (
+    !sameDisplay(prefs.display, base.display) ||
+    !sameSet(prefs.hidden[by], base.hidden[by]) ||
+    !sameList(prefs.order[by], base.order[by])
+  );
+};
+/** Linear's `disregardSettings` → `clearPreferencesOrDelete`: `preferences = {}`, every user preference at once. The display,
+ *  hidden groups, and group order return to `baseline`; collapsed groups stay. */
+export const resetDisplayPreferences = (baseline: Display | DisplayDefault): DisplayDefault => {
+  const base = asDisplayDefault(baseline);
+  return {
+    display: structuredClone(base.display),
+    hidden: structuredClone(base.hidden),
+    order: structuredClone(base.order),
+  };
+};
 export const newId = () => crypto.randomUUID();
 export const defaultDisplay = (): Display => ({
   layout: "board",

@@ -1,11 +1,12 @@
 /**
  * Compiles localboard (CLI + server + bundled React/Tailwind web app) into a single self-contained native executable.
  * Usage:
- *   bun scripts/build-binary.ts [--target bun-darwin-arm64] [--out dist/bin/localboard] [--test]
- * `--test` keeps test seams (the fake legacy key store) that a release build compiles out.
+ *   bun scripts/build-binary.ts [--target bun-darwin-arm64] [--out dist/bin/localboard] [--test] [--version 0.2.0]
+ * `--test` keeps test seams (the fake legacy key store, the fake launchctl) that a release build compiles out.
+ * `--version` stamps a version other than package.json's (fixture release feeds).
  */
 import tailwind from "bun-plugin-tailwind";
-import { mkdirSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 type CompileTarget = Exclude<Bun.BuildConfig["compile"], boolean | string | undefined>["target"];
@@ -13,6 +14,7 @@ type CompileTarget = Exclude<Bun.BuildConfig["compile"], boolean | string | unde
 let target: CompileTarget | undefined;
 let outfile = "dist/bin/localboard";
 let flavor: "release" | "test" = "release";
+let version = (JSON.parse(readFileSync("package.json", "utf8")) as { version: string }).version;
 
 const args = process.argv.slice(2);
 for (let i = 0; i < args.length; i++) {
@@ -22,8 +24,11 @@ for (let i = 0; i < args.length; i++) {
   else if (arg === "--out" && args[i + 1]) outfile = args[++i]!;
   else if (arg.startsWith("--out=")) outfile = arg.slice("--out=".length);
   else if (arg === "--test") flavor = "test";
+  else if (arg === "--version" && args[i + 1]) version = args[++i]!;
+  else if (arg.startsWith("--version=")) version = arg.slice("--version=".length);
 }
 
+if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error(`Invalid --version "${version}".`);
 mkdirSync(path.dirname(outfile), { recursive: true });
 
 const t0 = Date.now();
@@ -36,6 +41,7 @@ const result = await Bun.build({
   define: {
     "process.env.NODE_ENV": JSON.stringify("production"),
     "process.env.LOCALBOARD_BUILD_FLAVOR": JSON.stringify(flavor),
+    "process.env.LOCALBOARD_BUILD_VERSION": JSON.stringify(version),
   },
 });
 
@@ -46,5 +52,5 @@ if (!result.success) {
 
 const bytes = statSync(outfile).size;
 console.log(
-  `Built ${outfile}${flavor === "test" ? " [test]" : ""} (${(bytes / 1024 / 1024).toFixed(1)} MB)${target ? ` for ${target}` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+  `Built ${outfile} v${version}${flavor === "test" ? " [test]" : ""} (${(bytes / 1024 / 1024).toFixed(1)} MB)${target ? ` for ${target}` : ""} in ${((Date.now() - t0) / 1000).toFixed(1)}s`,
 );

@@ -58,8 +58,10 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: release-assets
         run: |
-          sha256sum localboard-*.tar.gz > checksums.txt
-          cat checksums.txt
+          sha256sum localboard-*.tar.gz > SHA256SUMS
+          # install.sh and `localboard update` read SHA256SUMS; older installers read checksums.txt.
+          cp SHA256SUMS checksums.txt
+          cat SHA256SUMS
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

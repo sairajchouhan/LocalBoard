@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./app-root": "./src/app-root.ts",
+    "./desktop-activation": "./src/desktop-activation.ts",
     "./desktop-bootstrap": "./src/desktop-bootstrap.ts",
     "./desktop-bridge": "./src/desktop-bridge.ts",
     "./readiness": "./src/readiness.ts"

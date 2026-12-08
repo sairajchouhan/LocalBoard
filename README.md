@@ -81,7 +81,14 @@ localboard --instance work    # keep a separate Jira account/site under another 
 localboard --no-open          # start without opening a browser tab
 localboard status             # show running status and config/cache paths
 localboard open               # open the running instance in your browser
+localboard serve              # start without a browser (what the background service runs)
+localboard app                # open or focus the LocalBoard desktop app for this app home
+localboard update             # install the latest release (asks before restarting the service; --yes in scripts)
+localboard uninstall          # remove the CLI runtime, launcher and service; keeps your profiles
+localboard service install    # macOS: run LocalBoard in the background at login (also uninstall, restart, status)
 ```
+
+`install.sh` unpacks each release into `<app home>/runtime/versions/<version>` and points `~/.local/bin/localboard` at it with a two-line launcher, so `update` switches versions atomically. Set `LOCALBOARD_VERSION`, `LOCALBOARD_INSTALL_DIR` or `LOCALBOARD_RELEASE_BASE_URL` (a mirror) to change what it installs and where. The desktop app adds its own `localboard` command on first launch unless one already exists; removing it is remembered.
 
 ---
 
@@ -159,7 +166,7 @@ LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
 On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses the same private `secrets/` record. Builds before the file store kept it in the macOS Keychain or `credentials.env`; setup imports either once, on request, and Settings → Jira connection can remove the old copy afterwards. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
 
 - Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
-- Release binaries include SHA-256 checksums (`checksums.txt`) verified automatically by `install.sh`.
+- Release archives include SHA-256 checksums (`SHA256SUMS`, also published as `checksums.txt` for older installers) verified by `install.sh` and `localboard update`.
 - See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting instructions.
 
 ---

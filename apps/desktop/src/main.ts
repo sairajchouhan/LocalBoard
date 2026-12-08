@@ -12,7 +12,10 @@ import {
   shell,
   type IpcMainInvokeEvent,
 } from "electron";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { appRootIdentity } from "@localboard/contracts/app-root";
+import { DESKTOP_ACTIVATION_PROTOCOL_VERSION, resolveDesktopActivationAddress, type DesktopActivationRequest, type DesktopActivationResponse } from "@localboard/contracts/desktop-activation";
 import {
   DESKTOP_FLUSH,
   DESKTOP_FLUSHED,
@@ -28,7 +31,9 @@ import {
 import { defaultAppRoot, readSavedPort } from "@localboard/server/cli/env";
 import { DEFAULT_PORT, PORT_FALLBACKS } from "@localboard/server/config";
 import manifest from "../../../package.json";
+import { startActivationServer, type ActivationServer } from "./activation";
 import { startBackend, type DesktopBackend } from "./backend";
+import { createCliCommand, mergePath, readLoginShellPath } from "./cli-command";
 import { isTrustedSender } from "./ipc";
 import { argvRoute, linkRoute } from "./links";
 import { applicationMenu } from "./menu";
@@ -72,6 +77,7 @@ if (!primary) app.quit();
 
 let window: BrowserWindow | undefined;
 let backend: DesktopBackend | undefined;
+let activation: ActivationServer | undefined;
 /** The verified listener requests go to; unset while an owned sidecar restarts. */
 let listener: string | undefined;
 /** Where the renderer is served from: the app scheme, or the dev listener so Bun's HMR socket can connect. */
@@ -329,6 +335,84 @@ function createWindow(): BrowserWindow {
   return next;
 }
 
+// --- `localboard app` activation (T3 DesktopAppActivation: a user-private socket per app root) ---
+
+function activationRequest(request: DesktopActivationRequest): DesktopActivationResponse {
+  const reply = { version: DESKTOP_ACTIVATION_PROTOCOL_VERSION, requestId: request.requestId } as const;
+  if (request.appRootId !== appRootIdentity(root)) {
+    return { ...reply, ok: false, code: "wrong-root", message: "This LocalBoard app serves another app home." };
+  }
+  if (quitting || !backend) return { ...reply, ok: false, code: "unavailable", message: "LocalBoard is starting or quitting." };
+  if (request.route) openRoute(request.route);
+  else activate();
+  return { ...reply, ok: true };
+}
+
+async function startActivation() {
+  if (process.platform === "win32" || typeof process.getuid !== "function") return;
+  const userId = process.getuid();
+  const address = resolveDesktopActivationAddress({ appRoot: root, tempDir: tmpdir(), userId, platform: process.platform });
+  try {
+    activation = await startActivationServer({
+      address,
+      userId,
+      handle: activationRequest,
+      onError: (error) => console.error("The localboard app socket could not be restored:", error),
+    });
+    if (quitting) await activation.close();
+  } catch (error) {
+    console.error(`Could not listen for \`localboard app\` at ${address.address}:`, error);
+  }
+}
+
+// --- First-launch `localboard` command (T3 DesktopCliCommand) ---
+
+/**
+ * Only an installed release on its own home puts the command on PATH by default; a test package, or a release run on a
+ * disposable home or user data, needs LOCALBOARD_DESKTOP_CLI_INSTALL=1.
+ */
+function cliInstallEnabled() {
+  const setting = process.env.LOCALBOARD_DESKTOP_CLI_INSTALL?.trim();
+  if (!app.isPackaged || development || process.platform === "win32") return false;
+  return flavor === "test" || home || userDataOverride ? setting === "1" : setting !== "0";
+}
+
+/** Built before the first window, whose state file would make this launch look like an existing install. */
+function prepareCliCommand() {
+  if (!cliInstallEnabled()) return undefined;
+  return createCliCommand({
+    // os.homedir() follows HOME, as the app root does, so a disposable HOME keeps the command out of the real bin folders.
+    homeDir: homedir(),
+    appRoot: root,
+    stateDir: app.getPath("userData"),
+    executable: join(process.resourcesPath, "localboard"),
+    explicitHome: home ? root : undefined,
+    path: () => process.env.PATH,
+    log: (message) => console.log(message),
+  });
+}
+
+async function setUpCliCommand(command: ReturnType<typeof prepareCliCommand>) {
+  if (!command) return;
+  try {
+    if (command.state().launcherPath) command.ensureLauncher();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error);
+  }
+  // A Finder or Dock launch has launchd's minimal PATH; only the login shell's shows which command a new terminal runs.
+  const loginPath = await readLoginShellPath({ shell: process.env.SHELL });
+  if (!loginPath) {
+    console.log("Skipped installing the localboard command: the login shell's PATH could not be read.");
+    return;
+  }
+  process.env.PATH = mergePath(loginPath, process.env.PATH);
+  try {
+    console.log(`localboard command: ${command.installOnFirstLaunch()}.`);
+  } catch (error) {
+    console.error(`Did not install the localboard command: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
 // --- IPC (T3 DesktopIpc: named operations, sender-checked) ---
 
 function handle(channel: string, operation: (event: IpcMainInvokeEvent, payload: unknown) => unknown) {
@@ -428,6 +512,7 @@ if (primary) {
       session.defaultSession.flushStorageData();
       // Like T3, destroy windows before re-quitting; a window left open lets Electron drop the second quit.
       for (const open of BrowserWindow.getAllWindows()) open.destroy();
+      await activation?.close().catch(() => {});
       await backend?.close().catch(() => {});
       quitReady = true;
       app.quit();
@@ -464,6 +549,10 @@ if (primary) {
       help: () => void shell.openExternal(manifest.homepage),
     })));
     await launchBackend();
-    if (!appSignal.signal.aborted) createWindow();
+    if (appSignal.signal.aborted) return;
+    const cliCommand = prepareCliCommand();
+    createWindow();
+    await startActivation();
+    void setUpCliCommand(cliCommand);
   }).catch(fail);
 }

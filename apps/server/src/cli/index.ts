@@ -7,10 +7,12 @@ import { isValidInstanceName } from "../instance-files";
 import { canonicalOrigin } from "../canonical-origin";
 import { discoverServer, profileURL, startOrDiscover } from "../launcher";
 import { SERVER_VERSION } from "../version";
+import { activateDesktopApp } from "./app";
+import { serviceCommand, uninstallCommand, updateCommand, type ManageContext } from "./manage";
 
 export const CLI_VERSION = SERVER_VERSION;
 
-export type CliCommand = "start" | "status" | "open" | "help" | "version";
+export type CliCommand = "start" | "serve" | "status" | "open" | "app" | "update" | "uninstall" | "service" | "help" | "version";
 
 export type ParsedCli = {
   command: CliCommand;
@@ -18,9 +20,14 @@ export type ParsedCli = {
   port?: number;
   home?: string;
   noOpen: boolean;
+  /** Positional arguments after the command: `update [version]`, `service <action>`. */
+  args?: string[];
+  yes?: boolean;
+  allowDowngrade?: boolean;
 };
 
-const COMMANDS: readonly CliCommand[] = ["start", "status", "open", "help", "version"];
+const COMMANDS: readonly CliCommand[] = ["start", "serve", "status", "open", "app", "update", "uninstall", "service", "help", "version"];
+const MAX_ARGS: Partial<Record<CliCommand, number>> = { update: 1, service: 1 };
 
 /** Parses CLI arguments for the standalone `localboard` binary. */
 export function parseCliArgs(argv: readonly string[]): ParsedCli {
@@ -29,6 +36,9 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
   let port: number | undefined;
   let home: string | undefined;
   let noOpen = false;
+  let yes = false;
+  let allowDowngrade = false;
+  const args: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
@@ -36,6 +46,14 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
     if (arg === "-v" || arg === "--version") return { command: "version", instance, noOpen };
     if (arg === "--no-open") {
       noOpen = true;
+      continue;
+    }
+    if (arg === "-y" || arg === "--yes") {
+      yes = true;
+      continue;
+    }
+    if (arg === "--allow-downgrade") {
+      allowDowngrade = true;
       continue;
     }
     if (arg === "-i" || arg === "--instance") {
@@ -71,6 +89,11 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
       }
       continue;
     }
+    if (!arg.startsWith("-") && command && args.length < (MAX_ARGS[command] ?? 0)) {
+      args.push(arg);
+      continue;
+    }
+    if (!arg.startsWith("-")) throw new Error(`Unexpected argument "${arg}". Run "localboard --help" for usage.`);
     throw new Error(`Unknown option "${arg}". Run "localboard --help" for usage.`);
   }
 
@@ -78,7 +101,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
   if (!isValidInstanceName(instance)) {
     throw new Error(`Invalid profile ID "${instance}": use letters, digits, ".", "-" and "_".`);
   }
-  return { command: command ?? "start", instance, port, home, noOpen };
+  const extras = { ...(args.length ? { args } : {}), ...(yes ? { yes } : {}), ...(allowDowngrade ? { allowDowngrade } : {}) };
+  return { command: command ?? "start", instance, port, home, noOpen, ...extras };
 }
 
 function usage(): string {
@@ -89,14 +113,21 @@ Usage:
 
 Commands:
   start       Start localboard and open it in your browser (default)
+  serve       Start localboard without opening a browser
   status      Show whether localboard is running and where its config lives
   open        Open localboard in your default browser
+  app         Open or focus the LocalBoard desktop app for this app home
+  update [v]  Install the latest (or given) release of this CLI
+  uninstall   Remove this CLI's runtime, launcher and service; keeps your profiles
+  service     Manage the background service: install, uninstall, restart, status (macOS)
 
 Options:
   -i, --instance <id>     Open an existing profile (default: default)
   -p, --port <port>       Local port for a new listener (default: ${DEFAULT_PORT})
   --home <dir>            Use an explicit app home
   --no-open               Do not open the browser automatically
+  -y, --yes               Do not ask: restart the service on update, confirm uninstall
+  --allow-downgrade       Let update install an older version
   -v, --version           Print version
   -h, --help              Show this help
 `;
@@ -170,7 +201,34 @@ async function main() {
   const paths = resolveInstancePaths({ instance: parsed.instance, home: parsed.home });
   const port = resolvePort(parsed, paths.appRoot);
 
-  if (parsed.command === "start") {
+  if (parsed.command === "app") {
+    const route = parsed.instance === "default" ? undefined : `/p/${encodeURIComponent(parsed.instance)}`;
+    await activateDesktopApp({ appRoot: paths.appRoot, route });
+    console.log("Opened LocalBoard.");
+    return;
+  }
+
+  if (parsed.command === "update" || parsed.command === "uninstall" || parsed.command === "service") {
+    const ctx: ManageContext = {
+      appRoot: paths.appRoot,
+      explicitHome: parsed.home?.trim() || process.env.LOCALBOARD_HOME?.trim() ? paths.appRoot : undefined,
+      currentVersion: CLI_VERSION,
+      executable: process.execPath,
+      assumeYes: parsed.yes === true,
+      allowDowngrade: parsed.allowDowngrade === true,
+      log: (line) => console.log(line),
+      confirm: (question) => {
+        if (!process.stdin.isTTY) return undefined;
+        return /^y(es)?$/i.test(prompt(`${question} [y/N]`)?.trim() ?? "");
+      },
+    };
+    if (parsed.command === "update") await updateCommand(ctx, parsed.args?.[0]);
+    else if (parsed.command === "uninstall") uninstallCommand(ctx);
+    else serviceCommand(ctx, parsed.args?.[0]);
+    return;
+  }
+
+  if (parsed.command === "start" || parsed.command === "serve") {
     const fallback = explicitPort(parsed) === undefined;
     const { url, kind } = await startOrDiscover({ paths, port, fallback, profileId: parsed.instance });
     if (kind === "owned") {
@@ -179,7 +237,7 @@ async function main() {
     } else {
       console.log(`localboard is already running on ${url}`);
     }
-    if (!parsed.noOpen) openBrowser(url);
+    if (!parsed.noOpen && parsed.command === "start") openBrowser(url);
     return;
   }
 

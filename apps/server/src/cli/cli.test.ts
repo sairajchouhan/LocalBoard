@@ -108,6 +108,17 @@ describe("CLI argument parsing", () => {
     expect(() => parseCliArgs(["-p"])).toThrow(/between 1 and 65535/);
     expect(() => parseCliArgs(["bogus"])).toThrow(/Unknown command/);
   });
+
+  test("install-parity commands take their positional argument and flags", () => {
+    expect(parseCliArgs(["app", "-i", "personal"])).toMatchObject({ command: "app", instance: "personal" });
+    expect(parseCliArgs(["serve"])).toMatchObject({ command: "serve" });
+    expect(parseCliArgs(["update", "0.2.0", "--yes"])).toMatchObject({ command: "update", args: ["0.2.0"], yes: true });
+    expect(parseCliArgs(["update", "--allow-downgrade", "0.1.0"])).toMatchObject({ args: ["0.1.0"], allowDowngrade: true });
+    expect(parseCliArgs(["uninstall", "-y"])).toMatchObject({ command: "uninstall", yes: true });
+    expect(parseCliArgs(["service", "status"])).toMatchObject({ command: "service", args: ["status"] });
+    expect(() => parseCliArgs(["update", "1.0.0", "2.0.0"])).toThrow(/Unexpected argument/);
+    expect(() => parseCliArgs(["status", "extra"])).toThrow(/Unexpected argument/);
+  });
 });
 
 async function runCliArgs(home: string, ...args: string[]) {

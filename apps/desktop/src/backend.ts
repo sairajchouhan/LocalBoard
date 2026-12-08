@@ -66,6 +66,14 @@ export async function startBackend(options: {
     }
 
     const expected = reply.readiness;
+    // An independent server (`localboard`) on another version is left alone; after an app update it needs its own.
+    if (reply.kind === "attached" && expected.appRootId === appRootIdentity(appRoot) && expected.version !== version) {
+      throw new Error(
+        `LocalBoard ${expected.version} is already running for this app home` +
+        `${expected.owner.kind === "cli" ? " (started with the localboard command)" : ""}, and this app is ${version}. ` +
+        "Run `localboard update` and restart that server, or stop it, then open LocalBoard again.",
+      );
+    }
     if (expected.appRootId !== appRootIdentity(appRoot) || expected.version !== version ||
       (reply.kind === "owned" && (expected.owner.pid !== child.pid || expected.owner.kind !== "desktop"))) {
       throw new Error("The running LocalBoard server is incompatible with this desktop app.");

@@ -1,9 +1,11 @@
-/** What the desktop shell asks of the page: open an OS link's route here, and finish local saves before it quits. */
+/** What the desktop shell asks of the page: open an OS link's route here, finish local saves before it quits, and show
+ *  the app's update offer. */
 import { isAppRoutePath } from "@localboard/contracts/desktop-bridge";
 import { desktopBridge } from "../lib/desktop";
 import { defaultProfileId, profileId, profileOf } from "../lib/profile";
 import { router } from "../features/navigation/app-navigation";
 import { flushLocalChanges, queueSave } from "./local-database";
+import { startDesktopUpdates } from "./desktop-updates";
 
 let started = false;
 
@@ -21,4 +23,5 @@ export function startDesktopShell() {
     if ((profileOf(path) ?? defaultProfileId) !== (profileId ?? defaultProfileId)) return window.location.assign(path);
     router.history.push(path);
   });
+  startDesktopUpdates(bridge);
 }

@@ -7,6 +7,7 @@
     "./desktop-activation": "./src/desktop-activation.ts",
     "./desktop-bootstrap": "./src/desktop-bootstrap.ts",
     "./desktop-bridge": "./src/desktop-bridge.ts",
+    "./desktop-update": "./src/desktop-update.ts",
     "./readiness": "./src/readiness.ts"
   }
 }

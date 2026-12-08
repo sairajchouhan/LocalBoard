@@ -11,6 +11,14 @@ import {
   DESKTOP_SET_BADGE,
   type DesktopBridge,
 } from "@localboard/contracts/desktop-bridge";
+import {
+  DESKTOP_UPDATE_CHANGED,
+  DESKTOP_UPDATE_CHECK,
+  DESKTOP_UPDATE_DOWNLOAD,
+  DESKTOP_UPDATE_INSTALL,
+  DESKTOP_UPDATE_STATE,
+  type DesktopUpdateState,
+} from "@localboard/contracts/desktop-update";
 
 const desktopBridge: DesktopBridge = {
   serverInfo: () => ipcRenderer.invoke(DESKTOP_SERVER_INFO),
@@ -32,5 +40,16 @@ const desktopBridge: DesktopBridge = {
     ipcRenderer.on(DESKTOP_FLUSH, handle);
     return () => void ipcRenderer.off(DESKTOP_FLUSH, handle);
   },
+  updateState: () => ipcRenderer.invoke(DESKTOP_UPDATE_STATE),
+  onUpdateState(listener) {
+    const handle = (_event: IpcRendererEvent, state: unknown) => {
+      if (state && typeof state === "object") listener(state as DesktopUpdateState);
+    };
+    ipcRenderer.on(DESKTOP_UPDATE_CHANGED, handle);
+    return () => void ipcRenderer.off(DESKTOP_UPDATE_CHANGED, handle);
+  },
+  checkForUpdate: () => ipcRenderer.invoke(DESKTOP_UPDATE_CHECK),
+  downloadUpdate: () => ipcRenderer.invoke(DESKTOP_UPDATE_DOWNLOAD),
+  installUpdate: () => ipcRenderer.invoke(DESKTOP_UPDATE_INSTALL),
 };
 contextBridge.exposeInMainWorld("desktopBridge", desktopBridge);

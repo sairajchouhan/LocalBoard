@@ -1,4 +1,5 @@
 // Adapted from pingdotgg/t3code@2306a1f2 apps/desktop/src/ipc/channels.ts
+import type { DesktopUpdateActionResult, DesktopUpdateState } from "./desktop-update";
 import type { ServerReadiness } from "./readiness";
 
 /** Renderer → main operations. Main answers only the app window's main frame on the app origin. */
@@ -26,6 +27,16 @@ export type DesktopBridge = {
   onOpenRoute(listener: (path: string) => void): () => void;
   /** Main asks before quitting: finish local saves so a pending draft survives the restart. */
   onFlush(listener: () => Promise<void>): () => void;
+  /** The app updater's state now. */
+  updateState(): Promise<DesktopUpdateState>;
+  /** Every updater state change, from now on. */
+  onUpdateState(listener: (state: DesktopUpdateState) => void): () => void;
+  /** Looks for a new version now (the user asked). */
+  checkForUpdate(): Promise<DesktopUpdateActionResult>;
+  /** Downloads the offered version; nothing downloads until the user starts it. */
+  downloadUpdate(): Promise<DesktopUpdateActionResult>;
+  /** The user confirmed: quit, install the downloaded version and (on an installed app) open it again. */
+  installUpdate(): Promise<DesktopUpdateActionResult>;
 };
 
 /** An http(s) URL without credentials: the only kind openExternal hands to the OS. */

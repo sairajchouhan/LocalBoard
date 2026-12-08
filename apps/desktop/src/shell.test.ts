@@ -125,6 +125,16 @@ describe("application menu", () => {
     expect(claimedAccelerators(template("darwin", true))).toContain("Alt+Mod+I");
   });
 
+  test("Check for Updates… sits under About when the build has an updater", () => {
+    let checked = 0;
+    const menu = applicationMenu({ appName: "LocalBoard", platform: "darwin", development: false, contents: () => {}, zoom: () => {}, help: () => {}, checkForUpdates: () => void checked++ });
+    const appItems = menu[0]!.submenu as { label?: string; role?: string; click?: () => void }[];
+    expect(appItems.slice(0, 2).map((item) => item.label ?? item.role)).toEqual(["about", "Check for Updates…"]);
+    appItems[1]!.click?.();
+    expect(checked).toBe(1);
+    expect(JSON.stringify(template("darwin", false))).not.toContain("Check for Updates");
+  });
+
   test("claims no key the web app binds", () => {
     const web = resolve(import.meta.dir, "../../web/src");
     const files = readdirSync(web, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."));

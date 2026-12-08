@@ -1,8 +1,10 @@
 /**
- * `bun scripts/package.ts [--dist] [--test] [--out <dir>] [--skip-sidecar]`: an unpacked macOS arm64 LocalBoard.app from
- * electron-builder.yml, and with `--dist` (`bun run dist:desktop`) its DMG and ZIP as well. The app is signed ad hoc before
- * either is written (scripts/sign.ts), and every build checks that the bundle and its sidecar carry the root package.json
- * version. Like T3's staged production tree, the app is staged outside the workspace with only the bundled
+ * `bun scripts/package.ts [--dist] [--test] [--version <semver>] [--out <dir>] [--skip-sidecar]`: an unpacked macOS arm64
+ * LocalBoard.app from electron-builder.yml, and with `--dist` (`bun run dist:desktop`) its DMG and ZIP as well, plus the
+ * update manifest (`latest-mac.yml`) and blockmaps electron-builder writes for the GitHub feed baked into the app
+ * (scripts/release-channel.ts; a preview version has none). Nothing is published. The app is signed before either is
+ * written (scripts/sign.ts: ad hoc, or a local test identity), and every build checks that the bundle and its sidecar
+ * carry one version: package.json's, or `--version` for fixture feeds. Like T3's staged production tree, the app is staged outside the workspace with only the bundled
  * shell and the server binary, so no workspace node_modules reach the package. `--test` builds the fail-closed test
  * flavour (apps/desktop/src/main.ts) under its own bundle id and without URL types in Info.plist, so launching it never
  * registers an OS link handler.
@@ -13,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { Arch, build, Platform, type Configuration } from "electron-builder";
 import { buildDesktopShell, type DesktopFlavor } from "./build";
 import { ensureElectron } from "./electron";
+import { publishConfig, releaseDecision } from "./release-channel";
 import { sidecarPath, verifySignatures } from "./sign";
 
 const desktop = resolve(import.meta.dir, "..");
@@ -41,25 +44,34 @@ export function verifyVersionStamp(app: string, version: string): { bundle: stri
   return { bundle, sidecar };
 }
 
-export async function packageDesktop(options: { flavor: DesktopFlavor; output: string; sidecar: boolean; target?: PackageTarget }): Promise<string> {
+export async function packageDesktop(options: {
+  flavor: DesktopFlavor;
+  output: string;
+  sidecar: boolean;
+  target?: PackageTarget;
+  /** Defaults to package.json's. */
+  version?: string;
+}): Promise<string> {
   const dist = join(desktop, "dist");
   const sidecar = join(dist, "resources", "localboard");
-  await buildDesktopShell(dist, options.flavor);
+  const manifest = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { version: string; description: string; license: string };
+  const version = options.version ?? manifest.version;
+  const decision = releaseDecision(version);
+  await buildDesktopShell(dist, options.flavor, version);
   if (options.sidecar) {
     const flavorArgs = options.flavor === "test" ? ["--test"] : [];
-    const compile = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar, ...flavorArgs], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    const compile = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar, "--version", version, ...flavorArgs], { cwd: repo, stdout: "inherit", stderr: "inherit" });
     if (await compile.exited !== 0) throw new Error("The LocalBoard server binary did not build.");
   }
   const test = options.flavor === "test";
   const productName = test ? "LocalBoard Test" : "LocalBoard";
-  const manifest = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { version: string; description: string; license: string };
   const target = options.target ?? "dir";
   const stage = mkdtempSync(join(realpathSync(tmpdir()), "localboard-package-"));
   try {
     mkdirSync(join(stage, "dist", "resources"), { recursive: true });
     for (const file of ["main.cjs", "preload.cjs", "resources/localboard"]) copyFileSync(join(dist, file), join(stage, "dist", file));
     writeFileSync(join(stage, "package.json"), JSON.stringify({
-      name: "localboard-desktop", productName, version: manifest.version, description: manifest.description,
+      name: "localboard-desktop", productName, version, description: manifest.description,
       license: manifest.license, author: "LocalBoard", main: "dist/main.cjs",
     }, null, 2));
     const base = Bun.YAML.parse(readFileSync(join(desktop, "electron-builder.yml"), "utf8")) as Configuration;
@@ -71,11 +83,13 @@ export async function packageDesktop(options: { flavor: DesktopFlavor; output: s
       electronDist: resolve(dirname(electron), "../../.."),
       electronVersion: (JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { devDependencies: { electron: string } }).devDependencies.electron,
       directories: { output: options.output },
-      artifactName: "${productName}-${version}-${arch}.${ext}",
-      // Signed ad hoc here, before electron-builder writes the DMG and ZIP; `identity: null` keeps it off the Keychain.
+      // No spaces: GitHub renames assets with spaces, which would break the manifest's file names.
+      artifactName: `${productName.replace(/ /g, "-")}-\${version}-\${arch}.\${ext}`,
+      // Signed here, before electron-builder writes the DMG and ZIP; `identity: null` keeps electron-builder off the Keychain.
       afterPack: join(desktop, "scripts", "sign.ts"),
-      // Local builds only: nothing is uploaded, and no feed is written into the app.
-      publish: null,
+      // The GitHub feed for app-update.yml and latest-mac.yml; `publish: "never"` below means nothing is uploaded. A test
+      // package carries it too, so its manifests exist, but updates only from the local mock (apps/desktop/src/main.ts).
+      publish: publishConfig(decision),
     };
     // A config file path (not an object) stops electron-builder merging in the auto-discovered electron-builder.yml.
     writeFileSync(join(stage, "electron-builder.json"), JSON.stringify(config, null, 2));
@@ -87,22 +101,25 @@ export async function packageDesktop(options: { flavor: DesktopFlavor; output: s
   }
   const app = join(options.output, "mac-arm64", `${productName}.app`);
   verifySignatures(app);
-  verifyVersionStamp(app, manifest.version);
+  verifyVersionStamp(app, version);
   return app;
 }
 
 if (import.meta.main) {
   const outIndex = process.argv.indexOf("--out");
   const output = outIndex > 0 ? resolve(process.argv[outIndex + 1]!) : join(desktop, "release");
+  const versionIndex = process.argv.indexOf("--version");
+  const version = versionIndex > 0 ? process.argv[versionIndex + 1]!.replace(/^v/, "") : desktopVersion();
   const app = await packageDesktop({
+    version,
     flavor: process.argv.includes("--test") ? "test" : "release",
     output,
     sidecar: !process.argv.includes("--skip-sidecar"),
     target: process.argv.includes("--dist") ? "dist" : "dir",
   });
   const signatures = verifySignatures(app);
-  console.log(`${app}\n  version ${desktopVersion()}; signed ${signatures.app}; sidecar ${signatures.sidecar}`);
+  console.log(`${app}\n  version ${version}; signed ${signatures.app}; sidecar ${signatures.sidecar}`);
   if (process.argv.includes("--dist")) {
-    for (const file of readdirSync(output).filter((name) => /\.(dmg|zip)$/.test(name))) console.log(join(output, file));
+    for (const file of readdirSync(output).filter((name) => /\.(dmg|zip|blockmap|yml)$/.test(name))) console.log(join(output, file));
   }
 }

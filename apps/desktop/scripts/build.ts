@@ -5,8 +5,9 @@ const repo = resolve(desktop, "../..");
 
 export type DesktopFlavor = "release" | "test";
 
-/** `test` bakes in a shell that refuses to run without a disposable home, user data and port (apps/desktop/src/main.ts). */
-export async function buildDesktopShell(outdir: string, flavor: DesktopFlavor = "release"): Promise<void> {
+/** `test` bakes in a shell that refuses to run without a disposable home, user data and port (apps/desktop/src/main.ts).
+ *  `version` is the one the package stamps everywhere (default: package.json's). */
+export async function buildDesktopShell(outdir: string, flavor: DesktopFlavor = "release", version?: string): Promise<void> {
   const result = await Bun.build({
     entrypoints: ["main.ts", "preload.ts"].map((file) => join(desktop, "src", file)),
     outdir,
@@ -14,7 +15,10 @@ export async function buildDesktopShell(outdir: string, flavor: DesktopFlavor = 
     target: "node",
     format: "cjs",
     external: ["electron"],
-    define: { "process.env.LOCALBOARD_DESKTOP_FLAVOR": JSON.stringify(flavor) },
+    define: {
+      "process.env.LOCALBOARD_DESKTOP_FLAVOR": JSON.stringify(flavor),
+      ...(version ? { "process.env.LOCALBOARD_DESKTOP_VERSION": JSON.stringify(version) } : {}),
+    },
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
 }

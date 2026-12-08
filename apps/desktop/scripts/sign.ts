@@ -1,7 +1,10 @@
 /**
- * Ad-hoc macOS signing for local builds (no Developer ID yet), run by electron-builder's afterPack so the DMG and ZIP carry
- * a signed app. The Bun sidecar in Contents/Resources is not a nested-code location `--deep` walks, so it is signed first,
- * on its own, then sealed into the bundle's signature as a resource.
+ * macOS signing for local builds, run by electron-builder's afterPack so the DMG and ZIP carry a signed app. With no
+ * identity (no Developer ID yet) it signs ad hoc. `LOCALBOARD_MAC_SIGN_IDENTITY` (a certificate SHA-1, or its name) and
+ * `LOCALBOARD_MAC_SIGN_KEYCHAIN` sign with a local test identity from that keychain file instead, never from the login
+ * keychain: Squirrel.Mac installs an update only when it is signed like the running app, which an ad-hoc signature (its
+ * code hash) never is. The Bun sidecar in Contents/Resources is not a nested-code location `--deep` walks, so it is signed
+ * first, on its own, then sealed into the bundle's signature as a resource.
  */
 import { join } from "node:path";
 import type { AfterPackContext } from "electron-builder";
@@ -17,9 +20,22 @@ function codesign(args: string[]): string {
 
 export const sidecarPath = (app: string) => join(app, "Contents", "Resources", "localboard");
 
-export function signAdHoc(app: string): void {
-  codesign(["--force", "--sign", "-", "--identifier", SIDECAR_IDENTIFIER, sidecarPath(app)]);
-  codesign(["--force", "--deep", "--sign", "-", app]);
+export type SigningIdentity = { identity: string; keychain: string };
+
+/** The test identity named in the environment, if any (both variables, or neither). */
+export function signingIdentityFromEnv(env: Record<string, string | undefined> = process.env): SigningIdentity | undefined {
+  const identity = env.LOCALBOARD_MAC_SIGN_IDENTITY?.trim();
+  const keychain = env.LOCALBOARD_MAC_SIGN_KEYCHAIN?.trim();
+  if (!identity && !keychain) return undefined;
+  if (!identity || !keychain) throw new Error("Set both LOCALBOARD_MAC_SIGN_IDENTITY and LOCALBOARD_MAC_SIGN_KEYCHAIN, or neither.");
+  return { identity, keychain };
+}
+
+/** Signs the sidecar, then the bundle; ad hoc without `signer`. No timestamp: a local identity has no Apple timestamp. */
+export function signApp(app: string, signer?: SigningIdentity): void {
+  const sign = signer ? ["--sign", signer.identity, "--keychain", signer.keychain, "--timestamp=none"] : ["--sign", "-"];
+  codesign(["--force", ...sign, "--identifier", SIDECAR_IDENTIFIER, sidecarPath(app)]);
+  codesign(["--force", "--deep", ...sign, app]);
 }
 
 /** `codesign --verify --deep --strict` on the bundle and the sidecar; returns each one's signature kind for reports. */
@@ -35,5 +51,5 @@ export function verifySignatures(app: string): { app: string; sidecar: string } 
 
 export default function afterPack(context: AfterPackContext): void {
   if (context.electronPlatformName !== "darwin") return;
-  signAdHoc(join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`));
+  signApp(join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`), signingIdentityFromEnv());
 }

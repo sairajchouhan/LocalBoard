@@ -10,21 +10,27 @@ export type MenuCommands = {
   zoom(direction: "in" | "out" | "reset"): void;
   /** Opens the project's README in the default browser. */
   help(): void;
+  /** Looks for a new version now; absent when this build has no updater. */
+  checkForUpdates?(): void;
 };
 
 /**
- * T3's application menu without its agent items (custom frontend, updates, settings, paste as text, speech). Edit roles
+ * T3's application menu without its agent items (custom frontend, settings, paste as text, speech). Edit roles
  * keep their usual accelerators: Chromium hands a Cmd key to the page first, so a board shortcut the page handles (⌘Z,
  * ⌘C, ⌘A) never reaches the menu. Nothing here binds j/k/Enter/Escape/⌘K.
  */
 export function applicationMenu(commands: MenuCommands): MenuItemConstructorOptions[] {
   const mac = commands.platform === "darwin";
   const template: MenuItemConstructorOptions[] = [];
+  const updates: MenuItemConstructorOptions[] = commands.checkForUpdates
+    ? [{ label: "Check for Updates…", click: () => commands.checkForUpdates?.() }]
+    : [];
   if (mac) {
     template.push({
       label: commands.appName,
       submenu: [
         { role: "about" },
+        ...updates,
         { type: "separator" },
         { role: "services" },
         { type: "separator" },
@@ -86,7 +92,10 @@ export function applicationMenu(commands: MenuCommands): MenuItemConstructorOpti
     },
     {
       role: "help",
-      submenu: [{ label: `${commands.appName} Help`, click: () => commands.help() }],
+      submenu: [
+        { label: `${commands.appName} Help`, click: () => commands.help() },
+        ...(mac || !updates.length ? [] : [{ type: "separator" as const }, ...updates]),
+      ],
     },
   );
   return template;

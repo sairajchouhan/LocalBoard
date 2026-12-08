@@ -6,12 +6,14 @@ import {
   dialog,
   ipcMain,
   net,
+  powerMonitor,
   protocol,
   screen,
   session,
   shell,
   type IpcMainInvokeEvent,
 } from "electron";
+import { existsSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { appRootIdentity } from "@localboard/contracts/app-root";
@@ -28,6 +30,14 @@ import {
   MAX_BADGE_COUNT,
   externalWebUrl,
 } from "@localboard/contracts/desktop-bridge";
+import {
+  DESKTOP_UPDATE_CHANGED,
+  DESKTOP_UPDATE_CHECK,
+  DESKTOP_UPDATE_DOWNLOAD,
+  DESKTOP_UPDATE_INSTALL,
+  DESKTOP_UPDATE_STATE,
+  type DesktopUpdateState,
+} from "@localboard/contracts/desktop-update";
 import { defaultAppRoot, readSavedPort } from "@localboard/server/cli/env";
 import { DEFAULT_PORT, PORT_FALLBACKS } from "@localboard/server/config";
 import manifest from "../../../package.json";
@@ -39,12 +49,16 @@ import { argvRoute, linkRoute } from "./links";
 import { applicationMenu } from "./menu";
 import { allowSchemeRequest, appOrigin, appScheme, forwardRequest, isSameOrigin, SCHEME_PRIVILEGES } from "./protocol";
 import { backendRestartDelay, RECOVERABLE_RENDER_EXITS, rendererReload } from "./recovery";
+import { initialUpdateState } from "./update-machine";
+import { createDesktopUpdates, type DesktopUpdates, type Updater } from "./updates";
 import { BOUNDS_PERSIST_DEBOUNCE_MS, MIN_WINDOW_SIZE, initialBounds, normalizeBounds, windowStateFile } from "./window-state";
 
 // Baked in at build time (scripts/build.ts). A "test" package fails closed without a disposable home, user data and
 // port, and never registers itself as an OS link handler, however it is launched.
 const flavor = process.env.LOCALBOARD_DESKTOP_FLAVOR === "test" ? "test" : "release";
 const development = process.env.LOCALBOARD_DESKTOP_DEV === "1";
+// Stamped at build time (scripts/build.ts) with the version the package, its sidecar and CLI carry.
+const appVersion = process.env.LOCALBOARD_DESKTOP_VERSION?.trim() || manifest.version;
 const isolated = !app.isPackaged || flavor === "test";
 const home = process.env.LOCALBOARD_HOME?.trim() || undefined;
 const userDataOverride = process.env.LOCALBOARD_DESKTOP_USER_DATA?.trim() || undefined;
@@ -77,6 +91,9 @@ if (!primary) app.quit();
 
 let window: BrowserWindow | undefined;
 let backend: DesktopBackend | undefined;
+let updates: DesktopUpdates | undefined;
+/** An update install stopped the owned server on purpose; its exit is not a crash to recover from. */
+let updateInstalling = false;
 let activation: ActivationServer | undefined;
 /** The verified listener requests go to; unset while an owned sidecar restarts. */
 let listener: string | undefined;
@@ -117,7 +134,7 @@ function backendOptions() {
     }
   }
   const bootstrap = { home, port, development };
-  const common = { bootstrap, appRoot: root, version: manifest.version, signal: appSignal.signal };
+  const common = { bootstrap, appRoot: root, version: appVersion, signal: appSignal.signal };
   if (development) {
     const bun = process.env.LOCALBOARD_DESKTOP_BUN;
     const entry = process.env.LOCALBOARD_DESKTOP_SERVER_ENTRY;
@@ -145,7 +162,7 @@ async function launchBackend(): Promise<void> {
 }
 
 function backendExited(dead: DesktopBackend) {
-  if (backend !== dead || quitting) return;
+  if (backend !== dead || quitting || updateInstalling) return;
   listener = undefined;
   console.error("The LocalBoard server exited unexpectedly; restarting it.");
   scheduleBackendRestart();
@@ -287,7 +304,8 @@ function createWindow(): BrowserWindow {
   });
   // The renderer's beforeunload guard (unsettled writes) would otherwise block close and reload silently.
   contents.on("will-prevent-unload", (event) => {
-    if (quitting) return event.preventDefault();
+    // Local saves were flushed before an update install closes the window.
+    if (quitting || updateInstalling) return event.preventDefault();
     const choice = dialog.showMessageBoxSync(next, {
       type: "question",
       buttons: ["Leave", "Stay"],
@@ -413,6 +431,79 @@ async function setUpCliCommand(command: ReturnType<typeof prepareCliCommand>) {
   }
 }
 
+// --- Updates (T3 DesktopUpdates on electron-updater) ---
+
+/** The updater this launch may use, or why it has none. */
+function updateSource(): { updater?: Updater; disabledReason: string | null; feedUrl?: string } {
+  if (process.env.LOCALBOARD_DISABLE_AUTO_UPDATE?.trim() === "1") {
+    return { disabledReason: "Updates are turned off by LOCALBOARD_DISABLE_AUTO_UPDATE." };
+  }
+  if (process.platform !== "darwin") return { disabledReason: "Automatic updates come to this platform later." };
+  if (development || !app.isPackaged) return { disabledReason: "Automatic updates are only available in packaged builds." };
+  // electron-updater reads app-update.yml (its cache folder name) even when the mock feed replaces the URL: an unpacked
+  // --dir package has none and could offer an update it cannot download.
+  if (!existsSync(join(process.resourcesPath, "app-update.yml"))) {
+    return { disabledReason: "Automatic updates are not available because this build has no update feed." };
+  }
+  let feedUrl: string | undefined;
+  // T3's opt-in local feed (scripts/mock-update-server.ts), replacing the packaged GitHub feed.
+  if (process.env.LOCALBOARD_DESKTOP_MOCK_UPDATES?.trim() === "1") {
+    const port = Number(process.env.LOCALBOARD_DESKTOP_MOCK_UPDATE_SERVER_PORT);
+    if (!Number.isInteger(port) || port < 1 || port > 65535 || forbiddenPort(port)) {
+      return { disabledReason: "LOCALBOARD_DESKTOP_MOCK_UPDATE_SERVER_PORT must be a port outside 4747–4756 and 6000." };
+    }
+    feedUrl = `http://127.0.0.1:${port}`;
+  } else if (flavor === "test") {
+    return { disabledReason: "A LocalBoard test build updates only from the local mock feed." };
+  }
+  // Loaded only here: electron-updater's macOS updater wires itself to Squirrel.Mac when first touched.
+  const { autoUpdater } = require("electron-updater") as typeof import("electron-updater");
+  const write = (stream: "log" | "error") => (message: unknown) => console[stream](`[electron-updater] ${String(message)}`);
+  autoUpdater.logger = { info: write("log"), warn: write("error"), error: write("error"), debug: () => {} };
+  return { updater: autoUpdater as unknown as Updater, disabledReason: null, feedUrl };
+}
+
+function publishUpdateState(state: DesktopUpdateState) {
+  if (window && !window.isDestroyed()) window.webContents.send(DESKTOP_UPDATE_CHANGED, state);
+}
+
+function startUpdates() {
+  const source = updateSource();
+  updates = createDesktopUpdates({
+    currentVersion: appVersion,
+    updater: source.updater,
+    disabledReason: source.disabledReason,
+    feedUrl: source.feedUrl,
+    // ShipIt opens the new app through LaunchServices, without this process's environment: a test package or a run on a
+    // disposable home would come back on the real app home and port. Those quit and leave reopening to their caller.
+    relaunch: flavor === "release" && !home && !userDataOverride,
+    stateDir: app.getPath("userData"),
+    publish: publishUpdateState,
+    onResume: (listener) => powerMonitor.on("resume", listener),
+    log: (message) => console.log(message),
+    // The sidecar runs from the bundle Squirrel replaces and holds the home's lock, so it stops first (T3 stops its
+    // backends); a server the CLI started is not ours and keeps running.
+    prepareInstall: async () => {
+      updateInstalling = true;
+      await flushRenderer();
+      if (restartTimer) clearTimeout(restartTimer);
+      restartTimer = undefined;
+      const current = backend;
+      if (current?.owned) {
+        listener = undefined;
+        await current.close();
+      }
+    },
+    recoverInstall: async () => {
+      updateInstalling = false;
+      if (quitting || listener) return;
+      await launchBackend();
+      if (loadFailed && window && !window.isDestroyed()) void window.loadURL(appUrl(window)).catch(() => {});
+    },
+  });
+  updates.configure();
+}
+
 // --- IPC (T3 DesktopIpc: named operations, sender-checked) ---
 
 function handle(channel: string, operation: (event: IpcMainInvokeEvent, payload: unknown) => unknown) {
@@ -452,6 +543,10 @@ function registerIpc() {
   handle(DESKTOP_FLUSHED, (_event, id) => {
     if (typeof id === "number") pendingFlushes.get(id)?.();
   });
+  handle(DESKTOP_UPDATE_STATE, () => updates?.state ?? initialUpdateState(appVersion));
+  handle(DESKTOP_UPDATE_CHECK, () => updates?.check("user", true));
+  handle(DESKTOP_UPDATE_DOWNLOAD, () => updates?.download());
+  handle(DESKTOP_UPDATE_INSTALL, () => updates?.install());
 }
 
 /** Asks the renderer to finish its local saves (drafts, the outbox) before the window goes away. */
@@ -506,6 +601,7 @@ if (primary) {
     if (quitting) return;
     quitting = true;
     appSignal.abort();
+    updates?.stop();
     if (restartTimer) clearTimeout(restartTimer);
     void (async () => {
       await flushRenderer();
@@ -547,11 +643,16 @@ if (primary) {
         target.setZoomLevel(direction === "reset" ? 0 : target.getZoomLevel() + (direction === "in" ? 0.5 : -0.5));
       },
       help: () => void shell.openExternal(manifest.homepage),
+      checkForUpdates: () => {
+        activate();
+        void updates?.check("menu", true);
+      },
     })));
     await launchBackend();
     if (appSignal.signal.aborted) return;
     const cliCommand = prepareCliCommand();
     createWindow();
+    startUpdates();
     await startActivation();
     void setUpCliCommand(cliCommand);
   }).catch(fail);

@@ -114,6 +114,26 @@
     color: var(--fg-3);
     font-size: 12px;
   }
+  /* The update download's progress line, under its percentage. */
+  .ui-toast-progress {
+    display: block;
+    height: 4px;
+    margin-top: 6px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--menu-line);
+  }
+  .ui-toast-progress > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--editor-link);
+    transition: width 200ms ease-out;
+  }
+  .ui-toast-action:disabled {
+    color: var(--fg-3);
+    text-decoration: none;
+  }
   .ui-toast-actions {
     grid-column: 1;
     display: flex;

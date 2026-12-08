@@ -27,6 +27,8 @@
     "build:desktop": "bun run --filter @localboard/desktop build",
     "dist:desktop": "bun --no-env-file apps/desktop/scripts/package.ts --dist",
     "smoke:desktop": "bun --no-env-file scripts/smoke-desktop-app.ts",
+    "stage:release": "bun --no-env-file scripts/stage-release.ts",
+    "mock:updates": "bun --no-env-file scripts/mock-update-server.ts",
     "start": "bun scripts/instance.ts start",
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",

@@ -120,6 +120,8 @@ try {
     LOCALBOARD_DESKTOP_CLI_INSTALL: "0",
     GITHUB_PR_SOURCES: "off",
     GH_CONFIG_DIR: join(scratch, "gh"),
+    // A release build would otherwise ask GitHub Releases for updates 15 s after launch.
+    LOCALBOARD_DISABLE_AUTO_UPDATE: "1",
   };
   // A release build does not fail closed without these: it would use the real app root, port and command folder.
   for (const key of ["LOCALBOARD_HOME", "LOCALBOARD_DESKTOP_USER_DATA"] as const) {

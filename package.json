@@ -25,6 +25,8 @@
     "dev": "bun scripts/instance.ts dev",
     "dev:desktop": "bun scripts/dev-desktop.ts",
     "build:desktop": "bun run --filter @localboard/desktop build",
+    "dist:desktop": "bun --no-env-file apps/desktop/scripts/package.ts --dist",
+    "smoke:desktop": "bun --no-env-file scripts/smoke-desktop-app.ts",
     "start": "bun scripts/instance.ts start",
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",

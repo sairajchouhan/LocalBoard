@@ -1,3 +1,4 @@
+import { DESKTOP_BOOTSTRAP_FD } from "@localboard/contracts/desktop-bootstrap";
 import { migrateLegacyMacOsRoots, readSavedPort, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, portNumber } from "../config";
 import { credentialsLocation } from "../credentials";
@@ -148,7 +149,13 @@ function openBrowser(url: string) {
 }
 
 async function main() {
-  const parsed = parseCliArgs(process.argv.slice(2));
+  const args = process.argv.slice(2);
+  if (args[0] === "--bootstrap-fd") {
+    if (args.length !== 2 || args[1] !== String(DESKTOP_BOOTSTRAP_FD)) throw new Error("Invalid desktop bootstrap descriptor.");
+    const { runDesktopSidecar } = await import("../desktop-sidecar");
+    return runDesktopSidecar();
+  }
+  const parsed = parseCliArgs(args);
   if (parsed.command === "help") {
     console.log(usage());
     return;

@@ -23,6 +23,8 @@
   "type": "module",
   "scripts": {
     "dev": "bun scripts/instance.ts dev",
+    "dev:desktop": "bun scripts/dev-desktop.ts",
+    "build:desktop": "bun run --filter @localboard/desktop build",
     "start": "bun scripts/instance.ts start",
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",
@@ -56,6 +58,7 @@
   "devDependencies": {
     "@playwright/test": "^1.65.0",
     "@types/bun": "catalog:",
+    "@types/node": "26.6.6",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "oxlint": "1.92.0",

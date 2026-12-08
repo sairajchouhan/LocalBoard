@@ -1,4 +1,5 @@
-LocalBoard's server ownership lock is adapted from pingdotgg/t3code@2306a1f2.
+LocalBoard's desktop shell, bootstrap, development runner, and server ownership
+lock adapt code from pingdotgg/t3code@2306a1f2.
 
 MIT License
 

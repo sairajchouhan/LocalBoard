@@ -2,8 +2,8 @@
  *  credential store (Keychain, else its `credentials.env`), read into this process only and never printed.
  *  `verify.sh jira` calls this after validating the site, so it can only ever reach the sandbox.
  *    bun .agents/skills/verify-better-jira/jira-get.ts <site> <api-path> */
-import { resolveInstancePaths } from "../../../src/cli/env";
-import { credentialProfileKey, readCredentials } from "../../../src/server/credentials";
+import { resolveInstancePaths } from "@localboard/server/cli/env";
+import { credentialProfileKey, readCredentials } from "@localboard/server/credentials";
 
 const WORK_SITE = "contentstack.atlassian.net";
 

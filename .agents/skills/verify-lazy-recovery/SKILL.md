@@ -12,10 +12,10 @@ This skill checks `specs/lazy_recovery.tla` with TLC (`tla2tools.jar` v1.7.4) so
 Last confirmed in sync with code at commit `6d248beb`. Before moving this commit forward, confirm every guarded transition in `specs/lazy_recovery.tla` still matches the real implementation below.
 
 - `specs/lazy_recovery.tla` + `specs/lazy_recovery.cfg` + `specs/lazy_recovery.view.mjs`
-  - `src/client/lib/lazy-loadable.ts`: `lazyLoadable`, `resetFailedLazyLoadables`, `listenForOnlineRecovery` (keeps rejected `React.lazy` wrapper intact until `ErrorBoundary` catches/resets or `window` `"online"` fires; commit `687b54f7`)
-  - `src/client/components/error-boundary.tsx`: `ErrorBoundary.componentDidCatch`, `ErrorBoundary.reset` (calls `resetFailedLazyLoadables()`)
-  - `src/client/routes/tree.tsx`: `RouteError` retry button (calls `resetFailedLazyLoadables()`)
-  - `src/client/features/media/media-loader.tsx`: `MediaView` (assigns `loaded` before notifying `useSyncExternalStore` listeners and retries on `"online"`; commit `a309814d`)
+  - `apps/web/src/lib/lazy-loadable.ts`: `lazyLoadable`, `resetFailedLazyLoadables`, `listenForOnlineRecovery` (keeps rejected `React.lazy` wrapper intact until `ErrorBoundary` catches/resets or `window` `"online"` fires; commit `687b54f7`)
+  - `apps/web/src/components/error-boundary.tsx`: `ErrorBoundary.componentDidCatch`, `ErrorBoundary.reset` (calls `resetFailedLazyLoadables()`)
+  - `apps/web/src/routes/tree.tsx`: `RouteError` retry button (calls `resetFailedLazyLoadables()`)
+  - `apps/web/src/features/media/media-loader.tsx`: `MediaView` (assigns `loaded` before notifying `useSyncExternalStore` listeners and retries on `"online"`; commit `a309814d`)
 
 ## Properties verified
 
@@ -40,6 +40,6 @@ Last confirmed in sync with code at commit `6d248beb`. Before moving this commit
 
 ## Telling a real bug from model drift
 
-- If an invariant fails, replay the `/statechart` shortest counterexample step by step against `src/client/lib/lazy-loadable.ts` or `src/client/features/media/media-loader.tsx` (and tests 5b and 57).
+- If an invariant fails, replay the `/statechart` shortest counterexample step by step against `apps/web/src/lib/lazy-loadable.ts` or `apps/web/src/features/media/media-loader.tsx` (and tests 5b and 57).
 - If the real code exhibits the failure, fix the code and never weaken the invariant.
 - If you intentionally changed the recovery protocol, update `specs/lazy_recovery.tla` and `specs/lazy_recovery.view.mjs`, confirm all invariants pass and all three `BUG_*` variants still fail `--prove-bugs`, and only then update the sync commit above.

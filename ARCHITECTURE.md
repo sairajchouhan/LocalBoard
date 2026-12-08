@@ -83,7 +83,7 @@ Server acceptance (`202 Accepted` after durable commit into `write_jobs` in prof
 
 ### Write types, idempotency, and dependencies
 
-Every `Op` in `src/shared/jira-ops.ts` (plus binary uploads via `/api/issues/:key/attachments`) follows one of three retry-safety rules:
+Every `Op` in `packages/shared/src/jira-ops.ts` (plus binary uploads via `/api/issues/:key/attachments`) follows one of three retry-safety rules:
 
 - **Idempotent overwrites / set-state:** `fields`, `status`, `rank`, `watcher`, `link`, `weblink`, `attachment.delete`, `comment.edit`, `comment.delete`, `delete`. Safe to replay on `resend: true` (Jira converges to the desired value; `fields.description` checks `descriptionBase` against Jira's current text to prevent silent clobbering; `comment.delete` waits out the 8s browser undo window while counting as pending so the UI never claims `Saved to Jira` early).
 - **At-most-once creates with durable dedupe keys:** `create` (`client` property tag `localboard`), `comment` (`client` property tag `localboard`), and `upload` (`client` digest + filename/size/author ledger match). `write-journal.ts` stamps a deterministic `client` ID (`request:<writeId>:<index>`) at acceptance if omitted, and persists `attempts = attempts + 1` **before** contacting Jira so a `SIGKILL` mid-request always enters the reconciliation path on restart.
@@ -97,14 +97,14 @@ Every `Op` in `src/shared/jira-ops.ts` (plus binary uploads via `/api/issues/:ke
 
 ### Adding a new write type to the contract and harness
 
-1. Add the variant to `Op` in `src/shared/jira-ops.ts` (with `opsFor`, `mergeOps`, `renameIds`/`renameCommentIds`, and `namesKey` support).
-2. Implement execution and replay-safety in `src/server/jira-writes.ts` (and assign a `client` dedupe key in `write-journal.ts` if non-idempotent).
-3. Add it to the exhaustive `ALL_OP_KINDS` inventory in `src/server/write-lifecycle-harness.ts` (TypeScript fails to compile if any `Op["op"]` is omitted).
-4. Run `bun test src/server/write-recovery.test.ts`, `bun run test:writes:explore`, and `bun run verify:models --prove-bugs`.
+1. Add the variant to `Op` in `packages/shared/src/jira-ops.ts` (with `opsFor`, `mergeOps`, `renameIds`/`renameCommentIds`, and `namesKey` support).
+2. Implement execution and replay-safety in `apps/server/src/jira-writes.ts` (and assign a `client` dedupe key in `write-journal.ts` if non-idempotent).
+3. Add it to the exhaustive `ALL_OP_KINDS` inventory in `apps/server/src/write-lifecycle-harness.ts` (TypeScript fails to compile if any `Op["op"]` is omitted).
+4. Run `bun test apps/server/src/write-recovery.test.ts`, `bun run test:writes:explore`, and `bun run verify:models --prove-bugs`.
 
 ## Rich-text document integrity contract
 
-Every Jira description and comment passes through `normalizeDocument` (`src/shared/document.ts`) → `toEditorDocument` (`src/client/features/editor/rich-document.ts`) → ProseMirror transactions → `fromEditorDocument` → `descriptionSession` (`src/client/features/issue/description-session.ts`) → `opsFor` (`src/shared/jira-ops.ts`) → `jira-writes.ts`.
+Every Jira description and comment passes through `normalizeDocument` (`packages/shared/src/document.ts`) → `toEditorDocument` (`apps/web/src/features/editor/rich-document.ts`) → ProseMirror transactions → `fromEditorDocument` → `descriptionSession` (`apps/web/src/features/issue/description-session.ts`) → `opsFor` (`packages/shared/src/jira-ops.ts`) → `jira-writes.ts`.
 
 ### Node, mark, and attribute preservation matrix
 
@@ -128,9 +128,9 @@ Every Jira description and comment passes through `normalizeDocument` (`src/shar
 
 ### Adding a new ADF node or mark to the contract and corpus
 
-1. Add its schema spec and conversion in `src/client/features/editor/rich-document.ts` (preserving `original` for extra attributes).
-2. Add a representative fixture to the synthetic ADF corpus in `src/client/features/editor/rich-document.test.ts` with independent preservation expectations.
-3. Run `bun test src/client/features/editor/rich-document.test.ts` and `bun run test:docs:explore` (`DOC_EXPLORE_SEED`, `DOC_EXPLORE_STEPS`).
+1. Add its schema spec and conversion in `apps/web/src/features/editor/rich-document.ts` (preserving `original` for extra attributes).
+2. Add a representative fixture to the synthetic ADF corpus in `apps/web/src/features/editor/rich-document.test.ts` with independent preservation expectations.
+3. Run `bun test apps/web/src/features/editor/rich-document.test.ts` and `bun run test:docs:explore` (`DOC_EXPLORE_SEED`, `DOC_EXPLORE_STEPS`).
 
 ## Proving changes
 
@@ -147,8 +147,8 @@ Desktop builds without a configured signing identity use an explicit ad-hoc macO
 LocalBoard follows a **single-owner focus and selection architecture** verified against live Linear (`linear.app`):
 
 - **Durable open route (`store.selected` + `store.panel`):** Owns only the open issue in the URL/history (`/issue/KEY`, `?issue=KEY`). Browsing focus never mutates `store.selected` or calls `navigate()`.
-- **Ephemeral browsing focus (`src/client/lib/focus-store.ts`):** Pure reactive store owning the single `active` item across Board, List, Saved Views, Epics, Inbox, and Sub-issues, plus zero-rerender pointer `hovered` state, input `modality`, non-modal `peek`, `panelReturn` memory, foreground modal `layers`, and pure `resolveIssueKey()` / `resolveEscapeAction()` resolvers.
-- **Single DOM bridge (`src/client/components/focus-dom.ts`):** Ref-based `registerFocusable` element registry, deterministic `flushPendingFocus`, `useFocusSurface`, `useFocusLayer`, and one root `installFocusObserver()` mounted in `App.tsx` (`Shell`). Enforced structurally by the `better-jira/no-focus-sync-patch` lint rule (forbidding ad-hoc `focusin`/`pointerdown` sync patches in route views).
+- **Ephemeral browsing focus (`apps/web/src/lib/focus-store.ts`):** Pure reactive store owning the single `active` item across Board, List, Saved Views, Epics, Inbox, and Sub-issues, plus zero-rerender pointer `hovered` state, input `modality`, non-modal `peek`, `panelReturn` memory, foreground modal `layers`, and pure `resolveIssueKey()` / `resolveEscapeAction()` resolvers.
+- **Single DOM bridge (`apps/web/src/components/focus-dom.ts`):** Ref-based `registerFocusable` element registry, deterministic `flushPendingFocus`, `useFocusSurface`, `useFocusLayer`, and one root `installFocusObserver()` mounted in `App.tsx` (`Shell`). Enforced structurally by the `better-jira/no-focus-sync-patch` lint rule (forbidding ad-hoc `focusin`/`pointerdown` sync patches in route views).
 
 | Context | Keyboard owner | Focus / selection / hover rules | Escape & transition behavior |
 | --- | --- | --- | --- |
@@ -162,6 +162,6 @@ LocalBoard follows a **single-owner focus and selection architecture** verified 
 
 ### Adding new routes, overlays, or shortcuts
 
-1. **Shortcuts:** Register in `src/client/features/navigation/shortcuts.tsx` with accurate `when` guards and `ignoreInputs` semantics; never bind ad-hoc global `keydown` listeners that bypass `overlay` / `toolbar` / `actionMenuOpen()`.
-2. **Overlays / Dialogs / Menus:** Use `Dialog` (`src/client/components/dialog.tsx`) or `ActionMenu` (`src/client/components/action-menu.tsx`) so `useReturnFocus` and foreground focus trapping apply automatically.
+1. **Shortcuts:** Register in `apps/web/src/features/navigation/shortcuts.tsx` with accurate `when` guards and `ignoreInputs` semantics; never bind ad-hoc global `keydown` listeners that bypass `overlay` / `toolbar` / `actionMenuOpen()`.
+2. **Overlays / Dialogs / Menus:** Use `Dialog` (`apps/web/src/components/dialog.tsx`) or `ActionMenu` (`apps/web/src/components/action-menu.tsx`) so `useReturnFocus` and foreground focus trapping apply automatically.
 3. **Verification:** Run `bun run test:keyboard` (Chromium + WebKit via `playwright.config.ts`, also enforced in CI) and `bun run test:keyboard:explore` for broader seeded state-machine runs (`KEYBOARD_EXPLORE_SEED`, `KEYBOARD_EXPLORE_STEPS`).

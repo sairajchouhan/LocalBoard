@@ -60,7 +60,7 @@ doctor)
   listed=$(get "$API/issues" "the issue list" 15) || exit 1
   issues=$(print -r -- "$listed" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)))' 2>/dev/null)
   [ "${issues:-0}" -gt 0 ] || fail ":$PORT/p/personal answers but holds no issues yet: still syncing, or no boards are chosen."
-  stale=$( [ -f $BUILD ] && find src -newer $BUILD -type f | head -1 )
+  stale=$( [ -f $BUILD ] && find apps/web/src apps/server/src packages/shared/src -newer $BUILD -type f | head -1 )
   [ -n "${stale:-}" ] &&
     print "doctor: WARNING $BUILD is older than $stale. Ask the main session to rebuild and restart :$PORT before proving new code."
   print "doctor: ok $APP site=$site writable issues=$issues"

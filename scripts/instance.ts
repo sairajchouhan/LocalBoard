@@ -7,7 +7,7 @@
  *  the port. `LOCALBOARD_DIST` moves the build, so a second copy of an instance doesn't overwrite the one already running. */
 import { mkdirSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { repoInstanceHome } from "../src/server/instance-files";
+import { repoInstanceHome } from "@localboard/server/instance-files";
 
 const COMMANDS = ["start", "dev", "setup"] as const;
 type Command = (typeof COMMANDS)[number];
@@ -15,19 +15,19 @@ type Command = (typeof COMMANDS)[number];
 const [command, target, ...rest] = process.argv.slice(2);
 const root = path.resolve(import.meta.dir, "..");
 const instances = path.join(root, "instances");
-const names = (() => {
-  try {
-    return readdirSync(instances, { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    return [];
-  }
-})();
 const isFolder = (folder: string) => statSync(folder, { throwIfNoEntry: false })?.isDirectory() ?? false;
 
 function fail(problem: string): never {
+  const names = (() => {
+    try {
+      return readdirSync(instances, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+        .sort();
+    } catch {
+      return [];
+    }
+  })();
   console.error(
     `${problem}\n\nUsage: bun start <name>, bun run dev <name>, bun run setup <name>, where <name> is a folder in instances/ or a path to one.\n` +
       (names.length
@@ -61,9 +61,9 @@ async function run(args: string[], extra: Record<string, string> = {}) {
 
 const code =
   command === "start"
-    ? (await run([process.execPath, "scripts/build-server.ts", "src/server/index.ts", out])) ||
+    ? (await run([process.execPath, "scripts/build-server.ts", "apps/server/src/index.ts", out])) ||
       (await run([process.execPath, path.join(out, "index.js")], { NODE_ENV: "production" }))
     : command === "dev"
-      ? await run([process.execPath, "--watch", "src/server/index.ts"], { NODE_ENV: "development" })
+      ? await run([process.execPath, "--watch", "apps/server/src/index.ts"], { NODE_ENV: "development" })
       : await run([process.execPath, "scripts/setup.ts", ...rest]);
 process.exit(code);

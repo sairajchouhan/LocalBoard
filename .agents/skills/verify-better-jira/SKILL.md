@@ -30,7 +30,7 @@ Worktrees don't drive the real sandbox: they have no server of their own any mor
 .agents/skills/verify-better-jira/verify.sh doctor
 ```
 
-Read-only: GETs only, no clicks, no writes. It reads `/api/p/personal/client` and passes only when that workspace's `site` is the sandbox Jira (never `contentstack.atlassian.net`, and not the site the default workspace reports), `writable` is `true`, and its issue list is non-empty. It warns when `src/` is newer than the build `:4747` runs (`dist/Localboard/index.js`). Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that workspace.
+Read-only: GETs only, no clicks, no writes. It reads `/api/p/personal/client` and passes only when that workspace's `site` is the sandbox Jira (never `contentstack.atlassian.net`, and not the site the default workspace reports), `writable` is `true`, and its issue list is non-empty. It warns when workspace source is newer than the build `:4747` runs (`dist/Localboard/index.js`). Run it first, and again whenever anything looks off. If it reports another site, stop and never drive that workspace.
 
 ## Drive
 

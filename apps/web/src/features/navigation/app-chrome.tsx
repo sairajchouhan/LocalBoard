@@ -1,0 +1,782 @@
+import { Sortable } from "../../components/sortable";
+import { useSidebarOrder } from "./sidebar-order";
+import { type Board } from "@localboard/shared/issue-model";
+import { BoardBreadcrumbs, PageHeader } from "./breadcrumbs";
+import { SidebarLink, SidebarViewLink, sidebarRowClass, sidebarTip } from "./sidebar-link";
+import { FavoriteButton } from "./favorite-button";
+import { useActiveView, useSavedViews, createViewDraft } from "../views/saved-views";
+import { useViewSettings } from "../views/view-settings";
+import { openViewEditor, ViewMenu, ViewContextMenu, ViewEditorPage } from "../views/view-editor";
+import { ViewFavorites, SavedViewIcon } from "../views/views-navigation";
+import { memo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { isMyIssues } from "./navigation";
+import { PERSON_TABS } from "@localboard/shared/people";
+import { Icon } from "../../components/icons";
+import { set, timed, useStore } from "../../state/store";
+import { countRender } from "../../lib/render-counts";
+import { actions, beginCreateInView } from "../../state/issue-actions";
+import { retryLocalStorage } from "../../state/app-load";
+import { dismissWriteError } from "../../state/jira-sync";
+import { retryWritesNow } from "../../state/browser-outbox";
+import { refetchProperties } from "../../state/server-data";
+import { dismissRecoveryNotice, downloadLocalBackup } from "../../state/local-database";
+import { undoEdit, redoEdit } from "../../state/undo-actions";
+import { navigate, ui, openSavedView } from "./app-navigation";
+import { openSettings } from "./preferences";
+import { ActionMenu, ContextMenu } from "../../components/action-menu";
+import { ProfileSwitcher } from "./profile-switcher";
+import { profileKey } from "../../lib/profile";
+import {
+  SIDEBAR_PREFS,
+  VISIBILITY,
+  boardEntries,
+  moreEntries,
+  parseSidebarPrefs,
+  sidebarItemEntries,
+  visibilityOptions,
+  type SidebarPrefs,
+} from "./sidebar-menus";
+import { BoardControls, ViewFilterBar } from "../views/view-controls";
+import { hotkeyOf, runShortcut } from "./shortcuts";
+import { Button, IconButton } from "../../components/button";
+import { Shortcut } from "../../components/keycap";
+import { Text } from "../../components/text";
+import { RESUME_EDITING, useHasLocalDraft } from "../issue/composer-local-draft";
+import { FindField } from "../../components/find-field";
+import { ConfirmDialog, Dialog } from "../../components/dialog";
+import { useCommand, focusNode } from "./commands";
+import { markAllRead, retryInboxWrites, useInboxBadge, usePendingInboxWrites } from "../inbox/inbox";
+import { SectionDisclosure } from "../../components/section-disclosure";
+import { SelectRow } from "../../components/display-options";
+import { useStoredState } from "../../state/stored-state";
+import { SpaceIcon } from "../../components/space-icon";
+import { GridLoader } from "../../components/loader";
+
+/** Linear's sidebar preferences (BJ-76): collapsed sections, and when Inbox and My issues show (Customize sidebar). */
+const SIDEBAR_KEY = profileKey("localboard:sidebar:v1");
+
+// --- chrome ---
+
+/** A sidebar section's heading (Boards, Views), inside its `SectionDisclosure`: its caret collapses the section and a hover "+"
+ *  adds to it. */
+function SectionHeading({ label, addLabel, onAdd }: { label: string; addLabel: string; onAdd: () => void }) {
+  return (
+    <div className="group mt-5 mb-1 flex items-center">
+      <SectionDisclosure.Trigger label={label} />
+      <IconButton
+        label={addLabel}
+        variant="muted"
+        size="small"
+        onClick={onAdd}
+        className="-my-0.5 ml-auto opacity-60 transition-opacity hover:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
+      >
+        <Icon name="plus" />
+      </IconButton>
+    </div>
+  );
+}
+
+const closePeek = () => set({ sidebarPeek: false });
+/** The peeking sidebar's frame: floating over the page from just below the header, so the header's Menu toggle stays reachable. */
+export const SIDEBAR_PEEK = "fixed top-[41.5px] bottom-0 left-0 z-50 bg-panel shadow-lg";
+/**
+ * Linear's floating-sidebar backdrop (startup-root): the pointer entering, moving over or pressing the page closes the peek,
+ * except over the header's leading 128px, where the Menu toggle sits (zone `top:48px; left:8px`, plus an `::after` band over
+ * the header from `left:120px`). Leaving the panel alone doesn't close it.
+ */
+export function PeekCloseZone() {
+  return (
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-40">
+      <div
+        data-sidebar-peek-close
+        onMouseEnter={closePeek}
+        onMouseMove={closePeek}
+        onMouseDown={closePeek}
+        className="pointer-events-auto absolute top-12 right-0 bottom-0 left-2 after:absolute after:-top-12 after:right-0 after:left-[120px] after:h-12 after:content-['']"
+      />
+    </div>
+  );
+}
+
+/** The top rows' tooltips by the one sidebar rule (`sidebarTip`): Linear's action names, `f_r` "Go to inbox", `h_r` "Go to my
+ *  issues", and the sidebar Search's own title (`Q$n`: "Search" with its / cap). New issue's is `NewIssueItem`'s. */
+export const SIDEBAR_TIPS = {
+  inbox: sidebarTip("Go to inbox", hotkeyOf("inbox")),
+  myIssues: sidebarTip("Go to my issues", hotkeyOf("mine")),
+  epics: sidebarTip("Go to epics", hotkeyOf("epics")),
+  search: sidebarTip("Search", hotkeyOf("search")),
+};
+
+/** A space row's tooltip, as Linear's team Home row (`n0` with `r4`): the space's name, then Ctrl ⇧ N for the first nine
+ *  (`keyboardShortcut` `{key: n + 1, ctrl, shift}` while n < 9; our `team-N`); past nine, the name alone. */
+export const spaceTip = (name: string, index: number) => sidebarTip(name, hotkeyOf(`team-${index + 1}`));
+
+/** Memoised: it reads no selection, so j/k and an overlay opening never re-render it. */
+export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
+  countRender("Sidebar");
+  const spaces = useSidebarOrder("spaces", boards);
+  const views = useSidebarOrder("views", useSavedViews());
+  const hidden = useStore((s) => s.sidebarHidden);
+  const open = useStore((s) => s.sidebarOpen);
+  const peek = useStore((s) => s.sidebarPeek) && hidden;
+  const inbox = useStore((s) => s.inbox);
+  const badge = useInboxBadge();
+  const [prefs, setPrefs] = useStoredState(SIDEBAR_KEY, parseSidebarPrefs, SIDEBAR_PREFS);
+  const customizing = useStore((s) => s.overlay === "customize-sidebar");
+  const dialog = customizing && <CustomizeSidebar prefs={prefs} setPrefs={setPrefs} />;
+  const [backgroundMenu, setBackgroundMenu] = useState<{ x: number; y: number } | null>(null);
+  if (hidden && !open && !peek) return dialog || null;
+  const close = () => set({ sidebarOpen: false });
+  const expanded = (section: string) => !prefs.collapsed.includes(section);
+  const toggle = (section: string) =>
+    setPrefs({
+      ...prefs,
+      collapsed: expanded(section)
+        ? [...prefs.collapsed, section]
+        : prefs.collapsed.filter((c) => c !== section),
+    });
+  return (
+    <>
+      {peek && <PeekCloseZone />}
+      {open && (
+        <button
+          aria-label="Close menu"
+          tabIndex={-1}
+          onClick={close}
+          className="fixed inset-0 z-40 bg-black/30 md:hidden"
+        />
+      )}
+      <nav
+        aria-label="Main navigation"
+        // Below 768px the sidebar opens over the page from the Menu button or [, and closes after a pick.
+        // A hidden sidebar peeked from the header's Menu button floats over the page below the header, so the toggle stays
+        // reachable (Linear's floating panel `top`: r1 + mainPageMargin - 10 = 44 - hairline + 8 - 10).
+        onClick={(e) => open && (e.target as Element).closest("button, a") && close()}
+        // Linear wraps the sidebar's content in a contextual menu of the More rows and Customize sidebar (`Ffr`: `yPn()`); a row's
+        // own menu stops the event first, and the Help trigger sits outside that content. A row's `in-data-menu-open` hover
+        // reads any ancestor, so this menu marks no ancestor.
+        onContextMenu={(e) => {
+          if ((e.target as Element).closest("#help-menu")) return;
+          e.preventDefault();
+          setBackgroundMenu({ x: e.clientX, y: e.clientY });
+        }}
+        data-sidebar-peek={peek || undefined}
+        className={`sidebar-scroller flex w-[244px] shrink-0 flex-col gap-px overflow-y-auto p-2 font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
+      >
+        <div className="mb-1 flex h-11 items-center text-fg">
+          <ProfileSwitcher mark={<NotchMark />} className="max-w-full gap-2 px-2" />
+        </div>
+        {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
+          <ContextMenu
+            label="Inbox options"
+            entries={() => sidebarItemEntries("inbox", { prefs, setPrefs, unread: badge, markAllRead: () => void markAllRead() })}
+          >
+            <SidebarLink
+              row={{ place: { to: "inbox" } }}
+              to={{ inbox: true, selected: null, panel: false }}
+              {...SIDEBAR_TIPS.inbox}
+            >
+              <Icon name="inbox" /> Inbox
+              {badge > 0 && (
+                <Text data-inbox-badge variant="mini" color="base" className="ml-auto">
+                  {badge}
+                </Text>
+              )}
+            </SidebarLink>
+          </ContextMenu>
+        )}
+        <SideItem onClick={() => runShortcut("search")} {...SIDEBAR_TIPS.search}>
+          <Icon name="search" /> Search
+        </SideItem>
+        <NewIssueItem />
+        {/* Like Linear, My issues is a sidebar view rather than a tab beside Active/Backlog/All. */}
+        {prefs.myIssues === "Always" && (
+          <ContextMenu label="My issues options" entries={() => sidebarItemEntries("myIssues", { prefs, setPrefs })}>
+            <SidebarLink
+              row={{ place: { to: "my-issues" } }}
+              to={{ mine: true, selected: null, panel: false }}
+              {...SIDEBAR_TIPS.myIssues}
+            >
+              <Icon name="user" /> My issues
+            </SidebarLink>
+          </ContextMenu>
+        )}
+        <SidebarMore prefs={prefs} />
+        <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
+          <Icon name="layers" /> Epics
+        </SidebarLink>
+
+        <SectionDisclosure expanded={expanded("boards")} onExpandedChange={() => toggle("boards")}>
+          <SectionHeading
+            label="Your spaces"
+            addLabel="Add space"
+            onAdd={() => ui.send({ type: "overlay.open", overlay: "add-board" })}
+          />
+          <SectionDisclosure.Panel>
+            <Sortable ids={spaces.ids} onMove={spaces.onMove}>
+              {spaces.sorted.map((b, index) => (
+                <Sortable.Item key={b.id} id={String(b.id)}>
+                  <Sortable.Surface>
+                    <ContextMenu label="Space options" entries={() => boardEntries(b, hotkeyOf("copy-url"))}>
+                      <SidebarLink
+                        row={{ place: { to: "board", board: b.id } }}
+                        to={{ board: b.id, selected: null, panel: false }}
+                        {...spaceTip(b.name, index)}
+                      >
+                        <SpaceIcon name={b.name} />
+                        <span className="truncate">{b.name}</span>
+                      </SidebarLink>
+                    </ContextMenu>
+                  </Sortable.Surface>
+                </Sortable.Item>
+              ))}
+            </Sortable>
+          </SectionDisclosure.Panel>
+        </SectionDisclosure>
+        {/* Views is a section like Boards: every saved view inline, edited from its row's menu. */}
+        <SectionDisclosure expanded={expanded("views")} onExpandedChange={() => toggle("views")}>
+          <SectionHeading label="Views" addLabel="New view" onAdd={() => openViewEditor(createViewDraft("custom"))} />
+          <SectionDisclosure.Panel>
+            <Sortable ids={views.ids} onMove={views.onMove}>
+              {views.sorted.map((v) => (
+                <Sortable.Item key={v.id} id={v.id}>
+                  <Sortable.Surface>
+                    <ViewContextMenu view={v}>
+                      <SidebarViewLink row={{ place: { to: "view", id: v.id } }} view={v}>
+                        <SavedViewIcon view={v} />
+                        <span className="truncate">{v.name}</span>
+                      </SidebarViewLink>
+                    </ViewContextMenu>
+                  </Sortable.Surface>
+                </Sortable.Item>
+              ))}
+            </Sortable>
+          </SectionDisclosure.Panel>
+        </SectionDisclosure>
+        <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} />
+        <div className="mt-auto flex flex-col gap-1">
+          <Button
+            variant="muted"
+            id="help-menu"
+            aria-label="Open Help menu"
+            onClick={() => runShortcut("help")}
+            className="justify-between"
+          >
+            Help <Shortcut keys={hotkeyOf("help")} size="small" />
+          </Button>
+        </div>
+      </nav>
+      {backgroundMenu && (
+        <ActionMenu
+          label="Sidebar options"
+          point={backgroundMenu}
+          entries={sidebarMoreEntries(prefs)}
+          close={() => setBackgroundMenu(null)}
+        />
+      )}
+      {dialog}
+    </>
+  );
+});
+
+const openMyIssues = () => timed("open my issues", () => navigate({ mine: true, selected: null, panel: false }));
+
+/** The More menu's rows, which a right-click on the sidebar's own background lists too (Linear's `yPn()` on its content). */
+const sidebarMoreEntries = (prefs: SidebarPrefs) =>
+  moreEntries(
+    prefs,
+    { inbox: () => runShortcut("inbox"), myIssues: openMyIssues },
+    { inbox: hotkeyOf("inbox"), myIssues: hotkeyOf("mine") },
+  );
+
+/** Linear's sidebar "More" (`Jp.more_workspace`): shown while an item is set to "Don't show", it lists those items so they
+ *  stay one click away, then ┄ Customize sidebar (`yPn`, chrome-53). */
+function SidebarMore({ prefs }: { prefs: SidebarPrefs }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  if (prefs.inbox !== "MoreMenu" && prefs.myIssues !== "MoreMenu") return null;
+  const entries = sidebarMoreEntries(prefs);
+  return (
+    <>
+      {/* Below 768px a pick closes the sidebar; this one opens a menu inside it, so it keeps the sidebar open. */}
+      <SideItem onClick={(e) => (e.stopPropagation(), setAnchor(e.currentTarget))}>
+        <Icon name="dots" /> More
+      </SideItem>
+      {anchor && <ActionMenu label="More" anchor={anchor} entries={entries} close={() => setAnchor(null)} />}
+    </>
+  );
+}
+
+/** Linear's Customize sidebar, for the items this app has: when Inbox and My issues show. Their shortcuts still work. */
+function CustomizeSidebar({
+  prefs,
+  setPrefs,
+}: {
+  prefs: SidebarPrefs;
+  setPrefs: (prefs: SidebarPrefs) => void;
+}) {
+  const close = () => ui.send({ type: "overlay.close" });
+  const options = (item: "inbox" | "myIssues") => visibilityOptions(item).map((v) => [v, VISIBILITY[v]] as const);
+  return (
+    <Dialog label="Customize sidebar" close={close} width={440}>
+      {/* Linear's `rX`: the Modal header and content at 24px, sections 24px apart. */}
+      <Dialog.Header className="p-6">
+        <Dialog.Title>Customize sidebar</Dialog.Title>
+        <Dialog.Close />
+      </Dialog.Header>
+      <Dialog.Body className="flex flex-col gap-6 px-6 pt-0 pb-6">
+        <Text as="h3" variant="smallPlus" className="mb-2">
+          Personal
+        </Text>
+        <SelectRow
+          label="Inbox"
+          value={prefs.inbox}
+          options={options("inbox")}
+          onChange={(inbox) => setPrefs(parseSidebarPrefs({ ...prefs, inbox }))}
+        />
+        <SelectRow
+          label="My issues"
+          value={prefs.myIssues}
+          options={options("myIssues")}
+          onChange={(myIssues) => setPrefs(parseSidebarPrefs({ ...prefs, myIssues }))}
+        />
+      </Dialog.Body>
+    </Dialog>
+  );
+}
+
+/** Linear's 28px bottom bar under the sidebar and panel; ours carries the perf readout and the local-only note. */
+/** Linear's delete dialog instead of a native confirm. Jira deletes the issue's subtasks with it (deleteSubtasks=true), so it names them. */
+export function DeleteConfirm() {
+  const key = useStore((s) => s.deleting);
+  // Mounted only while deleting, so a Jira poll doesn't re-render the closed dialog.
+  return key ? <DeleteDialog issueKey={key} /> : null;
+}
+function DeleteDialog({ issueKey: key }: { issueKey: string }) {
+  const issue = useStore((s) => s.issues.get(key)),
+    issues = useStore((s) => s.issues),
+    types = useStore((s) => s.options.types);
+  if (!issue) return null;
+  const levels = types?.[issue.project?.key ?? ""];
+  // Subtasks go with the issue; an epic's own children (level 0 and up) stay in Jira, unparented.
+  const subtasks = [...issues.values()].filter(
+    (i) => i.parent === key && (levels?.find((t) => t.name === i.type)?.hierarchyLevel ?? -1) < 0,
+  );
+  const close = () => set({ deleting: null });
+  return (
+    <ConfirmDialog
+      title={`Delete "${key} ‒ ${issue.summary}"?`}
+      description={`${
+        subtasks.length
+          ? `This also deletes its ${subtasks.length} sub-issue${subtasks.length === 1 ? "" : "s"} (${subtasks.map((i) => i.key).join(", ")}). `
+          : ""
+      }Jira can't restore deleted issues, so this can't be undone.`}
+      confirmLabel={subtasks.length ? `Delete ${subtasks.length + 1} issues` : "Delete"}
+      onConfirm={() => {
+        close();
+        actions.remove(key, true);
+      }}
+      close={close}
+    />
+  );
+}
+
+const FOOTER_TONES = {
+  alert: "shrink text-red-500",
+  syncing: "shrink text-fg-3",
+  on: "text-emerald-500",
+  local: "text-amber-500",
+} as const;
+/** A footer status: a dot in its tone's colour, then its text, cut short when the footer is narrow. */
+function FooterStatus({
+  tone,
+  role,
+  label,
+  title,
+  children,
+}: {
+  tone: keyof typeof FOOTER_TONES;
+  role?: "alert" | "status";
+  label?: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <span role={role} aria-label={label} title={title} className={`flex min-w-0 items-center gap-1.5 ${FOOTER_TONES[tone]}`}>
+      {tone === "syncing" ? (
+        <GridLoader variant="hourglass" size="small" />
+      ) : (
+        <span className="size-1.5 shrink-0 rounded-full bg-current" />
+      )}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+const subscribeOnline = (onChange: () => void) => {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+};
+const useOnline = () => useSyncExternalStore(subscribeOnline, () => navigator.onLine, () => true);
+
+export function StatusBar() {
+  const perf = useStore((s) => s.perf);
+  const undo = useStore((s) => s.undoCount),
+    redo = useStore((s) => s.redoCount);
+  const storage = useStore((s) => s.storage),
+    writable = useStore((s) => s.writable),
+    pendingWrites = useStore((s) => s.pendingWrites),
+    pendingInbox = usePendingInboxWrites(),
+    pending = pendingWrites + pendingInbox,
+    online = useOnline(),
+    writeError = useStore((s) => s.writeError);
+  const syncProblem = useStore((s) => s.syncProblem),
+    firstSync = useStore((s) => s.firstSync);
+  const isProd = process.env.NODE_ENV === "production";
+  const hasNotice = !online || !!syncProblem || !!firstSync || !!writeError || storage.status === "error";
+  const hidden = isProd && !hasNotice;
+  return (
+    <footer className={hidden ? "sr-only" : "flex h-7 shrink-0 items-center gap-4 px-4 pb-2 text-[11px] whitespace-nowrap"}>
+      {!online && (
+        <button
+          type="button"
+          title="You are offline. Click to try reconnecting."
+          onClick={() => {
+            retryWritesNow();
+            retryInboxWrites();
+            refetchProperties();
+          }}
+          className="flex min-w-0 cursor-pointer items-center gap-1.5 text-red-500 hover:underline"
+        >
+          <span className="size-1.5 shrink-0 rounded-full bg-current" />
+          <span>{pending > 0 ? `Offline ${pending}` : "Offline"}</span>
+        </button>
+      )}
+      {/* The server or Jira can't be reached: what's on screen may be old (sync-problem.ts). */}
+      {syncProblem && (
+        <span className="flex min-w-0 items-center gap-2">
+          <FooterStatus tone="alert" role="alert" label="Jira sync status" title={syncProblem}>
+            {syncProblem}
+          </FooterStatus>
+          {online && (
+            <button
+              type="button"
+              onClick={() => void refetchProperties()}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Retry
+            </button>
+          )}
+          {/\b401\b|API token/i.test(syncProblem) && (
+            <button
+              type="button"
+              onClick={() => openSettings("connection")}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Update token
+            </button>
+          )}
+        </span>
+      )}
+      {/* A board's first sync still streaming in after it showed (BJ-338), as Linear's "Still setting up your workspace". */}
+      {firstSync && (
+        <FooterStatus tone="syncing" role="status" label="First sync" title={firstSync}>
+          {firstSync}
+        </FooterStatus>
+      )}
+      {writable ? (
+        <FooterStatus tone="on" title="Issue edits are written to Jira.">
+          Edits write to Jira
+        </FooterStatus>
+      ) : (
+        <FooterStatus tone="local" title="Issue changes, files, and view preferences are saved in this browser.">
+          Local only: nothing is sent to Jira
+        </FooterStatus>
+      )}
+      {writable && (
+        <span
+          role="status"
+          aria-label="Jira save status"
+          data-jira-pending={pending}
+          title={writeError?.text}
+          className={`flex min-w-0 items-center gap-1 ${writeError && (!pending || writeError.retrying) ? "text-red-500" : "text-fg-3"}`}
+        >
+          <span className="truncate">
+            {pending && writeError?.retrying
+              ? `Still sending ${pending} to Jira: ${writeError.key}: ${writeError.text}`
+              : pending
+                ? `Sending ${pending} to Jira…`
+                : writeError
+                  ? `Not saved to Jira: ${writeError.key}: ${writeError.text}`
+                  : "Saved to Jira"}
+          </span>
+          {online && pending > 0 && writeError?.retrying && (
+            <button
+              type="button"
+              onClick={() => {
+                retryWritesNow();
+                retryInboxWrites();
+              }}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Retry now
+            </button>
+          )}
+          {writeError && !pending && /\b401\b|API token/i.test(writeError.text) && (
+            <button
+              type="button"
+              onClick={() => openSettings("connection")}
+              className="shrink-0 cursor-pointer text-(--editor-link) hover:underline"
+            >
+              Update token
+            </button>
+          )}
+          {writeError && !pending && (
+            <IconButton label="Dismiss Jira save error" variant="muted" onClick={dismissWriteError}>
+              <Icon name="close" />
+            </IconButton>
+          )}
+        </span>
+      )}
+      <span
+        role="status"
+        aria-label="Local save status"
+        data-storage-status={storage.status}
+        className="text-fg-3"
+      >
+        {storage.status === "saving"
+          ? "Saving…"
+          : storage.status === "saved"
+            ? "Saved locally"
+            : storage.status === "loading"
+              ? "Opening local data…"
+              : "Not saved"}
+      </span>
+      <span className="-ml-2 flex">
+        <IconButton label="Undo" shortcut={hotkeyOf("undo")} variant="muted" disabled={!undo} onClick={undoEdit}>
+          <Icon name="undo" />
+        </IconButton>
+        <IconButton label="Redo" shortcut={hotkeyOf("redo")} variant="muted" disabled={!redo} onClick={redoEdit}>
+          <Icon name="redo" />
+        </IconButton>
+        <IconButton
+          label="Download backup"
+          tooltip="Download your local changes and files"
+          variant="muted"
+          onClick={() => void downloadLocalBackup()}
+        >
+          <Icon name="download" />
+        </IconButton>
+      </span>
+      {!isProd && <span className="ml-auto truncate font-mono text-emerald-500">{perf}</span>}
+    </footer>
+  );
+}
+
+export function StorageNotice() {
+  const storage = useStore((s) => s.storage);
+  if (storage.status !== "error" && !storage.recovered) return null;
+  return (
+    <div
+      role={storage.status === "error" ? "alert" : "status"}
+      className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line px-4 py-2 text-[12px] text-fg-2"
+    >
+      <span className="mr-auto">{storage.message}</span>
+      {storage.status === "error" && (
+        <Button variant="link" size="small" onClick={() => void retryLocalStorage()}>
+          Retry local storage
+        </Button>
+      )}
+      <Button variant="link" size="small" onClick={() => void downloadLocalBackup()}>
+        Download local backup
+      </Button>
+      {storage.recovered && storage.status !== "error" && (
+        <IconButton label="Dismiss local recovery notice" variant="muted" size="small" onClick={dismissRecoveryNotice}>
+          <Icon name="close" />
+        </IconButton>
+      )}
+    </div>
+  );
+}
+
+/** A sidebar row that runs an action (Search, New issue, More) rather than opening a place, so it is never active. */
+const SideItem = ({ children, ...props }: Omit<ComponentProps<"button">, "className">) => (
+  <button {...props} className={sidebarRowClass(false)}>
+    {children}
+  </button>
+);
+
+/**
+ * The sidebar's New issue. While C would bring a kept draft back, its icon carries Linear's draft dot and it says "Resume
+ * editing", as Linear's sidebar create button (`K$n`: `hasLocalDraft` → aria-label "Resume editing" and the dot; BJ-273).
+ */
+export function NewIssueItem() {
+  const resumes = useHasLocalDraft(useStore((s) => s.namespace));
+  return (
+    // Linear's create button tooltip: "Resume editing" with a draft, else `DB`'s name less its "…" (`bDt`: "Create new issue"), with C.
+    <SideItem onClick={() => beginCreateInView()} {...sidebarTip(resumes ? RESUME_EDITING : "Create new issue", hotkeyOf("new"))}>
+      <span className="relative inline-flex">
+        <Icon name="plus" />
+        {/* Linear's dot: absolute at -1px/-1px, 8×8, controlPrimary, a 1px bgBase ring, radius 6px, no pointer events. */}
+        {resumes && (
+          <span
+            data-draft-dot
+            className="pointer-events-none absolute -top-px -right-px size-2 rounded-[6px] border border-[var(--app)] bg-[var(--accent)]"
+          />
+        )}
+      </span>
+      New issue
+      {resumes && <span className="sr-only">, {RESUME_EDITING}</span>}
+    </SideItem>
+  );
+}
+
+// Linear's pill button: 28px, 0.5px ring drawn as a shadow, 12px/500.
+const PILL =
+  "flex h-7 shrink-0 items-center gap-1.5 rounded-full border-[0.5px] border-transparent px-2.5 text-[12px] font-medium";
+/** A team tab: the scope tabs (Active, Backlog, All issues) and saved tab views are the same pill.
+ *  Not Tabs: these are Linear's header tab links (HeaderTabLinks), navigation pressed by aria-pressed, every one in the
+ *  tab order and none selected while a view is open; Tabs is a roving tablist with exactly one selected tab. */
+function ViewTab({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) {
+  // Linear's header tab is `jv` variant tab, size medium, `active` on the current one (UEe.tab / WEe.tab): the shared Button.
+  return (
+    <Button variant="tab" size="medium" aria-pressed={on} data-active={on || undefined} onClick={onClick}>
+      {children}
+    </Button>
+  );
+}
+
+export const BoardHeader = memo(function BoardHeader() {
+  countRender("BoardHeader");
+  const activeView = useActiveView();
+  const savedViews = useSavedViews();
+  const board = useStore((s) => s.boards.find((b) => b.id === s.board));
+  const query = useStore((s) => s.query);
+  const draft = useStore((s) => s.editorDraft);
+  const custom = (draft ?? activeView)?.kind === "custom";
+  const details = useStore((s) => s.details);
+  const prefs = useViewSettings(board!.id);
+  const finding = useStore((s) => s.findInView);
+  const findRef = useRef<HTMLInputElement>(null);
+  useCommand("focus-find", () => focusNode(findRef.current));
+  const favoriteId = activeView?.kind === "custom" ? `view:${activeView.id}` : `board:${board!.id}`;
+  const boardSync = useStore((s) => (board ? s.syncingBoards[board.id] : undefined));
+  const personal = useStore(isMyIssues);
+  const personTab = useStore((s) => s.personTab);
+  return (
+    <header className="shrink-0">
+      <PageHeader className="relative justify-between">
+        <div className="flex min-w-0 items-center pr-1 text-[13px] font-medium text-fg-2">
+          <BoardBreadcrumbs board={board!} />
+          {/* Linear: star, then ⋯ — 28px round buttons, 14px glyphs, 4px apart; hover fills --crumb-hover and whitens the glyph. */}
+          <FavoriteButton id={favoriteId} className="ml-2 shrink-0" />
+          {activeView?.kind === "custom" && (
+            <ViewMenu view={activeView}>
+              <IconButton label="Issue view options" variant="muted" className="ml-1">
+                <Icon name="dots" />
+              </IconButton>
+            </ViewMenu>
+          )}
+        </div>
+        {/* Linear's header topRight (`Wdi`): while the find field floats over it, inert and faded out (opacity .15s ease). */}
+        <div
+          inert={finding}
+          className={`flex shrink-0 items-center transition-opacity duration-150 ease-[ease] motion-reduce:transition-none ${finding ? "pointer-events-none opacity-0" : ""}`}
+        >
+          <IconButton label="Search issues" variant="muted" size="small" onClick={() => runShortcut("search")} className="md:hidden">
+            <Icon name="search" />
+          </IconButton>
+          <Button variant="muted" size="medium" icon={<Icon name="plus" />} onClick={() => beginCreateInView()}>
+            New issue
+          </Button>
+        </div>
+        {/* Linear's ContentViewHeaderInlineSearch: in the header's top row, absolute, 6px down, 8px in from the right (r2r's
+            minPaddingRight), 160px at most and over the buttons (z-index 10); it fades in and out (FindField.Presence). */}
+        <FindField.Presence open={finding}>
+          <FindField
+            id="find-in-view"
+            ref={findRef}
+            placeholder="Find in view…"
+            defaultValue={query}
+            onValueChange={(term) => ui.send({ type: "query.set", query: term })}
+            onClose={() => {
+              set({ findInView: false });
+              ui.send({ type: "query.set", query: "" });
+            }}
+            className="absolute top-1.5 right-2 z-10 w-[160px]"
+          >
+            <FindField.Clear />
+          </FindField>
+        </FindField.Presence>
+      </PageHeader>
+      {/* Linear: custom views (and their editor) show only the breadcrumb, no team tabs. The editor floats this row's
+          controls into its card, so a custom draft collapses the row. */}
+      <div className={`flex flex-wrap items-center gap-1 px-2 ${custom && draft ? "" : "min-h-[43.5px] py-1"}`}>
+        {/* Linear's My issues (and a user's issues) has Assigned / Created / Subscribed / Activity instead of team scopes. */}
+        {personal && PERSON_TABS.map(([tab, name]) => (
+          <ViewTab key={tab} on={personTab === tab} onClick={() => navigate({ personTab: tab, selected: null, panel: false })}>
+            {name}
+          </ViewTab>
+        ))}
+        {!custom && !personal && (["active", "backlog", "all"] as const).map((scope) => (
+          <ViewTab
+            key={scope}
+            on={!activeView && !draft && prefs.scope === scope}
+            onClick={() => navigate({ board: board!.id, selected: null, panel: false, scope })}
+          >
+            {scope === "active" ? "Active" : scope === "backlog" ? "Backlog" : "All issues"}
+          </ViewTab>
+        ))}
+        {!custom && !personal && savedViews.filter(v => v.board === board!.id && v.kind === "tab").map(view => <ViewContextMenu key={view.id} view={view}><ViewTab on={activeView?.id === view.id || draft?.id === view.id} onClick={() => openSavedView(view)}>{view.name}</ViewTab></ViewContextMenu>)}
+        {/* Linear swaps Add new view for the draft tab while a new tab view is being made. */}
+        {draft && !draft.id && draft.kind === "tab" ? <span aria-current="page" className={`${PILL} bg-tab-on text-fg-3 shadow-(--tab-on-shadow)`}><SavedViewIcon view={draft} />{draft.name.trim() || "New view"}<Icon name="pencil" size={12} /></span>
+          : !custom && !draft && !personal && (
+            <Button variant="muted" size="medium" icon={<Icon name="plus" />} onClick={() => openViewEditor(createViewDraft("tab"))}>
+              Add new view
+            </Button>
+          )}
+        <div className="ml-auto flex items-center gap-1">
+          {boardSync && (
+            <span
+              role="status"
+              aria-label="Syncing space issues"
+              title="Loading remaining issues in the background — active issues are ready to use"
+              className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-line bg-panel/60 px-2 text-[11px] font-medium text-fg-3 tabular-nums"
+            >
+              <GridLoader variant="hourglass" size="small" />
+              <span>
+                Syncing {boardSync.loaded.toLocaleString("en-US")} / {boardSync.total.toLocaleString("en-US")}
+              </span>
+            </span>
+          )}
+          <BoardControls board={board!} />
+        </div>
+        <IconButton
+          label="Board details"
+          variant="secondary"
+          aria-expanded={details}
+          onClick={() => (set({ details: !details }), navigate({ panel: false }))}
+        >
+          <Icon name="side" />
+        </IconButton>
+      </div>
+      <ViewEditorPage />
+      {board && <ViewFilterBar board={board} />}
+    </header>
+  );
+});
+
+// --- board ---
+
+/** The app's logo: the Notch kit's small mark (svg/notch-small-on-*.svg, pixel-snapped for under 48px) in the theme's ink and accent. */
+function NotchMark() {
+  return (
+    <svg aria-hidden viewBox="0 0 16 16" className="size-[18px] shrink-0">
+      <path d="M8 1.519A0.5 0.5 0 0 0 7.462 1.021A7 7 0 1 0 14.979 8.538A0.5 0.5 0 0 0 14.481 8H8.5A0.5 0.5 0 0 1 8 7.5Z" fill="var(--logo-ink)" />
+      <rect x="10" y="1" width="5" height="5" rx="1.25" fill="var(--logo-accent)" />
+    </svg>
+  );
+}

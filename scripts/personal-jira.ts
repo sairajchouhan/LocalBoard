@@ -9,8 +9,8 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseEnv } from "node:util";
-import { jiraAuth, siteURL, type JiraAuth } from "../src/server/config";
-import { credentialProfileKey, readCredentials } from "../src/server/credentials";
+import { jiraAuth, siteURL, type JiraAuth } from "@localboard/server/config";
+import { credentialProfileKey, readCredentials } from "@localboard/server/credentials";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 export const PERSONAL = process.env.REAL_JIRA_HOME

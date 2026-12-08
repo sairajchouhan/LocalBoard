@@ -1,40 +1,40 @@
-import type { Full, Issue, JiraOptions } from "../src/shared/issue-model";
-import type { PropertyEntries, PropertyProgress, SyncHealth } from "../src/shared/property-poll";
+import type { Full, Issue, JiraOptions } from "@localboard/shared/issue-model";
+import type { PropertyEntries, PropertyProgress, SyncHealth } from "@localboard/shared/property-poll";
 import { Database } from "bun:sqlite";
-import { createWriteJournal } from "../src/server/write-journal";
-import { openUserData } from "../src/server/user-state";
-import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "../src/server/notification-activity";
-import { feedActivity } from "../src/server/atlassian-notification-activity";
+import { createWriteJournal } from "@localboard/server/write-journal";
+import { openUserData } from "@localboard/server/user-state";
+import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "@localboard/server/notification-activity";
+import { feedActivity } from "@localboard/server/atlassian-notification-activity";
 const viewDb = new Database(":memory:");
 const activity = createNotificationActivity(viewDb);
 const activityRoutes = notificationActivityRoutes(activity);
 // Like the server, a saved view tells every open tab ("views").
 /** Disposable browser-test data. No Jira client, credentials, or cache are imported. */
-import index from "../src/client/index.html";
+import index from "@localboard/web/index.html";
 import editorMediaFixture from "./editor-media-fixture.html";
 import tailwind from "bun-plugin-tailwind";
-import { attachmentGateway } from "../src/shared/attachment-media";
-import { previewFrom } from "../src/server/link-preview";
-import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed } from "../src/shared/inbox-model";
+import { attachmentGateway } from "@localboard/shared/attachment-media";
+import { previewFrom } from "@localboard/server/link-preview";
+import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed } from "@localboard/shared/inbox-model";
 import { markGroup } from "./fixture-inbox";
 import { boardOps } from "./fixture-ops";
-import { boardFromInput } from "../src/server/config";
-import { filterAvailableBoards, type AvailableBoardsResult } from "../src/shared/available-board";
-import { avatarProxy, memoryAvatarCache } from "../src/shared/avatar-proxy";
-import { DESCRIPTION_CONFLICT, type Op } from "../src/shared/jira-ops";
-import { adfToText, descriptionBases, textToAdf } from "../src/shared/document";
+import { boardFromInput } from "@localboard/server/config";
+import { filterAvailableBoards, type AvailableBoardsResult } from "@localboard/shared/available-board";
+import { avatarProxy, memoryAvatarCache } from "@localboard/shared/avatar-proxy";
+import { DESCRIPTION_CONFLICT, type Op } from "@localboard/shared/jira-ops";
+import { adfToText, descriptionBases, textToAdf } from "@localboard/shared/document";
 import { searchFixture } from "./fixtures/search";
-import { TITLE_MAX, TITLE_TOO_LONG } from "../src/shared/issue-title";
-import { inverseKind } from "../src/shared/relations";
-import { leadingStatus, type PullRequest } from "../src/shared/pull-requests";
+import { TITLE_MAX, TITLE_TOO_LONG } from "@localboard/shared/issue-title";
+import { inverseKind } from "@localboard/shared/relations";
+import { leadingStatus, type PullRequest } from "@localboard/shared/pull-requests";
 import type { FixtureSettings, FixtureUpload, FixtureVersion, InboxPush, JiraChange, PullRequestChange, Refusal, Unanswered } from "./fixture-controls";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { tripLog } from "../src/server/trip-log";
-import { createJiraIssueSearch, jiraIssueSearchResponse } from "../src/server/jira-issue-search";
-import { NOTIFICATION_SW } from "../src/server/runtime-routes";
-import { epicOf, hierarchyLevel } from "../src/shared/epics";
+import { tripLog } from "@localboard/server/trip-log";
+import { createJiraIssueSearch, jiraIssueSearchResponse } from "@localboard/server/jira-issue-search";
+import { NOTIFICATION_SW } from "@localboard/server/runtime-routes";
+import { epicOf, hierarchyLevel } from "@localboard/shared/epics";
 
 /** The fixture's own instance folder, for the trips to Jira the app records (the server keeps them in instances/<name>). */
 const home = mkdtempSync(join(tmpdir(), "localboard-fixture-")),
@@ -282,7 +282,7 @@ let clientFailures = 0,
   crossLinks = false,
   /** BJ-171: opt into successful, durable Jira creates. */
   createSuccess = false,
-  /** Jira changelogs per issue key, in the server's slim shape (src/shared/jira-history.ts), and how long they take. */
+  /** Jira changelogs per issue key, in the server's slim shape (packages/shared/src/jira-history.ts), and how long they take. */
   history: Record<string, unknown[]> = {},
   historyDelay = 0,
   /** BJ-16: TEST-2's description and a comment carry a smart link of every kind work Jira has. */
@@ -351,14 +351,14 @@ const writes: { key: string; ops: any[] }[] = [],
   deletedKeys = new Set<string>(),
   /** Jira's `updated` for issues changed since the reset, so a tab sees its open issue is stale. */
   stamped = new Map<string, string>(),
-  /** The server's ledger (src/server/jira-writes.ts `once`): what each `client` id made, so a resend after a lost answer gets
+  /** The server's ledger (apps/server/src/jira-writes.ts `once`): what each `client` id made, so a resend after a lost answer gets
    *  the same issue, comment or file. */
   made = new Map<string, string>();
 /** `/__fixture/retry`: how many op sends (and, apart, uploads) still answer 503, and whether Jira applies them anyway (a lost answer). */
 let unanswered = { count: 0, applied: false },
   unansweredUploads = { count: 0, applied: false },
   attachmentId = 20000;
-/** The server's refusal when a write clears a priority (src/server/jira-writes.ts, not exported there). */
+/** The server's refusal when a write clears a priority (apps/server/src/jira-writes.ts, not exported there). */
 const PRIORITY_REQUIRED = "Jira keeps a priority on every saved issue. Pick one instead of clearing it.";
 const stamp = (key: string) => void stamped.set(key, new Date().toISOString());
 /** The links the app added that end at `key`, seen from `key`. */
@@ -443,7 +443,7 @@ function newIssue(key: string, fields: Record<string, any>, creator: { id: strin
     ...mirrored(key, rest),
   };
 }
-/** Jira's development panel pull requests as the server projects them (src/shared/pull-requests.ts), made up. */
+/** Jira's development panel pull requests as the server projects them (packages/shared/src/pull-requests.ts), made up. */
 const fixturePullRequests: Record<string, PullRequest[]> = {
   "TEST-1": [
     { url: "https://github.com/example/app/pull/12", title: "Fix the fixture sync", number: "#12", status: "open", repo: "example/app", author: "Alex", updated: "2026-11-10T10:00:00Z" },
@@ -685,7 +685,7 @@ const searchJira = jiraIssueSearchResponse(createJiraIssueSearch({
   },
 }));
 
-/** The real server's refusals (src/server/jira-writes.ts), after the ones a test asked for with `refuse`. */
+/** The real server's refusals (apps/server/src/jira-writes.ts), after the ones a test asked for with `refuse`. */
 function refusal(key: string, ops: any[]): string | undefined {
   if (
     ops.some(
@@ -779,7 +779,7 @@ function applyOps(key: string, ops: any[]) {
             : [...list, link],
       );
     }
-    // Jira deletes the issue's subtasks with it; the server's answer names them (src/server/jira-writes.ts `gone`).
+    // Jira deletes the issue's subtasks with it; the server's answer names them (apps/server/src/jira-writes.ts `gone`).
     if (op.op === "delete")
       for (const gone of listed().filter((i: any) => i.key === key || i.parent === key)) {
         deletedKeys.add(gone.key);
@@ -1464,7 +1464,7 @@ function changeInJira(change: JiraChange) {
   if (!change.unseen) push("changed");
   return { ok: true, ...(comment ? { commentId: comment } : {}) };
 }
-/** `POST /api/issues/:key/attachments` as the server answers it (src/server/index.ts): once per `client`, with a media id. */
+/** `POST /api/issues/:key/attachments` as the server answers it (apps/server/src/index.ts): once per `client`, with a media id. */
 async function upload(req: Request, key: string) {
   const form = await req.formData(),
     file = form.get("file"),
@@ -1474,7 +1474,7 @@ async function upload(req: Request, key: string) {
   if (refuse.includes("upload")) return Response.json({ error: refuseText }, { status: 422 });
   if (!listed().some((i) => i.key === key))
     return Response.json({ error: "Issue does not exist or you do not have permission to see it." }, { status: 422 });
-  // Jira didn't answer, or its answer was lost (`applied`): the server says to send again (src/server/index.ts).
+  // Jira didn't answer, or its answer was lost (`applied`): the server says to send again (apps/server/src/index.ts).
   const lost = unansweredUploads.count > 0;
   if (lost) unansweredUploads.count--;
   const noAnswer = () => Response.json({ error: "Jira didn't answer.", retry: true }, { status: 503 });
@@ -1752,7 +1752,7 @@ async function handle(req: Request) {
       return acceptedWrite(id);
     }
     let answer: Response;
-    // Jira didn't answer, or its answer was lost (`applied`): the server says to send again later (src/server/jira-writes.ts).
+    // Jira didn't answer, or its answer was lost (`applied`): the server says to send again later (apps/server/src/jira-writes.ts).
     if (unanswered.count > 0) {
       unanswered.count--;
       if (unanswered.applied) applyOps(key, sent);

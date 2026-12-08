@@ -1,11 +1,11 @@
 ---- MODULE sync_protocol ----
 \* Formal model of better-jira's client-server sync protocol covering:
-\*   1. Stale full-record read vs write answer (src/client/state/server-data.ts fetchFull,
-\*      src/client/state/local-edits.ts answeredWrites / adoptJira / mergeFull; guards commit a0a7477c).
+\*   1. Stale full-record read vs write answer (apps/web/src/state/server-data.ts fetchFull,
+\*      apps/web/src/state/local-edits.ts answeredWrites / adoptJira / mergeFull; guards commit a0a7477c).
 \*   Accepted-request crash recovery is modeled separately in write_journal.tla.
-\*   3. Lost-answer file upload idempotency and draft-upload cleaner (src/client/state/jira-media.ts,
-\*      src/client/state/outbox.ts, src/server/jira-writes.ts uploadAttachment + writeLedger,
-\*      src/client/features/issue/draft-uploads.ts cleanDraftUploads; guards commits 83c69811, 88f44ba6, 9bb41d31).
+\*   3. Lost-answer file upload idempotency and draft-upload cleaner (apps/web/src/state/jira-media.ts,
+\*      apps/web/src/state/outbox.ts, apps/server/src/jira-writes.ts uploadAttachment + writeLedger,
+\*      apps/web/src/features/issue/draft-uploads.ts cleanDraftUploads; guards commits 83c69811, 88f44ba6, 9bb41d31).
 
 EXTENDS Integers
 

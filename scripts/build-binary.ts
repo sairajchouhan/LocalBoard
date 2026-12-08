@@ -25,7 +25,7 @@ mkdirSync(path.dirname(outfile), { recursive: true });
 
 const t0 = Date.now();
 const result = await Bun.build({
-  entrypoints: ["src/cli/index.ts"],
+  entrypoints: ["apps/server/src/cli/index.ts"],
   compile: target ? { target, outfile } : { outfile },
   plugins: [tailwind],
   reactCompiler: true,

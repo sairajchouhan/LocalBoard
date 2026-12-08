@@ -1,0 +1,53 @@
+{
+  "name": "@localboard/web",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./features/editor/editor-shape": "./src/features/editor/editor-shape.ts",
+    "./features/editor/rich-document": "./src/features/editor/rich-document.ts",
+    "./features/editor/rich-editor": "./src/features/editor/rich-editor.tsx",
+    "./features/issue/description-session": "./src/features/issue/description-session.ts",
+    "./features/navigation/issue-search": "./src/features/navigation/issue-search.ts",
+    "./features/views/saved-views": "./src/features/views/saved-views.ts",
+    "./index.css": "./src/index.css",
+    "./index.html": "./src/index.html",
+    "./lib/render-counts": "./src/lib/render-counts.ts",
+    "./state/outbox": "./src/state/outbox.ts"
+  },
+  "scripts": {
+    "build": "bun --cwd ../.. build.ts"
+  },
+  "dependencies": {
+    "@internationalized/date": "3.12.4",
+    "@localboard/shared": "workspace:*",
+    "@tanstack/history": "1.162.5",
+    "@tanstack/pacer": "0.23.1",
+    "@tanstack/query-core": "5.107.1",
+    "@tanstack/react-hotkeys": "^0.22.0",
+    "@tanstack/react-router": "1.170.46",
+    "chrono-node": "^2.10.3",
+    "highlight.js": "11.11.2",
+    "lowlight": "^3.3.0",
+    "marked": "^18.2.0",
+    "prosemirror-commands": "^1.7.2",
+    "prosemirror-history": "^1.5.1",
+    "prosemirror-inputrules": "^1.5.1",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.25.12",
+    "prosemirror-schema-list": "^1.6.0",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-tables": "^1.8.5",
+    "prosemirror-transform": "^1.12.5",
+    "prosemirror-view": "^1.42.9",
+    "react": "catalog:",
+    "react-aria-components": "^1.22.1",
+    "react-dom": "catalog:",
+    "tailwindcss": "^4.1.11",
+    "xstate": "^5.33.3"
+  },
+  "devDependencies": {
+    "@tanstack/react-router-devtools": "1.167.3",
+    "@types/hast": "3.0.5",
+    "fake-indexeddb": "^6.2.7"
+  }
+}

@@ -1,11 +1,11 @@
 ---- MODULE lazy_recovery ----
 \* Formal model of React 19 lazy chunk loading, offline failure recovery, and MediaView loading:
-\*   1. lazyLoadable (src/client/lib/lazy-loadable.ts), ErrorBoundary (src/client/components/error-boundary.tsx),
-\*      and RouteError retry (src/client/routes/tree.tsx):
+\*   1. lazyLoadable (apps/web/src/lib/lazy-loadable.ts), ErrorBoundary (apps/web/src/components/error-boundary.tsx),
+\*      and RouteError retry (apps/web/src/routes/tree.tsx):
 \*      - Guards pre-a309814d (CI PR #10 E2E test 57): raw React.lazy permanently poisons a chunk after an offline failure.
 \*      - Guards a309814d -> 687b54f7: resetting `current` via setTimeout(..., 0) races React 19's client retry render
 \*        and causes an infinite Suspense fetch loop instead of handing off to ErrorBoundary.
-\*   2. MediaView (src/client/features/media/media-loader.tsx):
+\*   2. MediaView (apps/web/src/features/media/media-loader.tsx):
 \*      - Guards pre-a309814d review finding: notifying useSyncExternalStore listeners before assigning `loaded`
 \*        leaves MediaView permanently stuck on "Loading attachment...".
 

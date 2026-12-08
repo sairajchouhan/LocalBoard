@@ -2,10 +2,10 @@ import { dirname, posix } from "node:path";
 
 const isTestFile = (filename) => /\.(test|e2e|real)\.[cm]?[jt]sx?$/.test(filename);
 const isSrcFile = (filename) => filename.includes("/src/") || filename.startsWith("src/");
-const isClientFile = (filename) => filename.includes("/src/client/") || filename.startsWith("src/client/");
-const isWriteTransportFile = (filename) => filename.endsWith("/src/shared/write-transport.ts") || filename === "src/shared/write-transport.ts";
-const isLazyLoadableFile = (filename) => filename.endsWith("/src/client/lib/lazy-loadable.ts") || filename === "src/client/lib/lazy-loadable.ts";
-const isBrowserStorageFile = (filename) => filename.endsWith("/src/client/lib/browser-storage.ts") || filename === "src/client/lib/browser-storage.ts";
+const isClientFile = (filename) => filename.includes("/apps/web/src/") || filename.startsWith("apps/web/src/");
+const isWriteTransportFile = (filename) => filename.endsWith("/packages/shared/src/write-transport.ts") || filename === "packages/shared/src/write-transport.ts";
+const isLazyLoadableFile = (filename) => filename.endsWith("/apps/web/src/lib/lazy-loadable.ts") || filename === "apps/web/src/lib/lazy-loadable.ts";
+const isBrowserStorageFile = (filename) => filename.endsWith("/apps/web/src/lib/browser-storage.ts") || filename === "apps/web/src/lib/browser-storage.ts";
 
 function isStorageGetItem(node) {
   if (!node) return false;
@@ -86,11 +86,13 @@ function importBoundary(layer, prohibited, message) {
       function check(source) {
         const specifier = stringLiteralValue(source);
         if (!specifier) return;
-        const target = specifier.startsWith("@/")
-          ? `src/${specifier.slice(2)}`
-          : specifier.startsWith(".")
-            ? posix.join(dirname(filename), specifier)
-            : "";
+        const target = specifier.startsWith("@localboard/web/")
+          ? `apps/web/src/${specifier.slice("@localboard/web/".length)}`
+          : specifier.startsWith("@localboard/server/")
+            ? `apps/server/src/${specifier.slice("@localboard/server/".length)}`
+            : specifier.startsWith(".")
+              ? posix.join(dirname(filename), specifier)
+              : "";
         if (prohibited.test(posix.normalize(target))) context.report({ node: source, message });
       }
 
@@ -109,13 +111,13 @@ export default {
   meta: { name: "better-jira" },
   rules: {
     "no-shared-app-import": importBoundary(
-      /(^|\/)src\/shared\//,
-      /(^|\/)src\/(client|server|cli)(\/|$)/,
-      "Shared code cannot depend on app entry layers. Move the shared contract to src/shared or pass it into the shared function.",
+      /(^|\/)packages\/shared\/src\//,
+      /(^|\/)apps\/(web|server)\/src(\/|$)/,
+      "Shared code cannot depend on app entry layers. Move the shared contract to packages/shared/src or pass it into the shared function.",
     ),
     "no-component-app-import": importBoundary(
-      /(^|\/)src\/client\/components\//,
-      /(^|\/)src\/client\/(?!components\/|lib\/)/,
+      /(^|\/)apps\/web\/src\/components\//,
+      /(^|\/)apps\/web\/src\/(?!components\/|lib\/)/,
       "Client primitives cannot depend on application modules. Pass the dependency through a prop or compose it at the call site.",
     ),
     "no-hardcoded-jira-type-name": {
@@ -129,12 +131,12 @@ export default {
             if (rightStr && HARDCODED_JIRA_TYPES.has(rightStr) && isTypeExpr(node.left)) {
               context.report({
                 node,
-                message: `Do not compare Jira issue types by string name ("${rightStr}"). Check Jira's subtask flag or hierarchyLevel (see src/shared/issue-properties.ts and src/shared/epics.ts).`,
+                message: `Do not compare Jira issue types by string name ("${rightStr}"). Check Jira's subtask flag or hierarchyLevel (see packages/shared/src/issue-properties.ts and packages/shared/src/epics.ts).`,
               });
             } else if (leftStr && HARDCODED_JIRA_TYPES.has(leftStr) && isTypeExpr(node.right)) {
               context.report({
                 node,
-                message: `Do not compare Jira issue types by string name ("${leftStr}"). Check Jira's subtask flag or hierarchyLevel (see src/shared/issue-properties.ts and src/shared/epics.ts).`,
+                message: `Do not compare Jira issue types by string name ("${leftStr}"). Check Jira's subtask flag or hierarchyLevel (see packages/shared/src/issue-properties.ts and packages/shared/src/epics.ts).`,
               });
             }
           },
@@ -158,7 +160,7 @@ export default {
                 context.report({
                   node: attr,
                   message:
-                    "Do not pass a raw inline onOpenChange handler to a releasing AriaPopover. Pass useRelease's onOpenChange(close) in src/client/components/menu-surface.tsx so a menu row opening a dialog is not closed by React Aria's focus return.",
+                    "Do not pass a raw inline onOpenChange handler to a releasing AriaPopover. Pass useRelease's onOpenChange(close) in apps/web/src/components/menu-surface.tsx so a menu row opening a dialog is not closed by React Aria's focus return.",
                 });
               }
             }
@@ -181,7 +183,7 @@ export default {
               context.report({
                 node,
                 message:
-                  "Do not call fetch() directly for Jira or inbox writes. Use sendWriteRequest() or fetchWriteEndpoint() from src/shared/write-transport.ts so Unreachable and 503 NoAnswer responses are retried instead of rolled back as refused.",
+                  "Do not call fetch() directly for Jira or inbox writes. Use sendWriteRequest() or fetchWriteEndpoint() from packages/shared/src/write-transport.ts so Unreachable and 503 NoAnswer responses are retried instead of rolled back as refused.",
               });
             }
           },
@@ -219,7 +221,7 @@ export default {
               context.report({
                 node,
                 message:
-                  "Do not call React.lazy() directly in client code; an offline fetch failure permanently poisons it. Use lazyLoadable() from src/client/lib/lazy-loadable.ts (or useSyncExternalStore for non-Suspense node views like src/client/features/media/media-loader.tsx).",
+                  "Do not call React.lazy() directly in client code; an offline fetch failure permanently poisons it. Use lazyLoadable() from apps/web/src/lib/lazy-loadable.ts (or useSyncExternalStore for non-Suspense node views like apps/web/src/features/media/media-loader.tsx).",
               });
             }
           },
@@ -247,7 +249,7 @@ export default {
               context.report({
                 node,
                 message:
-                  "Do not parse browser storage inline with JSON.parse(localStorage/sessionStorage.getItem(...)). Use readStored(), readSessionStored(), or decodeStored() from src/client/lib/browser-storage.ts so corrupt entries fail per key without aborting callers.",
+                  "Do not parse browser storage inline with JSON.parse(localStorage/sessionStorage.getItem(...)). Use readStored(), readSessionStored(), or decodeStored() from apps/web/src/lib/browser-storage.ts so corrupt entries fail per key without aborting callers.",
               });
             }
           },
@@ -264,7 +266,7 @@ export default {
               context.report({
                 node,
                 message:
-                  "Do not use 'as any' in production code. Use typed field helpers (getIssueField/copyIssueField/pickIssueFields in src/shared/issue-model.ts) or define a typed boundary interface.",
+                  "Do not use 'as any' in production code. Use typed field helpers (getIssueField/copyIssueField/pickIssueFields in packages/shared/src/issue-model.ts) or define a typed boundary interface.",
               });
             }
           },
@@ -279,7 +281,7 @@ export default {
             context.report({
               node,
               message:
-                "Tailwind token 'bg-bg' is not defined in src/client/index.css and renders transparent. Use a defined Linear surface token (bg-app, bg-panel, bg-col, or bg-card).",
+                "Tailwind token 'bg-bg' is not defined in apps/web/src/index.css and renders transparent. Use a defined Linear surface token (bg-app, bg-panel, bg-col, or bg-card).",
             });
           }
         };
@@ -296,7 +298,7 @@ export default {
     "no-focus-sync-patch": {
       create(context) {
         const filename = context.filename.replaceAll("\\", "/");
-        if (isTestFile(filename) || !/(^|\/)src\/client\/routes\//.test(filename)) return {};
+        if (isTestFile(filename) || !/(^|\/)apps\/web\/src\/routes\//.test(filename)) return {};
         return {
           CallExpression(node) {
             const callee = node.callee;
@@ -313,7 +315,7 @@ export default {
                 context.report({
                   node,
                   message:
-                    "Do not add ad-hoc document/window focusin or pointerdown sync patches in route views. Route focus and empty-space clearing through src/client/lib/focus-store.ts and src/client/components/focus-dom.ts.",
+                    "Do not add ad-hoc document/window focusin or pointerdown sync patches in route views. Route focus and empty-space clearing through apps/web/src/lib/focus-store.ts and apps/web/src/components/focus-dom.ts.",
                 });
               }
             }

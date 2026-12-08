@@ -1,12 +1,12 @@
 /** Bundles a server and the HTML it imports, with the React Compiler on: `bun scripts/build-server.ts [entry] [outdir]`.
- *  Defaults to the app server (src/server/index.ts → dist/app); scripts/fixture-server.ts builds the same way.
+ *  Defaults to the app server (apps/server/src/index.ts → dist/app); scripts/fixture-server.ts builds the same way.
  *  Run the output from the repo root: Bun.serve resolves the bundled HTML's files from the cwd, so they are named with
  *  `outdir` in their path rather than relative to it. */
 import tailwind from "bun-plugin-tailwind";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-const [entry = "src/server/index.ts", out = "dist/app"] = process.argv.slice(2);
+const [entry = "apps/server/src/index.ts", out = "dist/app"] = process.argv.slice(2);
 const outdir = path.relative(".", out);
 await rm(outdir, { recursive: true, force: true });
 const result = await Bun.build({

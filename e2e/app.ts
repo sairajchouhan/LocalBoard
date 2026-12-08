@@ -12,7 +12,7 @@ import type {
 } from "../scripts/fixture-controls";
 
 export type { FixtureSettings, JiraWrite } from "../scripts/fixture-controls";
-import type { Trip } from "../src/shared/jira-trips";
+import type { Trip } from "@localboard/shared/jira-trips";
 
 export { expect } from "@playwright/test";
 
@@ -41,7 +41,7 @@ export type App = {
   updatePullRequest(change: PullRequestChange): Promise<void>;
   /** A new notification lands in Jira's bell, and open tabs are told. */
   pushInbox(notification: InboxPush): Promise<void>;
-  /** Every trip to Jira the server kept since the last seed (src/shared/jira-trips.ts), oldest first. */
+  /** Every trip to Jira the server kept since the last seed (packages/shared/src/jira-trips.ts), oldest first. */
   trips(): Promise<Trip[]>;
 };
 

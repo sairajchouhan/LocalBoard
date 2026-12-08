@@ -1,7 +1,7 @@
 import { expect, test } from "./app";
-import { ISSUE_STREAM_TYPE, type IssueBootFrame } from "@/shared/issue-boot";
-import type { Issue } from "@/shared/issue-model";
-import type { PropertyPoll } from "@/shared/property-poll";
+import { ISSUE_STREAM_TYPE, type IssueBootFrame } from "@localboard/shared/issue-boot";
+import type { Issue } from "@localboard/shared/issue-model";
+import type { PropertyPoll } from "@localboard/shared/property-poll";
 
 const todoCard = (page: import("@playwright/test").Page) =>
   page.getByRole("grid", { name: "Todo" }).getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });

@@ -2,10 +2,10 @@ import tailwind from "bun-plugin-tailwind";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-const outdir = path.join(process.cwd(), "dist");
+const outdir = path.join(process.cwd(), "apps/web/dist");
 await rm(outdir, { recursive: true, force: true });
 
-const entrypoints = [...new Bun.Glob("src/**/*.html").scanSync()];
+const entrypoints = ["apps/web/src/index.html"];
 
 const result = await Bun.build({
   entrypoints,

@@ -1,8 +1,8 @@
 ---- MODULE inbox_marks ----
 \* Formal model of better-jira's inbox read/unread marks, offline and NoAnswer retry,
 \* page reload recovery, and delete/snooze undo interaction.
-\* Covers src/client/state/inbox-store.ts (markRead, reach, restoreLocal, tidyLocal, resumeWrites)
-\* and src/client/features/inbox/inbox.ts (send, leaving on pagehide).
+\* Covers apps/web/src/state/inbox-store.ts (markRead, reach, restoreLocal, tidyLocal, resumeWrites)
+\* and apps/web/src/features/inbox/inbox.ts (send, leaving on pagehide).
 \* Guards commits 8a43e557, fbe2c7ea, and 6e330b6b.
 
 EXTENDS Integers

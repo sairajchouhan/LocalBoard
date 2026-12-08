@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type App } from "./app";
-import { JIRA_MESSAGES } from "../src/shared/jira-trips";
+import { JIRA_MESSAGES } from "@localboard/shared/jira-trips";
 
-/** Trips to Jira (src/shared/jira-trips.ts): every way the app sends its user to the Jira site it's connected to is recorded
+/** Trips to Jira (packages/shared/src/jira-trips.ts): every way the app sends its user to the Jira site it's connected to is recorded
  *  by the server, with where the user was and the page's path pattern; going somewhere in the app is not. */
 
 const SITE = "https://example.atlassian.net";

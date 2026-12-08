@@ -12,12 +12,12 @@ This skill checks `specs/focus_state.tla` with TLC (`tla2tools.jar` v1.7.4) so e
 Use commit `60b596a4` as the audit baseline. Before advancing it, confirm every guarded transition in `specs/focus_state.tla` still matches the implementation below.
 
 - `specs/focus_state.tla` + `specs/focus_state.cfg` + `specs/focus_state.view.mjs`
-  - `src/client/lib/focus-store.ts`: `focusItem`, `syncFocusFromDom`, `clearFocus`, `setHoveredItem`, `setInputModality`, `setSurfaceOrder`, `syncFocusFromRoute`, `pushFocusLayer`, `popFocusLayer`, `togglePeek`, `closePeek`, `resolveIssueKey`, `resolveEscapeAction`
-  - `src/client/components/focus-dom.ts`: `flushPendingFocus`, `installFocusObserver` (`onPointerMoveCapture`, `onFocusIn`, `onPointerDown`), `useFocusSurface`, `useFocusLayer`, `clearFocusAndBlur`, `focusItemAndDeliver`
-  - `src/client/features/navigation/shortcuts.tsx`: `move`, `target`, `selected`, `back` (`Escape`), `open` (`Enter`), `peek` (`Space`), `hotkeyEnabled`
-  - `src/client/features/navigation/app-navigation.ts`: `go` (`syncFocusFromRoute` + `flushPendingFocus`)
-  - `src/client/components/dialog.tsx` and `src/client/components/menu-surface.tsx`: `useFocusLayer` mount/unmount and nested menu-to-dialog handoff
-  - `src/client/routes/board-view.tsx`: `useFocusSurface` (`setSurfaceOrder` with `reconcile = shown`), `useSurfaceActiveKey`
+  - `apps/web/src/lib/focus-store.ts`: `focusItem`, `syncFocusFromDom`, `clearFocus`, `setHoveredItem`, `setInputModality`, `setSurfaceOrder`, `syncFocusFromRoute`, `pushFocusLayer`, `popFocusLayer`, `togglePeek`, `closePeek`, `resolveIssueKey`, `resolveEscapeAction`
+  - `apps/web/src/components/focus-dom.ts`: `flushPendingFocus`, `installFocusObserver` (`onPointerMoveCapture`, `onFocusIn`, `onPointerDown`), `useFocusSurface`, `useFocusLayer`, `clearFocusAndBlur`, `focusItemAndDeliver`
+  - `apps/web/src/features/navigation/shortcuts.tsx`: `move`, `target`, `selected`, `back` (`Escape`), `open` (`Enter`), `peek` (`Space`), `hotkeyEnabled`
+  - `apps/web/src/features/navigation/app-navigation.ts`: `go` (`syncFocusFromRoute` + `flushPendingFocus`)
+  - `apps/web/src/components/dialog.tsx` and `apps/web/src/components/menu-surface.tsx`: `useFocusLayer` mount/unmount and nested menu-to-dialog handoff
+  - `apps/web/src/routes/board-view.tsx`: `useFocusSurface` (`setSurfaceOrder` with `reconcile = shown`), `useSurfaceActiveKey`
 
 ## Properties verified
 
@@ -47,11 +47,11 @@ Both broken variants must violate `SingleFocusOwnership` under `--prove-bugs`.
    `bun run verify:models --prove-bugs`
 3. Read every result (and inspect any counterexample path or state graph) with the `/statechart` skill, passing `specs/focus_state.tla`, `specs/focus_state.cfg`, and `specs/focus_state.view.mjs`.
 4. Confirm real TypeScript and browser behavior against unit tests and keyboard E2E journeys:
-   `bun test src/client/lib/focus-store.test.ts`
+   `bun test apps/web/src/lib/focus-store.test.ts`
    `bun run test:keyboard`
 
 ## Telling a real bug from model drift
 
-- If an invariant fails, replay the `/statechart` shortest counterexample step by step against `src/client/lib/focus-store.ts`, `src/client/components/focus-dom.ts`, or a Playwright test in `e2e/keyboard-journeys.e2e.ts`.
+- If an invariant fails, replay the `/statechart` shortest counterexample step by step against `apps/web/src/lib/focus-store.ts`, `apps/web/src/components/focus-dom.ts`, or a Playwright test in `e2e/keyboard-journeys.e2e.ts`.
 - If the real code exhibits the failure, fix the code and never weaken the invariant.
 - If you intentionally changed the focus or overlay protocol, update `specs/focus_state.tla` and `specs/focus_state.view.mjs`, confirm all invariants pass and all `BUG_*` variants fail `--prove-bugs`, and only then update the sync commit above.

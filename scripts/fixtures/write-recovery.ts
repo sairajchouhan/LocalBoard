@@ -1,9 +1,9 @@
 /** Process-crash test host. All persistence is in the test's temporary directory; the only upstream is fake Jira. */
 import { Database } from "bun:sqlite";
-import { createJiraWrites } from "../../src/server/jira-writes";
-import { JiraError, type JiraRequest } from "../../src/server/jira";
-import { createWriteJournal, type WriteSubmission } from "../../src/server/write-journal";
-import { writeLedger } from "../../src/server/write-ledger";
+import { createJiraWrites } from "@localboard/server/jira-writes";
+import { JiraError, type JiraRequest } from "@localboard/server/jira";
+import { createWriteJournal, type WriteSubmission } from "@localboard/server/write-journal";
+import { writeLedger } from "@localboard/server/write-ledger";
 
 const db = new Database(process.env.RECOVERY_DB!);
 db.run("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL");
@@ -26,4 +26,4 @@ const server = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
   }
   return Response.json(journal.status(url.pathname.slice(1)) ?? null);
 } });
-console.log(server.port);
+process.stdout.write(`${server.port}\n`);

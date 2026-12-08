@@ -5,13 +5,44 @@
     "": {
       "name": "bun-react-template",
       "dependencies": {
+        "@localboard/server": "workspace:*",
+        "@localboard/shared": "workspace:*",
+        "@localboard/web": "workspace:*",
+        "bun-plugin-tailwind": "^0.1.2",
+      },
+      "devDependencies": {
+        "@playwright/test": "^1.65.0",
+        "@types/bun": "catalog:",
+        "@types/react": "catalog:",
+        "@types/react-dom": "catalog:",
+        "oxlint": "1.92.0",
+        "react": "catalog:",
+        "react-dom": "catalog:",
+        "skills": "^1.9.0",
+      },
+      "peerDependencies": {
+        "typescript": "^7",
+      },
+    },
+    "apps/server": {
+      "name": "@localboard/server",
+      "dependencies": {
+        "@localboard/shared": "workspace:*",
+        "@localboard/web": "workspace:*",
+      },
+    },
+    "apps/web": {
+      "name": "@localboard/web",
+      "dependencies": {
         "@internationalized/date": "3.12.4",
+        "@localboard/shared": "workspace:*",
+        "@tanstack/history": "1.162.5",
         "@tanstack/pacer": "0.23.1",
         "@tanstack/query-core": "5.107.1",
         "@tanstack/react-hotkeys": "^0.22.0",
         "@tanstack/react-router": "1.170.46",
-        "bun-plugin-tailwind": "^0.1.2",
         "chrono-node": "^2.10.3",
+        "highlight.js": "11.11.2",
         "lowlight": "^3.3.0",
         "marked": "^18.2.0",
         "prosemirror-commands": "^1.7.2",
@@ -24,29 +55,31 @@
         "prosemirror-tables": "^1.8.5",
         "prosemirror-transform": "^1.12.5",
         "prosemirror-view": "^1.42.9",
-        "react": "^19",
+        "react": "catalog:",
         "react-aria-components": "^1.22.1",
-        "react-dom": "^19",
+        "react-dom": "catalog:",
         "tailwindcss": "^4.1.11",
         "xstate": "^5.33.3",
       },
       "devDependencies": {
-        "@playwright/test": "^1.65.0",
         "@tanstack/react-router-devtools": "1.167.3",
-        "@types/bun": "latest",
-        "@types/react": "^19",
-        "@types/react-dom": "^19",
+        "@types/hast": "3.0.5",
         "fake-indexeddb": "^6.2.7",
-        "oxlint": "1.92.0",
-        "skills": "^1.9.0",
       },
-      "peerDependencies": {
-        "typescript": "^7",
-      },
+    },
+    "packages/shared": {
+      "name": "@localboard/shared",
     },
   },
   "patchedDependencies": {
     "@tanstack/router-core@1.171.39": "patches/@tanstack%2Frouter-core@1.171.39.patch",
+  },
+  "catalog": {
+    "@types/bun": "1.4.4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "react": "^19",
+    "react-dom": "^19",
   },
   "packages": {
     "@internationalized/date": ["@internationalized/date@3.12.4", "", { "dependencies": { "@swc/helpers": "^0.5.0" } }, "sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ=="],
@@ -56,6 +89,12 @@
     "@internationalized/string": ["@internationalized/string@3.2.10", "", { "dependencies": { "@swc/helpers": "^0.5.0" } }, "sha512-PDx6//vHSpRnHfxqMqto11zQvhsaU74O3mKv2F/0eicGZcl9NLjQmGlbHz/LsJh5tLKp4A4L7ZVTzN1/MmMTvA=="],
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
+
+    "@localboard/server": ["@localboard/server@workspace:apps/server"],
+
+    "@localboard/shared": ["@localboard/shared@workspace:packages/shared"],
+
+    "@localboard/web": ["@localboard/web@workspace:apps/web"],
 
     "@oxlint/binding-android-arm-eabi": ["@oxlint/binding-android-arm-eabi@1.92.0", "", { "os": "android", "cpu": "arm" }, "sha512-k3Sd4ixQfiOrybv1gT+AMI81HSdtAFsiCFx+xXxWdFkmKW2HNrSiOfwn20o5nl/ggwbzU1oNLDeU/fRPinTVZQ=="],
 

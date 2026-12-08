@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import type { Page } from "@playwright/test";
 import { expect, test, type App, type JiraWrite } from "./app";
 
-/** A write is resent after a 5 s backoff (src/client/state/outbox.ts RETRY_WAIT, UNREACHABLE_WAIT). */
+/** A write is resent after a 5 s backoff (apps/web/src/state/outbox.ts RETRY_WAIT, UNREACHABLE_WAIT). */
 const RESEND = { timeout: 15_000 };
 const rename = (summary: string): JiraWrite["ops"] => [{ op: "fields", fields: { summary } }];
 const prioritize = (priority: string): JiraWrite["ops"] => [{ op: "fields", fields: { priority } }];
@@ -77,7 +77,7 @@ test("56 a write Jira refuses rolls back and says why, and later writes still la
   await expect(row(page, "TEST-2", "Accepted title")).toBeVisible();
 });
 
-/** The saved local data's chunk (src/client/state/local-database.ts). The app's entry holds its code, so no Jira write may
+/** The saved local data's chunk (apps/web/src/state/local-database.ts). The app's entry holds its code, so no Jira write may
  *  wait to fetch it. */
 const STORE_CHUNK = /\/local-database-[^/]*\.js$/;
 

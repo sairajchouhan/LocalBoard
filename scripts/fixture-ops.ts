@@ -1,8 +1,8 @@
-import { rankBetween } from "../src/shared/view-model";
-import type { Op } from "../src/shared/jira-ops";
+import { rankBetween } from "@localboard/shared/view-model";
+import type { Op } from "@localboard/shared/jira-ops";
 
 /**
- * Jira's rank PUT (`/rest/agile/1.0/issue/rank`, see src/server/jira-writes.ts) for the fixture: the issue's new rank sits
+ * Jira's rank PUT (`/rest/agile/1.0/issue/rank`, see apps/server/src/jira-writes.ts) for the fixture: the issue's new rank sits
  * right after `after` (`rankAfterIssue`) or right before `before` (`rankBeforeIssue`) among every other issue's rank, its own
  * left out. Undefined when the target has no rank, as Jira refuses that rank.
  */

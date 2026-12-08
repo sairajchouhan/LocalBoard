@@ -1,9 +1,9 @@
 import path from "node:path";
-import { boardFromInput, boardIDs, configuration, siteURL, type LocalSettings } from "../src/server/config";
-import { canWrite, JiraError } from "../src/server/jira";
-import { TOKEN_PAGE } from "../src/server/jira-problem";
-import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "../src/server/setup-reader";
-import { listJiraBoards } from "../src/server/jira-boards";
+import { boardFromInput, boardIDs, configuration, siteURL, type LocalSettings } from "@localboard/server/config";
+import { canWrite, JiraError } from "@localboard/server/jira";
+import { TOKEN_PAGE } from "@localboard/server/jira-problem";
+import { answersAsJiraSite, readSetupBoard, setupReader, type SetupFetch } from "@localboard/server/setup-reader";
+import { listJiraBoards } from "@localboard/server/jira-boards";
 
 /** What setup does to the outside world, so a test can run the whole flow with a fake Jira and typed answers. */
 export type SetupIO = {

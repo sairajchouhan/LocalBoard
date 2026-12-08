@@ -1,0 +1,32 @@
+{
+  "name": "@localboard/server",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./atlassian-notification-activity": "./src/atlassian-notification-activity.ts",
+    "./cli/env": "./src/cli/env.ts",
+    "./config": "./src/config.ts",
+    "./credentials": "./src/credentials.ts",
+    "./instance-files": "./src/instance-files.ts",
+    "./jira": "./src/jira.ts",
+    "./jira-boards": "./src/jira-boards.ts",
+    "./jira-issue-search": "./src/jira-issue-search.ts",
+    "./jira-problem": "./src/jira-problem.ts",
+    "./jira-writes": "./src/jira-writes.ts",
+    "./link-preview": "./src/link-preview.ts",
+    "./notification-activity": "./src/notification-activity.ts",
+    "./runtime-routes": "./src/runtime-routes.ts",
+    "./server-config": "./src/server-config.ts",
+    "./setup-reader": "./src/setup-reader.ts",
+    "./setup-service": "./src/setup-service.ts",
+    "./start": "./src/start.ts",
+    "./trip-log": "./src/trip-log.ts",
+    "./user-state": "./src/user-state.ts",
+    "./write-journal": "./src/write-journal.ts",
+    "./write-ledger": "./src/write-ledger.ts"
+  },
+  "dependencies": {
+    "@localboard/shared": "workspace:*",
+    "@localboard/web": "workspace:*"
+  }
+}

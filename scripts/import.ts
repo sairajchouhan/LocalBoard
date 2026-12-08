@@ -11,10 +11,10 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
-import { parseEnvText, resolveInstancePaths } from "../src/cli/env";
-import type { LocalSettings } from "../src/server/config";
-import { credentialProfileKey, credentialsLocation, saveCredentials } from "../src/server/credentials";
-import { profileDirectories } from "../src/server/instance-files";
+import { parseEnvText, resolveInstancePaths } from "@localboard/server/cli/env";
+import type { LocalSettings } from "@localboard/server/config";
+import { credentialProfileKey, credentialsLocation, saveCredentials } from "@localboard/server/credentials";
+import { profileDirectories } from "@localboard/server/instance-files";
 
 type Environment = Record<string, string | undefined>;
 

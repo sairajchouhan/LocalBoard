@@ -1,10 +1,10 @@
 ---- MODULE focus_state ----
 \* Formal model of LocalBoard's keyboard focus, selection, pointer-hover,
 \* foreground overlay/dialog layer stack, View Peek, and route navigation state machine:
-\*   - src/client/lib/focus-store.ts: focusItem, syncFocusFromDom, clearFocus,
+\*   - apps/web/src/lib/focus-store.ts: focusItem, syncFocusFromDom, clearFocus,
 \*     setHoveredItem, setSurfaceOrder, syncFocusFromRoute, pushFocusLayer,
 \*     popFocusLayer, togglePeek, resolveIssueKey, resolveEscapeAction
-\*   - src/client/components/focus-dom.ts: flushPendingFocus, installFocusObserver
+\*   - apps/web/src/components/focus-dom.ts: flushPendingFocus, installFocusObserver
 \*     (onPointerMoveCapture, onFocusIn, onPointerDown), useFocusLayer, clearFocusAndBlur
 \*   - Consumers: shortcuts.tsx (hotkeyEnabled, move, back/Escape, open/issueAction),
 \*     app-navigation.ts (go -> syncFocusFromRoute + flushPendingFocus),

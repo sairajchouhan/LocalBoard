@@ -12,19 +12,19 @@ This skill checks three TLA+ models in `specs/` with TLC (`tla2tools.jar` v1.7.4
 The server-owned-write migration removes browser tab claiming. Check the journal model and the remaining sync actions against the current code before changing their guards.
 
 - `specs/sync_protocol.tla` + `specs/sync_protocol.cfg` + `specs/sync_protocol.view.mjs`
-  - `src/client/state/server-data.ts`: `fetchFull`, `preloadFull` (`writesAnswered(key) !== since` stale-read retry guard; commit `a0a7477c`)
-  - `src/client/state/local-edits.ts`: `answeredWrites`, `writesAnswered`, `adoptJira` (including fast-return `answeredWrites` bump; commit `bf0c71c8`), `mergeFull`, `retainPendingOps` (split-create rekey ownership; commit `dd3719a0`)
-  - `src/client/state/jira-sync.ts`: server-receipt recovery, `rekey` (`retainPendingOps`)
-  - `src/client/state/jira-media.ts` and `src/client/state/outbox.ts`: `postAttachment`, `prepareOps`, `NoAnswer` retry handling (commit `83c69811`), split-create `settleAfterUpload`
-  - `src/server/jira-writes.ts`: `fastReturn` (commit `bf0c71c8`), `uploadAttachment` + `writeLedger` idempotent replay and `found` flag
-  - `src/client/features/issue/draft-uploads.ts`: `trackDraftUpload`, `cleanDraftUploads` (skip held and `found` files; commits `88f44ba6`, `9bb41d31`)
+  - `apps/web/src/state/server-data.ts`: `fetchFull`, `preloadFull` (`writesAnswered(key) !== since` stale-read retry guard; commit `a0a7477c`)
+  - `apps/web/src/state/local-edits.ts`: `answeredWrites`, `writesAnswered`, `adoptJira` (including fast-return `answeredWrites` bump; commit `bf0c71c8`), `mergeFull`, `retainPendingOps` (split-create rekey ownership; commit `dd3719a0`)
+  - `apps/web/src/state/jira-sync.ts`: server-receipt recovery, `rekey` (`retainPendingOps`)
+  - `apps/web/src/state/jira-media.ts` and `apps/web/src/state/outbox.ts`: `postAttachment`, `prepareOps`, `NoAnswer` retry handling (commit `83c69811`), split-create `settleAfterUpload`
+  - `apps/server/src/jira-writes.ts`: `fastReturn` (commit `bf0c71c8`), `uploadAttachment` + `writeLedger` idempotent replay and `found` flag
+  - `apps/web/src/features/issue/draft-uploads.ts`: `trackDraftUpload`, `cleanDraftUploads` (skip held and `found` files; commits `88f44ba6`, `9bb41d31`)
 - `specs/write_journal.tla` + `specs/write_journal.cfg` + `specs/write_journal.view.mjs`
-  - `src/server/write-journal.ts`: commit before ACK, retain pending upload bytes, retry through the durable ledger after process death.
-  - `src/server/user-state.ts`: account-scoped receipt migration into durable storage.
+  - `apps/server/src/write-journal.ts`: commit before ACK, retain pending upload bytes, retry through the durable ledger after process death.
+  - `apps/server/src/user-state.ts`: account-scoped receipt migration into durable storage.
 - `specs/inbox_marks.tla` + `specs/inbox_marks.cfg` + `specs/inbox_marks.view.mjs`
-  - `src/client/state/inbox-store.ts`: `markRead`, `applyConfirmedRead` (commit `bc38eacb`), `reach`, `restoreLocal`, `tidyLocal`, `resumeWrites`, `editPending` (commits `8a43e557`, `fbe2c7ea`, `6e330b6b`)
-  - `src/client/features/inbox/inbox.ts`: `send`, `leaving` on `pagehide`
-  - `src/server/notifications.ts`: `mark`, `NoAnswer`, `firstPage`, `writing`, `kept` warm first-page cache (commits `67867ac4`, `a6856cc8`)
+  - `apps/web/src/state/inbox-store.ts`: `markRead`, `applyConfirmedRead` (commit `bc38eacb`), `reach`, `restoreLocal`, `tidyLocal`, `resumeWrites`, `editPending` (commits `8a43e557`, `fbe2c7ea`, `6e330b6b`)
+  - `apps/web/src/features/inbox/inbox.ts`: `send`, `leaving` on `pagehide`
+  - `apps/server/src/notifications.ts`: `mark`, `NoAnswer`, `firstPage`, `writing`, `kept` warm first-page cache (commits `67867ac4`, `a6856cc8`)
 
 ## Properties verified
 

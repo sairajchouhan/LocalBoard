@@ -58,5 +58,5 @@
     "builtin": true,
     "browser": true
   },
-  "ignorePatterns": [".raj/**", "dist/**", ".agents/**", ".claude/**"]
+  "ignorePatterns": [".raj/**", "**/dist/**", ".agents/**", ".claude/**"]
 }

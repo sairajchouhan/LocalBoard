@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { card, COMMENT_TAG, expect, issueTitle, openBoard, openIssue, retitle, runId, saveStatus, test } from "./jira";
 
-/** The app resends a write 5 s after a failure (src/client/state/outbox.ts), and a comment delete waits out a 10 s undo. */
+/** The app resends a write 5 s after a failure (apps/web/src/state/outbox.ts), and a comment delete waits out a 10 s undo. */
 const RESEND = { timeout: 20_000 };
 const JIRA = { timeout: 30_000 };
 

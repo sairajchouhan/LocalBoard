@@ -11,6 +11,13 @@ export type DesktopJira = {
   caFile: string;
   email: string;
   token: string;
+  /** Attachment uploads Jira accepted, in order, with a SHA-256 of the bytes that arrived. */
+  uploads: Array<{ key: string; name: string; size: number; sha256: string }>;
+  /** Issue edits Jira accepted (`writes` only), in order. */
+  edits: Array<{ key: string; fields: Record<string, unknown> }>;
+  /** Takes the site off the network (connections refused) until `online()`; the port stays reserved for it. */
+  offline(): Promise<void>;
+  online(): void;
   stop(): Promise<void>;
 };
 
@@ -33,15 +40,25 @@ async function selfSignedCertificate(directory: string): Promise<{ cert: string;
   return { cert, key };
 }
 
-export async function startDesktopJira(directory: string): Promise<DesktopJira> {
+/** `issues` synthetic issues on one board; `writes` also accepts attachment uploads and summary edits (only ever into
+ *  this fake). */
+export async function startDesktopJira(
+  directory: string,
+  options: { issues?: number; writes?: boolean } = {},
+): Promise<DesktopJira> {
   const { cert, key } = await selfSignedCertificate(directory);
   const expectedAuth = `Basic ${btoa(`${EMAIL}:${TOKEN}`)}`;
   const status = { id: "1", name: "To Do", statusCategory: { key: "new", name: "To Do" } };
   const board = { id: 1, name: "Synthetic board", location: { projectKey: "SYN", projectId: 1, name: "Synthetic" } };
-  const issue = {
-    id: "1", key: "SYN-1",
+  type Attachment = { id: string; filename: string; size: number; mimeType: string; created: string; author: { accountId: string } };
+  const attachments = new Map<string, Attachment[]>();
+  const uploads: DesktopJira["uploads"] = [];
+  const edits: DesktopJira["edits"] = [];
+  const contents = new Map<string, { bytes: Blob; type: string }>();
+  const issues = Array.from({ length: options.issues ?? 1 }, (_, index) => ({
+    id: String(index + 1), key: `SYN-${index + 1}`,
     fields: {
-      summary: SYNTHETIC_ISSUE_TITLE,
+      summary: index === 0 ? SYNTHETIC_ISSUE_TITLE : `${SYNTHETIC_ISSUE_TITLE} ${index + 1}`,
       labels: [],
       status,
       issuetype: { id: "1", name: "Task", hierarchyLevel: 0 },
@@ -49,17 +66,44 @@ export async function startDesktopJira(directory: string): Promise<DesktopJira> 
       updated: "2026-01-01T00:00:00.000Z",
       created: "2026-01-01T00:00:00.000Z",
     },
-  };
+  }));
+  const withAttachments = (issue: (typeof issues)[number]) =>
+    ({ ...issue, fields: { ...issue.fields, attachment: attachments.get(issue.key) ?? [] } });
 
-  const server = Bun.serve({
+  const serve = (port: number) => Bun.serve({
     hostname: "127.0.0.1",
-    port: 0,
+    port,
     tls: { cert: Bun.file(cert), key: Bun.file(key) },
-    fetch(req) {
+    async fetch(req) {
       const path = new URL(req.url).pathname;
       if (path === "/_edge/tenant_info") return Response.json({});
       if (req.headers.get("Authorization") !== expectedAuth) return new Response(null, { status: 401 });
-      // Only GET reads are answered; anything else falls through to 404 like e2e/profile-server.ts (writes stay off).
+      const upload = /^\/rest\/api\/3\/issue\/(SYN-\d+)\/attachments$/.exec(path);
+      if (options.writes && upload && req.method === "POST") {
+        const file = (await req.formData()).get("file");
+        if (!(file instanceof File)) return new Response(null, { status: 400 });
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const key = upload[1]!;
+        const made: Attachment = {
+          id: String(10_000 + uploads.length), filename: file.name, size: bytes.byteLength,
+          mimeType: file.type || "application/octet-stream", created: new Date().toISOString(), author: { accountId: "1" },
+        };
+        attachments.set(key, [...(attachments.get(key) ?? []), made]);
+        contents.set(made.id, { bytes: new Blob([bytes]), type: made.mimeType });
+        uploads.push({ key, name: file.name, size: bytes.byteLength, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") });
+        return Response.json([made]);
+      }
+      const edit = /^\/rest\/api\/3\/issue\/(SYN-\d+)$/.exec(path);
+      const edited = edit && issues.find((candidate) => candidate.key === edit[1]);
+      if (options.writes && edited && req.method === "PUT") {
+        const body = await req.json() as { fields?: Record<string, unknown> };
+        const fields = body.fields ?? {};
+        if (typeof fields.summary === "string") edited.fields.summary = fields.summary;
+        edited.fields.updated = new Date().toISOString();
+        edits.push({ key: edited.key, fields });
+        return new Response(null, { status: 204 });
+      }
+      // Otherwise only GET reads are answered; anything else falls through to 404 like e2e/profile-server.ts.
       if (req.method !== "GET") {
         console.error(`dev:desktop fixture has no ${req.method} ${path}`);
         return new Response(null, { status: 404 });
@@ -72,17 +116,36 @@ export async function startDesktopJira(directory: string): Promise<DesktopJira> 
       if (path === "/rest/agile/1.0/board/1/configuration") {
         return Response.json({ ...board, columnConfig: { columns: [{ name: status.name, statuses: [{ id: status.id }] }] } });
       }
-      if (path === "/rest/agile/1.0/board/1/issue") return Response.json({ total: 1, issues: [issue] });
-      if (path === "/rest/api/3/issue/SYN-1") return Response.json(issue);
+      if (path === "/rest/agile/1.0/board/1/issue") return Response.json({ total: issues.length, issues: issues.map(withAttachments) });
+      const content = /^\/rest\/api\/3\/attachment\/content\/(\d+)$/.exec(path);
+      const stored = content && contents.get(content[1]!);
+      if (stored) return new Response(stored.bytes, { headers: { "Content-Type": stored.type } });
+      const read = /^\/rest\/api\/3\/issue\/(SYN-\d+)$/.exec(path);
+      const issue = read && issues.find((candidate) => candidate.key === read[1]);
+      if (issue) return Response.json(withAttachments(issue));
       return new Response(null, { status: 404 });
     },
   });
+  let server: ReturnType<typeof serve> | undefined = serve(0);
+  const port = Number(server.port);
 
   return {
-    site: `https://127.0.0.1:${server.port}`,
+    site: `https://127.0.0.1:${port}`,
     caFile: cert,
     email: EMAIL,
     token: TOKEN,
-    stop: () => server.stop(true),
+    uploads,
+    edits,
+    offline: async () => {
+      await server?.stop(true);
+      server = undefined;
+    },
+    online: () => {
+      server ??= serve(port);
+    },
+    stop: async () => {
+      await server?.stop(true);
+      server = undefined;
+    },
   };
 }

@@ -38,6 +38,7 @@ import { loadHistory, savedHistory } from "./undo-history";
 import { localDataName } from "./local-data";
 import { mergeBootRemainder, resetLocalEdits, savedChanges } from "./local-edits";
 import { navigate, startNavigation, ui, refreshSavedViews } from "../features/navigation/app-navigation";
+import { startDesktopShell } from "./desktop-shell";
 import { liveFavorites } from "../features/navigation/favorites";
 import { savedViewData, viewError } from "../features/views/saved-views";
 import { defaultPreferences, parseDisplayDefault } from "@localboard/shared/view-model";
@@ -230,6 +231,7 @@ async function loadApplication() {
       if (document.visibilityState === "visible") void refreshSharedPreferences();
     }, 30_000);
     startNavigation();
+    startDesktopShell();
     window.addEventListener("beforeunload", (event) => {
       // Only drafts not yet accepted by the server need an unload warning.
       if (!writesSettled()) {

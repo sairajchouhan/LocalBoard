@@ -1,5 +1,6 @@
-LocalBoard's desktop shell, bootstrap, development runner, and server ownership
-lock adapt code from pingdotgg/t3code@2306a1f2.
+LocalBoard's desktop shell (app protocol, OS links, IPC, application menu, window
+state and recovery), bootstrap, development runner, and server ownership lock
+adapt code from pingdotgg/t3code@2306a1f2.
 
 MIT License
 

@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",
+    "@localboard/contracts": "workspace:*",
     "@localboard/shared": "workspace:*",
     "@tanstack/history": "1.162.5",
     "@tanstack/pacer": "0.23.1",

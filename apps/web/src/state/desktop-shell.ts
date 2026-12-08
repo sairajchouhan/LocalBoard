@@ -1,0 +1,24 @@
+/** What the desktop shell asks of the page: open an OS link's route here, and finish local saves before it quits. */
+import { isAppRoutePath } from "@localboard/contracts/desktop-bridge";
+import { desktopBridge } from "../lib/desktop";
+import { defaultProfileId, profileId, profileOf } from "../lib/profile";
+import { router } from "../features/navigation/app-navigation";
+import { flushLocalChanges, queueSave } from "./local-database";
+
+let started = false;
+
+export function startDesktopShell() {
+  const bridge = desktopBridge;
+  if (!bridge || started) return;
+  started = true;
+  bridge.onFlush(async () => {
+    queueSave();
+    await flushLocalChanges();
+  });
+  bridge.onOpenRoute((path) => {
+    if (!isAppRoutePath(path)) return;
+    // One window serves one profile: a link for another profile opens that profile's app.
+    if ((profileOf(path) ?? defaultProfileId) !== (profileId ?? defaultProfileId)) return window.location.assign(path);
+    router.history.push(path);
+  });
+}

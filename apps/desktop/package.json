@@ -5,13 +5,13 @@
   "main": "dist/main.cjs",
   "scripts": {
     "build": "bun scripts/build.ts",
-    "ensure:electron": "bun scripts/electron.ts"
-  },
-  "dependencies": {
-    "@localboard/contracts": "workspace:*",
-    "@localboard/server": "workspace:*"
+    "ensure:electron": "bun scripts/electron.ts",
+    "package": "bun scripts/package.ts"
   },
   "devDependencies": {
-    "electron": "44.10.1"
+    "@localboard/contracts": "workspace:*",
+    "@localboard/server": "workspace:*",
+    "electron": "44.10.1",
+    "electron-builder": "26.18.0"
   }
 }

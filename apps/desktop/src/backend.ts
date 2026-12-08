@@ -13,6 +13,10 @@ import { parseServerReadiness, READINESS_PATH, type ServerReadiness } from "@loc
 
 export type DesktopBackend = {
   readiness: ServerReadiness;
+  /** Whether this app started the listener (an owned sidecar) or attached to one the CLI already runs. */
+  owned: boolean;
+  /** Settles when an owned sidecar exits, for whatever reason; never settles for an attached listener. */
+  exited: Promise<void>;
   close(): Promise<void>;
 };
 
@@ -77,8 +81,11 @@ export async function startBackend(options: {
       throw new Error("The LocalBoard server did not confirm desktop startup.");
     }
 
-    if (reply.kind === "attached") await close();
-    return { readiness: ready, close };
+    if (reply.kind === "attached") {
+      await close();
+      return { readiness: ready, owned: false, exited: new Promise<void>(() => {}), close: async () => {} };
+    }
+    return { readiness: ready, owned: true, exited, close };
   } catch (error) {
     await close();
     throw error;

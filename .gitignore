@@ -22,3 +22,4 @@ test-results
 test-results-real
 /.e2e-fixture-*/
 playwright-report
+/apps/desktop/release

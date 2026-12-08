@@ -6,6 +6,7 @@ import { newPushes, noteIds, parsePushTarget, PUSH_TARGET_PARAM, pushCategoryOn,
 import { ME, get, issueBoardId, useStore } from "../../state/store";
 import { showNotification } from "../../state/app-notifications";
 import { readStored } from "../../lib/browser-storage";
+import { desktopBridge } from "../../lib/desktop";
 import { setNotificationReveal } from "../comments/anchor-highlight";
 import { navigate, showAnchorSoon } from "../navigation/app-navigation";
 import { inbox, itemsOf, selectRow, useFeed } from "./inbox";
@@ -19,7 +20,8 @@ let swMessageBound = false;
 
 /** Registers Localboard's notification-only Service Worker (`/sw.js`) so Chrome uses persistent worker notifications. */
 async function ensureNotificationWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+  // A worker notification's click cannot raise the desktop window, so the desktop app posts window notifications.
+  if (desktopBridge || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
   if (!swMessageBound) {
     swMessageBound = true;
     navigator.serviceWorker.addEventListener("message", (event) => {
@@ -91,7 +93,8 @@ export async function postDesktopNotification(
   const note = new Notification(safeTitle, rest);
   note.onclick = (event) => {
     event.preventDefault();
-    window.focus();
+    if (desktopBridge) void desktopBridge.focusWindow().catch(() => {});
+    else window.focus();
     note.close();
     if (target) window.location.assign(target);
     else if (item) openPush(item);

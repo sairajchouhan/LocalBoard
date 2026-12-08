@@ -1,4 +1,6 @@
 import { apiURL, fetchApi } from "../../lib/profile";
+import { desktopBridge } from "../../lib/desktop";
+import { MAX_BADGE_COUNT } from "@localboard/contracts/desktop-bridge";
 /** The Inbox's state and actions: what shortcuts, the sidebar badge and the inbox screen share. The screen itself
  *  (routes/inbox.tsx) loads with its route. Read state goes to Jira; delete and snooze stay in this browser. */
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -302,6 +304,8 @@ export function useInboxBadge() {
   useEffect(() => inbox.wakeAt(own, () => wakeSnoozed(itemsOf(data), Date.now())), [data, own]);
   // Read marks that outlived their notification go as the feed changes, so the badge stays Jira's count (D3).
   useEffect(() => inbox.tidyLocal(loadedRows(data?.pages[0]?.unread)), [data]);
+  // The desktop dock shows the same unread count as the sidebar.
+  useEffect(() => void desktopBridge?.setBadgeCount(Math.min(count, MAX_BADGE_COUNT)).catch(() => {}), [count]);
   return count;
 }
 /** Every row the loaded feeds hold, both tabs of the priority inbox too, and Jira's unread list. */

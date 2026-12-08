@@ -1,33 +1,94 @@
-// Adapted from pingdotgg/t3code@2306a1f2 apps/desktop/src/app/DesktopLifecycle.ts
-import { BrowserWindow, app, dialog, ipcMain } from "electron";
+// Adapted from pingdotgg/t3code@2306a1f2 apps/desktop/src/app/DesktopLifecycle.ts, window/DesktopWindow.ts and app/DesktopClerk.ts
+import {
+  BrowserWindow,
+  Menu,
+  app,
+  dialog,
+  ipcMain,
+  net,
+  protocol,
+  screen,
+  session,
+  shell,
+  type IpcMainInvokeEvent,
+} from "electron";
 import { isAbsolute, join, resolve } from "node:path";
-import { DESKTOP_SERVER_INFO } from "@localboard/contracts/desktop-bridge";
-import { defaultAppRoot } from "@localboard/server/cli/env";
+import {
+  DESKTOP_FLUSH,
+  DESKTOP_FLUSHED,
+  DESKTOP_FOCUS_WINDOW,
+  DESKTOP_OPEN_EXTERNAL,
+  DESKTOP_OPEN_ROUTE,
+  DESKTOP_ROUTES_READY,
+  DESKTOP_SERVER_INFO,
+  DESKTOP_SET_BADGE,
+  MAX_BADGE_COUNT,
+  externalWebUrl,
+} from "@localboard/contracts/desktop-bridge";
+import { defaultAppRoot, readSavedPort } from "@localboard/server/cli/env";
+import { DEFAULT_PORT, PORT_FALLBACKS } from "@localboard/server/config";
 import manifest from "../../../package.json";
 import { startBackend, type DesktopBackend } from "./backend";
+import { isTrustedSender } from "./ipc";
+import { argvRoute, linkRoute } from "./links";
+import { applicationMenu } from "./menu";
+import { allowSchemeRequest, appOrigin, appScheme, forwardRequest, isSameOrigin, SCHEME_PRIVILEGES } from "./protocol";
+import { backendRestartDelay, RECOVERABLE_RENDER_EXITS, rendererReload } from "./recovery";
+import { BOUNDS_PERSIST_DEBOUNCE_MS, MIN_WINDOW_SIZE, initialBounds, normalizeBounds, windowStateFile } from "./window-state";
 
+// Baked in at build time (scripts/build.ts). A "test" package fails closed without a disposable home, user data and
+// port, and never registers itself as an OS link handler, however it is launched.
+const flavor = process.env.LOCALBOARD_DESKTOP_FLAVOR === "test" ? "test" : "release";
 const development = process.env.LOCALBOARD_DESKTOP_DEV === "1";
-const home = process.env.LOCALBOARD_HOME?.trim();
+const isolated = !app.isPackaged || flavor === "test";
+const home = process.env.LOCALBOARD_HOME?.trim() || undefined;
+const userDataOverride = process.env.LOCALBOARD_DESKTOP_USER_DATA?.trim() || undefined;
 const root = home ? resolve(home) : defaultAppRoot();
+const scheme = appScheme(app.isPackaged);
+const origin = appOrigin(scheme);
+const FLUSH_TIMEOUT_MS = 3_000;
 const appSignal = new AbortController();
-let backend: Promise<DesktopBackend> | undefined;
-let activeBackend: DesktopBackend | undefined;
-let window: BrowserWindow | undefined;
-let quitReady = false;
 // Bun inlines __dirname at build time, so locate the built shell at runtime.
 // Unpacked runs point Electron at main.cjs; packaged apps keep it in dist/.
 const shellDir = () => app.isPackaged ? join(app.getAppPath(), "dist") : app.getAppPath();
 
 app.setName("LocalBoard");
-if (development) {
-  app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+if (development) app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
+if (isolated && (!home || !userDataOverride)) {
+  throw new Error("This LocalBoard build needs an explicit app home and Electron user-data directory.");
 }
-if (!app.isPackaged) {
-  const userData = process.env.LOCALBOARD_DESKTOP_USER_DATA;
-  if (!home || !userData || !isAbsolute(userData)) {
-    throw new Error("Unpackaged LocalBoard needs an explicit app home and Electron user-data directory.");
-  }
-  app.setPath("userData", userData);
+// Chromium's cookie encryption would otherwise create a "Safe Storage" item in the real login Keychain.
+if (isolated || userDataOverride) app.commandLine.appendSwitch("use-mock-keychain");
+if (userDataOverride && !isAbsolute(userDataOverride)) throw new Error("LOCALBOARD_DESKTOP_USER_DATA must be an absolute path.");
+// Chromium's profile stays out of the LocalBoard app root, which shares the "LocalBoard" Application Support name; T3
+// likewise keeps its own user-data directory. The single-instance lock is keyed to this directory, so a disposable run
+// never collides with an installed app.
+app.setPath("userData", userDataOverride ?? join(app.getPath("appData"), "LocalBoard Desktop"));
+// Must run synchronously before Electron emits ready.
+protocol.registerSchemesAsPrivileged([{ scheme, privileges: { ...SCHEME_PRIVILEGES, codeCache: app.isPackaged } }]);
+
+const primary = app.requestSingleInstanceLock();
+if (!primary) app.quit();
+
+let window: BrowserWindow | undefined;
+let backend: DesktopBackend | undefined;
+/** The verified listener requests go to; unset while an owned sidecar restarts. */
+let listener: string | undefined;
+/** Where the renderer is served from: the app scheme, or the dev listener so Bun's HMR socket can connect. */
+let rendererBase: string | undefined;
+let routesReady = false;
+let loadFailed = false;
+let restartAttempt = 0;
+let restartTimer: ReturnType<typeof setTimeout> | undefined;
+let quitting = false;
+let quitReady = false;
+let flushSequence = 0;
+const pendingRoutes: string[] = [];
+const pendingFlushes = new Map<number, () => void>();
+const windowState = windowStateFile(join(app.getPath("userData"), "window-state.json"));
+
+function forbiddenPort(port: number) {
+  return port === 6000 || (port >= DEFAULT_PORT && port <= DEFAULT_PORT + PORT_FALLBACKS);
 }
 
 function backendOptions() {
@@ -36,8 +97,18 @@ function backendOptions() {
   if (port !== undefined && (!Number.isInteger(port) || port < 1 || port > 65535)) {
     throw new Error("PORT must be a number between 1 and 65535.");
   }
-  if (development && (port === undefined || port === 4747 || port === 6000)) {
+  if (development && (port === undefined || forbiddenPort(port))) {
     throw new Error("Desktop development requires an isolated server port.");
+  }
+  if (flavor === "test") {
+    // The default port and its fallbacks belong to the installed LocalBoard.
+    const preferred = port ?? readSavedPort(root);
+    const range = port === undefined && preferred !== undefined
+      ? Array.from({ length: PORT_FALLBACKS + 1 }, (_, i) => preferred + i)
+      : [preferred];
+    if (preferred === undefined || range.some((candidate) => candidate === undefined || forbiddenPort(candidate))) {
+      throw new Error("A LocalBoard test build needs PORT or a saved port away from 4747–4756 and 6000.");
+    }
   }
   const bootstrap = { home, port, development };
   const common = { bootstrap, appRoot: root, version: manifest.version, signal: appSignal.signal };
@@ -52,15 +123,100 @@ function backendOptions() {
   return { ...common, executable: join(resources, sidecar), args: [] };
 }
 
-async function openWindow(origin: string): Promise<void> {
-  if (window) {
-    window.focus();
+// --- Backend supervision (T3 DesktopBackendManager: restart 500 ms → 10 s) ---
+
+async function launchBackend(): Promise<void> {
+  const next = await startBackend(backendOptions());
+  if (quitting) {
+    await next.close();
     return;
   }
+  backend = next;
+  listener = next.readiness.url;
+  restartAttempt = 0;
+  rendererBase ??= development ? next.readiness.url : origin;
+  if (next.owned) void next.exited.then(() => backendExited(next));
+}
+
+function backendExited(dead: DesktopBackend) {
+  if (backend !== dead || quitting) return;
+  listener = undefined;
+  console.error("The LocalBoard server exited unexpectedly; restarting it.");
+  scheduleBackendRestart();
+}
+
+function scheduleBackendRestart() {
+  const delay = backendRestartDelay(restartAttempt++);
+  restartTimer = setTimeout(() => {
+    restartTimer = undefined;
+    if (quitting) return;
+    void launchBackend().then(() => {
+      console.error(`The LocalBoard server is back on ${listener}.`);
+      // The renderer reconnects by itself (T3); only a page that failed to load while the server was down reloads.
+      if (loadFailed && window && !window.isDestroyed()) void window.loadURL(appUrl(window)).catch(() => {});
+    }, (error) => {
+      if (quitting) return;
+      console.error("The LocalBoard server could not restart:", error instanceof Error ? error.message : error);
+      scheduleBackendRestart();
+    });
+  }, delay);
+}
+
+// --- Window (T3 DesktopWindow) ---
+
+function displays() {
+  try {
+    return screen.getAllDisplays().map((display) => display.bounds);
+  } catch {
+    return [];
+  }
+}
+
+/** The app URL to (re)load: the page the window showed, while it is on the app origin. */
+function appUrl(target: BrowserWindow, route = "/") {
+  const base = rendererBase ?? origin;
+  const current = target.webContents.getURL();
+  return route === "/" && current && isSameOrigin(current, base) ? current : `${base}${route}`;
+}
+
+function reveal(target: BrowserWindow) {
+  if (target.isDestroyed()) return;
+  if (target.isMinimized()) target.restore();
+  if (!target.isVisible()) target.show();
+  target.focus();
+  if (process.platform === "darwin") app.focus({ steal: true });
+}
+
+function deliverRoutes() {
+  if (!window || window.isDestroyed() || !routesReady) return;
+  for (const route of pendingRoutes.splice(0)) window.webContents.send(DESKTOP_OPEN_ROUTE, route);
+}
+
+function openRoute(route: string) {
+  pendingRoutes.push(route);
+  if (window && !window.isDestroyed()) {
+    reveal(window);
+    deliverRoutes();
+  } else if (backend && !quitting) {
+    createWindow();
+  }
+}
+
+function activate() {
+  if (quitting) return;
+  if (window && !window.isDestroyed()) reveal(window);
+  else if (backend) createWindow();
+}
+
+function createWindow(): BrowserWindow {
+  const saved = windowState.read();
+  const bounds = initialBounds(saved.bounds, displays());
   const next = new BrowserWindow({
-    width: 1280,
-    height: 850,
+    ...bounds,
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
     show: false,
+    title: "LocalBoard",
     webPreferences: {
       preload: join(shellDir(), "preload.cjs"),
       contextIsolation: true,
@@ -69,29 +225,166 @@ async function openWindow(origin: string): Promise<void> {
     },
   });
   window = next;
-  next.on("closed", () => { if (window === next) window = undefined; });
-  next.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  next.webContents.on("will-navigate", (event) => {
-    if (URL.parse(event.url)?.origin !== origin) event.preventDefault();
+  routesReady = false;
+  const contents = next.webContents;
+
+  // Bounds: persist normal bounds and maximized state on move/resize/maximize, flush on close.
+  let persistTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastState: { bounds: NonNullable<ReturnType<typeof normalizeBounds>>; maximized: boolean } | undefined;
+  const readState = () => {
+    if (next.isDestroyed()) return lastState;
+    // Minimized windows report stale bounds, so they keep the state seen before minimizing.
+    if (next.isMinimized()) return lastState;
+    const maximized = next.isMaximized();
+    const bounds = normalizeBounds(maximized || next.isFullScreen() ? next.getNormalBounds() : next.getBounds());
+    if (bounds) lastState = { bounds, maximized };
+    return lastState;
+  };
+  const persist = () => {
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = undefined;
+    const state = readState();
+    if (!state) return;
+    try {
+      windowState.write(state);
+    } catch (error) {
+      console.error("Could not save the window bounds:", error);
+    }
+  };
+  const schedulePersist = () => {
+    readState();
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(persist, BOUNDS_PERSIST_DEBOUNCE_MS);
+  };
+  for (const name of ["resize", "move", "maximize", "unmaximize"] as const) next.on(name as "resize", schedulePersist);
+  // Quitting destroys the window and a page's window.close() skips "close"; both still emit "closed", where the bounds
+  // last seen are written.
+  next.on("close", persist);
+
+  // Navigation: the app origin stays in the window; web links open in the browser; everything else is refused.
+  contents.setWindowOpenHandler(({ url }) => {
+    const external = externalWebUrl(url);
+    if (external) void shell.openExternal(external);
+    return { action: "deny" };
   });
-  next.webContents.on("will-redirect", (event) => {
-    if (URL.parse(event.url)?.origin !== origin) event.preventDefault();
+  contents.on("will-navigate", (event, url) => {
+    if (rendererBase && isSameOrigin(url, rendererBase)) return;
+    event.preventDefault();
+    const external = externalWebUrl(url);
+    if (external) void shell.openExternal(external);
   });
-  await next.loadURL(origin);
-  if (!next.isDestroyed()) {
+  contents.on("will-redirect", (event, url) => {
+    if (!rendererBase || !isSameOrigin(url, rendererBase)) event.preventDefault();
+  });
+  contents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) routesReady = false;
+  });
+  // The renderer's beforeunload guard (unsettled writes) would otherwise block close and reload silently.
+  contents.on("will-prevent-unload", (event) => {
+    if (quitting) return event.preventDefault();
+    const choice = dialog.showMessageBoxSync(next, {
+      type: "question",
+      buttons: ["Leave", "Stay"],
+      defaultId: 1,
+      cancelId: 1,
+      message: "Leave LocalBoard?",
+      detail: "Some changes have not reached Jira yet. They are kept on this computer and sent the next time LocalBoard opens.",
+    });
+    if (choice === 0) event.preventDefault();
+  });
+  contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+    if (isMainFrame && code !== -3) loadFailed = true;
+  });
+  contents.on("did-finish-load", () => {
+    loadFailed = false;
+  });
+
+  // Renderer crashes reload after 500 ms, three times a minute, then back off (T3).
+  let reloads: number[] = [];
+  contents.on("render-process-gone", (_event, details) => {
+    routesReady = false;
+    if (!RECOVERABLE_RENDER_EXITS.has(details.reason) || next.isDestroyed() || quitting) return;
+    const plan = rendererReload(reloads, Date.now());
+    reloads = plan.history;
+    console.error(`The LocalBoard window's renderer ${details.reason}; reloading in ${plan.delay} ms.`);
+    setTimeout(() => {
+      if (!next.isDestroyed() && !quitting) void next.loadURL(appUrl(next)).catch(() => {});
+    }, plan.delay);
+  });
+
+  next.once("ready-to-show", () => {
+    if (saved.maximized) next.maximize();
     next.show();
-    if (development) next.webContents.openDevTools({ mode: "detach" });
-  }
+    readState();
+    if (development) contents.openDevTools({ mode: "detach" });
+  });
+  next.on("closed", () => {
+    persist();
+    if (window === next) {
+      window = undefined;
+      routesReady = false;
+    }
+  });
+  void next.loadURL(`${rendererBase ?? origin}${pendingRoutes.shift() ?? "/"}`).catch(() => {});
+  return next;
 }
 
-ipcMain.handle(DESKTOP_SERVER_INFO, (event) => {
-  const ready = activeBackend?.readiness;
-  if (!ready || event.sender !== window?.webContents || !event.senderFrame ||
-    event.senderFrame !== event.sender.mainFrame || URL.parse(event.senderFrame.url)?.origin !== ready.url) {
-    throw new Error("Untrusted LocalBoard desktop IPC sender.");
-  }
-  return ready;
-});
+// --- IPC (T3 DesktopIpc: named operations, sender-checked) ---
+
+function handle(channel: string, operation: (event: IpcMainInvokeEvent, payload: unknown) => unknown) {
+  ipcMain.removeHandler(channel);
+  ipcMain.handle(channel, (event, payload) => {
+    if (!isTrustedSender(event, window, rendererBase)) {
+      throw new Error(`Rejected ${channel} from a sender that is not the LocalBoard window.`);
+    }
+    return operation(event, payload);
+  });
+}
+
+function registerIpc() {
+  handle(DESKTOP_SERVER_INFO, () => {
+    if (!backend || !listener) throw new Error("The LocalBoard server is restarting.");
+    return backend.readiness;
+  });
+  handle(DESKTOP_SET_BADGE, (_event, count) => {
+    if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > MAX_BADGE_COUNT) {
+      throw new Error("Invalid badge count.");
+    }
+    if (process.platform === "darwin" || process.platform === "linux") app.setBadgeCount(count);
+  });
+  handle(DESKTOP_OPEN_EXTERNAL, async (_event, value) => {
+    const url = externalWebUrl(value);
+    if (!url) return false;
+    await shell.openExternal(url);
+    return true;
+  });
+  handle(DESKTOP_FOCUS_WINDOW, () => {
+    if (window) reveal(window);
+  });
+  handle(DESKTOP_ROUTES_READY, () => {
+    routesReady = true;
+    deliverRoutes();
+  });
+  handle(DESKTOP_FLUSHED, (_event, id) => {
+    if (typeof id === "number") pendingFlushes.get(id)?.();
+  });
+}
+
+/** Asks the renderer to finish its local saves (drafts, the outbox) before the window goes away. */
+async function flushRenderer() {
+  const target = window;
+  if (!target || target.isDestroyed() || !routesReady) return;
+  const id = ++flushSequence;
+  await new Promise<void>((done) => {
+    const timer = setTimeout(done, FLUSH_TIMEOUT_MS);
+    pendingFlushes.set(id, () => {
+      clearTimeout(timer);
+      done();
+    });
+    target.webContents.send(DESKTOP_FLUSH, id);
+  });
+  pendingFlushes.delete(id);
+}
 
 function fail(error: unknown) {
   if (appSignal.signal.aborted) return;
@@ -100,28 +393,77 @@ function fail(error: unknown) {
   app.quit();
 }
 
-app.on("activate", () => { if (activeBackend) void openWindow(activeBackend.readiness.url).catch(fail); });
-app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
-app.on("before-quit", (event) => {
-  if (quitReady) return;
-  event.preventDefault();
-  if (appSignal.signal.aborted) return;
-  appSignal.abort();
-  void (async () => {
-    // Like T3, destroy windows before re-quitting; a window left open lets Electron drop the second quit.
-    for (const open of BrowserWindow.getAllWindows()) open.destroy();
-    const running = await backend?.catch(() => undefined);
-    await running?.close();
-    quitReady = true;
-    app.quit();
-  })();
-});
-process.once("SIGINT", () => app.quit());
-process.once("SIGTERM", () => app.quit());
+if (primary) {
+  const launchRoute = argvRoute(process.argv, scheme);
+  if (launchRoute) pendingRoutes.push(launchRoute);
+  // macOS hands a launch link to open-url, which can fire before ready.
+  app.on("open-url", (event, url) => {
+    const route = linkRoute(url, scheme);
+    if (!route) return;
+    event.preventDefault();
+    openRoute(route);
+  });
+  app.on("second-instance", (_event, argv) => {
+    const route = argvRoute(argv, scheme);
+    if (route) openRoute(route);
+    else activate();
+  });
+  // Only an installed release registers the OS link handler; dev, test and isolated runs never touch the real one.
+  if (app.isPackaged && flavor === "release" && !home && !userDataOverride) app.setAsDefaultProtocolClient(scheme);
 
-void app.whenReady().then(async () => {
-  if (appSignal.signal.aborted) return;
-  backend = startBackend(backendOptions());
-  activeBackend = await backend;
-  if (!appSignal.signal.aborted) await openWindow(activeBackend.readiness.url);
-}).catch(fail);
+  app.on("activate", activate);
+  // macOS keeps the app and its sidecar running with no window, so sync stays warm; the dock icon reopens the window.
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+  app.on("before-quit", (event) => {
+    if (quitReady) return;
+    event.preventDefault();
+    if (quitting) return;
+    quitting = true;
+    appSignal.abort();
+    if (restartTimer) clearTimeout(restartTimer);
+    void (async () => {
+      await flushRenderer();
+      session.defaultSession.flushStorageData();
+      // Like T3, destroy windows before re-quitting; a window left open lets Electron drop the second quit.
+      for (const open of BrowserWindow.getAllWindows()) open.destroy();
+      await backend?.close().catch(() => {});
+      quitReady = true;
+      app.quit();
+    })();
+  });
+  process.once("SIGINT", () => app.quit());
+  process.once("SIGTERM", () => app.quit());
+
+  void app.whenReady().then(async () => {
+    if (appSignal.signal.aborted) return;
+    session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
+      callback({ cancel: !allowSchemeRequest(details, window?.webContents.id, scheme) });
+    });
+    // Chromium asks before handing a navigation to an OS protocol handler; links open through shell only (T3).
+    session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission !== "openExternal"));
+    protocol.handle(scheme, (request) => forwardRequest({ request, scheme, listener: () => listener, fetch: (url, init) => net.fetch(url, init) }));
+    registerIpc();
+    Menu.setApplicationMenu(Menu.buildFromTemplate(applicationMenu({
+      appName: "LocalBoard",
+      platform: process.platform,
+      development,
+      contents: (command) => {
+        const target = window?.webContents;
+        if (!target || target.isDestroyed()) return;
+        if (command === "reload") target.reload();
+        else if (command === "forceReload") target.reloadIgnoringCache();
+        else if (development) target.toggleDevTools();
+      },
+      zoom: (direction) => {
+        const target = window?.webContents;
+        if (!target || target.isDestroyed()) return;
+        target.setZoomLevel(direction === "reset" ? 0 : target.getZoomLevel() + (direction === "in" ? 0.5 : -0.5));
+      },
+      help: () => void shell.openExternal(manifest.homepage),
+    })));
+    await launchBackend();
+    if (!appSignal.signal.aborted) createWindow();
+  }).catch(fail);
+}

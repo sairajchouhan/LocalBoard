@@ -1,0 +1,142 @@
+import { describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { externalWebUrl, isAppRoutePath } from "@localboard/contracts/desktop-bridge";
+import { isTrustedSender } from "./ipc";
+import { argvRoute, linkRoute } from "./links";
+import { applicationMenu, claimedAccelerators } from "./menu";
+import { backendRestartDelay, rendererReload } from "./recovery";
+import { DEFAULT_WINDOW_SIZE, fitsDisplay, initialBounds, parseWindowState } from "./window-state";
+
+describe("OS links", () => {
+  test("issue and open links map to validated app routes", () => {
+    expect(linkRoute("localboard://issue/SYN-12", "localboard")).toBe("/issue/SYN-12");
+    expect(linkRoute("localboard://open/board/1", "localboard")).toBe("/board/1");
+    expect(linkRoute("localboard://open/p/personal/inbox?tab=all", "localboard")).toBe("/p/personal/inbox?tab=all");
+    expect(linkRoute("localboard://open", "localboard")).toBe("/");
+    expect(argvRoute(["/Applications/LocalBoard.app/Contents/MacOS/LocalBoard", "--flag", "localboard://issue/AB-1"], "localboard"))
+      .toBe("/issue/AB-1");
+  });
+
+  test("the serving host, other schemes and anything outside the app's routes are refused", () => {
+    for (const link of [
+      "localboard://app/board/1",
+      "localboard-dev://issue/SYN-1",
+      "localboard://issue/syn-1",
+      "localboard://issue/SYN-1/../../x",
+      "localboard://issue/SYN-1?x=1",
+      "localboard://open/api/issues",
+      "localboard://open/.well-known/localboard/readiness",
+      "localboard://open/board/%2e%2e/api",
+      "localboard://open/board/1#frag",
+      "localboard://user@open/board/1",
+      "localboard://evil/board/1",
+      "https://example.com/board/1",
+    ]) expect(linkRoute(link, "localboard")).toBeUndefined();
+    expect(argvRoute(["--inspect", "localboard://app/x"], "localboard")).toBeUndefined();
+  });
+
+  test("app route paths", () => {
+    for (const path of ["/", "/board/1", "/inbox", "/issue/SYN-1/a-slug", "/p/personal", "/p/personal/epics", "/view/new"]) {
+      expect(isAppRoutePath(path)).toBe(true);
+    }
+    for (const path of ["board/1", "//evil.example", "/api/issues", "/sw.js", "/p/Bad/inbox", "/board/../api", "/board\\1", "/a b", "/inbox#x"]) {
+      expect(isAppRoutePath(path)).toBe(false);
+    }
+  });
+
+  test("openExternal takes only credential-free http(s) URLs", () => {
+    expect(externalWebUrl("https://site.atlassian.net/browse/SYN-1")).toBe("https://site.atlassian.net/browse/SYN-1");
+    for (const url of ["file:///etc/passwd", "javascript:alert(1)", "localboard://app/", "https://u:p@example.com", "mailto:a@b.c", 42]) {
+      expect(externalWebUrl(url)).toBeUndefined();
+    }
+  });
+});
+
+describe("IPC sender guard", () => {
+  const mainFrame = { url: "localboard://app/board/1" };
+  const webContents = { mainFrame };
+  const window = { webContents, isDestroyed: () => false };
+  test("answers the app window's main frame on the app origin", () => {
+    expect(isTrustedSender({ sender: webContents, senderFrame: mainFrame }, window, "localboard://app")).toBe(true);
+  });
+  test("rejects subframes, other windows, a main frame moved off-origin and a destroyed window", () => {
+    expect(isTrustedSender({ sender: webContents, senderFrame: { url: "localboard://app/x" } }, window, "localboard://app")).toBe(false);
+    expect(isTrustedSender({ sender: { mainFrame }, senderFrame: mainFrame }, window, "localboard://app")).toBe(false);
+    const moved = { url: "data:text/html,<script>desktopBridge.serverInfo()</script>" };
+    expect(isTrustedSender({ sender: { mainFrame: moved }, senderFrame: moved }, { webContents: { mainFrame: moved }, isDestroyed: () => false }, "localboard://app")).toBe(false);
+    expect(isTrustedSender({ sender: webContents, senderFrame: null }, window, "localboard://app")).toBe(false);
+    expect(isTrustedSender({ sender: webContents, senderFrame: mainFrame }, { webContents, isDestroyed: () => true }, "localboard://app")).toBe(false);
+    expect(isTrustedSender({ sender: webContents, senderFrame: mainFrame }, undefined, "localboard://app")).toBe(false);
+  });
+});
+
+describe("window bounds", () => {
+  const display = { x: 0, y: 0, width: 1512, height: 982 };
+  const second = { x: 1512, y: -200, width: 2560, height: 1440 };
+  test("saved bounds are restored only when they fit a connected display", () => {
+    const saved = { x: 100, y: 50, width: 1200, height: 800 };
+    expect(initialBounds(saved, [display])).toEqual(saved);
+    expect(initialBounds({ x: 1600, y: 0, width: 1200, height: 800 }, [display, second])).toEqual({ x: 1600, y: 0, width: 1200, height: 800 });
+    expect(initialBounds({ x: 1600, y: 0, width: 1200, height: 800 }, [display])).toBe(DEFAULT_WINDOW_SIZE);
+    expect(initialBounds({ x: 1000, y: 0, width: 1200, height: 800 }, [display, second])).toBe(DEFAULT_WINDOW_SIZE);
+    expect(initialBounds(undefined, [display])).toBe(DEFAULT_WINDOW_SIZE);
+    expect(initialBounds(saved, [])).toBe(DEFAULT_WINDOW_SIZE);
+  });
+  test("a window snapped one pixel past an edge still fits", () => {
+    expect(fitsDisplay({ x: -1, y: 0, width: 1513, height: 982 }, display)).toBe(true);
+    expect(fitsDisplay({ x: -2, y: 0, width: 1513, height: 982 }, display)).toBe(false);
+  });
+  test("the state file tolerates garbage and drops undersized bounds", () => {
+    expect(parseWindowState("not json")).toEqual({ maximized: false });
+    expect(parseWindowState(JSON.stringify({ bounds: { x: 1, y: 2, width: 100, height: 100 }, maximized: true })))
+      .toEqual({ bounds: undefined, maximized: true });
+    expect(parseWindowState(JSON.stringify({ bounds: { x: 1.4, y: 2, width: 900, height: 700 }, maximized: "yes" })))
+      .toEqual({ bounds: { x: 1, y: 2, width: 900, height: 700 }, maximized: false });
+  });
+});
+
+describe("recovery backoff", () => {
+  test("a crashed renderer reloads after 500 ms, three times a minute, then waits for the oldest attempt to age out", () => {
+    let history: number[] = [];
+    const delays: number[] = [];
+    for (const now of [0, 1_000, 2_000, 3_000]) {
+      const plan = rendererReload(history, now);
+      history = plan.history;
+      delays.push(plan.delay);
+    }
+    expect(delays.slice(0, 3)).toEqual([500, 500, 500]);
+    // The fourth crash in a minute waits until the first reload (at 500 ms) is 60 s old.
+    expect(delays[3]).toBe(500 + 60_000 - 3_000);
+    expect(rendererReload(history, 200_000).delay).toBe(500);
+  });
+  test("the sidecar restarts after 500 ms, doubling to a 10 s cap", () => {
+    expect([0, 1, 2, 3, 4, 5, 10].map(backendRestartDelay)).toEqual([500, 1_000, 2_000, 4_000, 8_000, 10_000, 10_000]);
+  });
+});
+
+describe("application menu", () => {
+  const template = (platform: NodeJS.Platform, development: boolean) =>
+    applicationMenu({ appName: "LocalBoard", platform, development, contents: () => {}, zoom: () => {}, help: () => {} });
+
+  test("keeps T3's app/edit/view/window/help menus and DevTools only in development", () => {
+    expect(template("darwin", false).map((item) => item.label ?? item.role)).toEqual(["LocalBoard", "File", "Edit", "View", "windowMenu", "help"]);
+    expect(claimedAccelerators(template("darwin", false)).some((accelerator) => accelerator.endsWith("+I"))).toBe(false);
+    expect(claimedAccelerators(template("darwin", true))).toContain("Alt+Mod+I");
+  });
+
+  test("claims no key the web app binds", () => {
+    const web = resolve(import.meta.dir, "../../web/src");
+    const files = readdirSync(web, { recursive: true, encoding: "utf8" }).filter((file) => /\.tsx?$/.test(file) && !file.includes(".test."));
+    const hotkeys = new Set<string>();
+    for (const file of files) {
+      for (const match of readFileSync(join(web, file), "utf8").matchAll(/hotkey: "([^"]+)"/g)) hotkeys.add(match[1]!.toLowerCase());
+    }
+    expect(hotkeys.has("mod+k")).toBe(true);
+    const normalize = (accelerator: string) => accelerator.toLowerCase().split("+").sort().join("+");
+    const bound = new Set([...hotkeys].map(normalize));
+    for (const platform of ["darwin", "linux"] as const) {
+      for (const accelerator of claimedAccelerators(template(platform, true))) expect(bound.has(normalize(accelerator))).toBe(false);
+    }
+  });
+});

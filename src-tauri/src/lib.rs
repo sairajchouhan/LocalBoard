@@ -484,6 +484,10 @@ pub fn run() {
                 })
                 .on_navigation(move |url| {
                     let allowed = nav_origin.lock().ok().and_then(|g| g.clone());
+                    // Never let a back-swipe return to the startup loading splash once the server is live.
+                    if allowed.is_some() && url.scheme() == "tauri" {
+                        return false;
+                    }
                     if is_local_app_url(url, &allowed) {
                         return true;
                     }
@@ -506,6 +510,20 @@ pub fn run() {
             }
 
             let window = builder.build()?;
+
+            // Enable native macOS two-finger trackpad swipe back/forward gestures in WKWebView.
+            #[cfg(target_os = "macos")]
+            {
+                let _ = window.with_webview(|webview| unsafe {
+                    let wk_webview = webview.inner() as *mut objc2::runtime::AnyObject;
+                    if !wk_webview.is_null() {
+                        let _: () = objc2::msg_send![
+                            wk_webview,
+                            setAllowsBackForwardNavigationGestures: objc2::runtime::Bool::YES
+                        ];
+                    }
+                });
+            }
 
             // Dev override: point directly at an already-running Localboard server (e.g. http://127.0.0.1:3002).
             if let Ok(dev_url) = std::env::var("LOCALBOARD_DESKTOP_URL") {
@@ -557,7 +575,18 @@ pub fn run() {
                                         if let Ok(mut guard) = ready_origin.lock() {
                                             *guard = Some(parsed.origin().ascii_serialization());
                                         }
-                                        let _ = ready_window.navigate(parsed);
+                                        // Replace the startup splash entry so a two-finger back-swipe cannot return to it.
+                                        let replaced = serde_json::to_string(parsed.as_str())
+                                            .ok()
+                                            .and_then(|escaped| {
+                                                ready_window
+                                                    .eval(&format!("window.location.replace({escaped})"))
+                                                    .ok()
+                                            })
+                                            .is_some();
+                                        if !replaced {
+                                            let _ = ready_window.navigate(parsed);
+                                        }
                                         navigated = true;
                                     }
                                 }

@@ -29,6 +29,11 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["localboard"]
+      }
+    },
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEUyNDZFQUQ5Mjc4QUUwNzAKUldSdzRJb24yZXBHNG5kYW1vY2NUUUZITk1zQ0ZwSlVIODJKSGlzRXcrYzRvelRhd3NaWnBHdGQK",
       "endpoints": [

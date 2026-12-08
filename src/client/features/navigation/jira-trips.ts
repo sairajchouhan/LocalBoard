@@ -1,6 +1,7 @@
 import { fetchApi, profileKey } from "@/client/lib/profile";
 import { readStored } from "@/client/lib/browser-storage";
 import { get } from "@/client/state/store";
+import { withLocalboardWebBypass } from "@/shared/jira-link";
 import { JIRA_MESSAGES, jiraMessagesIn, jiraPath, parseTrip, type JiraMessage, type Trip } from "@/shared/jira-trips";
 
 /**
@@ -101,7 +102,7 @@ export const recordJiraMessages = (text: string) => jiraMessagesIn(text).forEach
 /** Opens `url` in a new tab: every tab the app opens itself goes through here, named by `kind`. */
 export function openTab(url: string, kind: string, features = "noopener") {
   recordTrip(kind, url);
-  window.open(url, "_blank", features);
+  window.open(withLocalboardWebBypass(url, get().site), "_blank", features);
 }
 
 /** The control a link belongs to: the closest `data-trip` around it, else just a link. */
@@ -110,20 +111,43 @@ export const tripKindOf = (element: Element | null) => element?.closest("[data-t
 /**
  * Records the links the browser follows itself: a click, or a middle click, on a link that no handler took over. That is
  * only known once every handler has run (an issue link in a document opens here and prevents the default), so it is read
- * after the event. A link in text being edited doesn't open on a click. Once per page; sends what an earlier page kept.
+ * after the event. External links to the connected Jira site are rewritten with `localboard_web=1` so the browser extension
+ * never bounces them back into LocalBoard. A link in text being edited doesn't open on a click. Once per page; sends what
+ * an earlier page kept.
  */
 export function watchJiraLinks() {
-  const follow = (event: MouseEvent) => {
-    if (event.button !== (event.type === "auxclick" ? 1 : 0)) return;
+  const linkFor = (event: MouseEvent) => {
+    if (event.button !== (event.type === "auxclick" ? 1 : 0)) return null;
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
-    if (!link || link.hasAttribute("download") || link.isContentEditable) return;
+    if (!link || link.hasAttribute("download") || link.isContentEditable) return null;
+    return link;
+  };
+  const follow = (event: MouseEvent) => {
+    const link = linkFor(event);
+    if (!link) return;
     const kind = tripKindOf(link);
     setTimeout(() => {
       if (!event.defaultPrevented) recordTrip(kind, link.href);
     });
   };
+  const bypassExternalJiraLink = (event: MouseEvent) => {
+    if (event.defaultPrevented) return;
+    const link = linkFor(event);
+    if (!link) return;
+    const bypassed = withLocalboardWebBypass(link.href, get().site);
+    if (bypassed === link.href) return;
+    event.preventDefault();
+    recordTrip(tripKindOf(link), link.href);
+    if (link.target === "_blank" || event.type === "auxclick" || event.metaKey || event.ctrlKey || event.shiftKey) {
+      window.open(bypassed, "_blank", "noopener,noreferrer");
+    } else {
+      window.location.assign(bypassed);
+    }
+  };
   addEventListener("click", follow, true);
   addEventListener("auxclick", follow, true);
+  addEventListener("click", bypassExternalJiraLink, false);
+  addEventListener("auxclick", bypassExternalJiraLink, false);
   addEventListener("online", () => void send());
   void send();
 }

@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Open in LocalBoard</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --panel: #f4f4f5;
+        --fg: #18181b;
+        --fg-muted: #71717a;
+        --border: rgba(24, 24, 27, 0.12);
+        --accent: #5e6ad2;
+        --track: #d4d4d8;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #16171a;
+          --panel: #1f2126;
+          --fg: #f4f4f5;
+          --fg-muted: #a1a1aa;
+          --border: rgba(255, 255, 255, 0.1);
+          --accent: #6e7bf2;
+          --track: #3f3f46;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        width: 300px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      .wrap {
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .title {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+
+      .title img {
+        width: 18px;
+        height: 18px;
+        border-radius: 4px;
+      }
+
+      .pill {
+        font-size: 11px;
+        font-weight: 600;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--fg-muted);
+      }
+
+      .pill[data-active="true"] {
+        color: var(--accent);
+      }
+
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 9px 10px;
+        border-radius: 8px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+      }
+
+      .row-label {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+      }
+
+      .row-label strong {
+        font-weight: 500;
+        font-size: 12.5px;
+      }
+
+      .row-label span {
+        font-size: 11px;
+        color: var(--fg-muted);
+      }
+
+      .switch {
+        position: relative;
+        width: 34px;
+        height: 20px;
+        flex: 0 0 auto;
+      }
+
+      .switch input {
+        opacity: 0;
+        width: 0;
+        height: 0;
+      }
+
+      .slider {
+        position: absolute;
+        inset: 0;
+        border-radius: 999px;
+        background: var(--track);
+        cursor: pointer;
+        transition: background 140ms ease;
+      }
+
+      .slider::before {
+        content: "";
+        position: absolute;
+        width: 14px;
+        height: 14px;
+        left: 3px;
+        top: 3px;
+        border-radius: 50%;
+        background: #ffffff;
+        transition: transform 140ms ease;
+      }
+
+      .switch input:checked + .slider {
+        background: var(--accent);
+      }
+
+      .switch input:checked + .slider::before {
+        transform: translateX(14px);
+      }
+
+      .field {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+
+      .field label {
+        font-size: 12px;
+        font-weight: 500;
+      }
+
+      .field textarea {
+        width: 100%;
+        min-height: 62px;
+        resize: vertical;
+        padding: 7px 9px;
+        border-radius: 8px;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--fg);
+        font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace;
+      }
+
+      .field textarea:focus {
+        outline: 2px solid var(--accent);
+        outline-offset: -1px;
+      }
+
+      .hint {
+        font-size: 11px;
+        color: var(--fg-muted);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .saved {
+        color: var(--accent);
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+
+      .saved[data-visible="true"] {
+        opacity: 1;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header>
+        <div class="title">
+          <img src="icons/icon-48.png" alt="" />
+          <span>Open in LocalBoard</span>
+        </div>
+        <span id="status-pill" class="pill" data-active="true">Active</span>
+      </header>
+
+      <label class="row">
+        <div class="row-label">
+          <strong>Redirect Jira issue links</strong>
+          <span>Hand off tickets to LocalBoard.app</span>
+        </div>
+        <span class="switch">
+          <input id="enabled" type="checkbox" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="row">
+        <div class="row-label">
+          <strong>Auto-close handoff tabs</strong>
+          <span>Close fresh tabs after LocalBoard focuses</span>
+        </div>
+        <span class="switch">
+          <input id="auto-close" type="checkbox" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <div class="field">
+        <label for="allowed-hosts">Allowed Jira hosts (optional)</label>
+        <textarea
+          id="allowed-hosts"
+          placeholder="company.atlassian.net&#10;sandbox.atlassian.net"
+          spellcheck="false"
+        ></textarea>
+        <div class="hint">
+          <span>Blank = all *.atlassian.net hosts</span>
+          <span id="saved-indicator" class="saved">Saved</span>
+        </div>
+      </div>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

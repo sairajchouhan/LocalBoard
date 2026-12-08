@@ -3,12 +3,13 @@ import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { migrateLegacyMacOsRoots } from "@/cli/env";
 import index from "@/client/index.html";
-import { localOnly } from "@/shared/local-request";
+import { localNavigationOnly, localOnly } from "@/shared/local-request";
 import { canonicalRedirect, withCanonicalHost } from "./canonical-origin";
 import { portCandidates } from "./config";
 import { configuredPort, instanceHome, loadLocalSettingsFromDisk, savePortSetting } from "./server-config";
 import { profileDirectories } from "./instance-files";
 import { openServerProfile, type ServerProfile } from "./server-profile";
+import { resolveOpenLink } from "./open-link";
 import { connectJiraAccount, searchSetupBoards, verifySetupBoards } from "./setup-service";
 import { createSetupRoutes } from "./setup-routes";
 import { startRuntime } from "./runtime";
@@ -40,6 +41,14 @@ export async function startServer(
   const routes = (): Serve.Routes<undefined, string> => {
     const all = {
       "/*": index,
+      "/open": {
+        GET: localNavigationOnly((req) =>
+          resolveOpenLink(
+            req,
+            [...profiles.values()].map((profile) => ({ id: profile.id, site: profile.defaults().site })),
+          ),
+        ),
+      },
       "/api/*": missingApi,
       "/api/profiles": {
         GET: localOnly(() => Response.json({

@@ -11,5 +11,12 @@
       "icons-dev/icon.icns",
       "icons-dev/icon.ico"
     ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["localboard-dev"]
+      }
+    }
   }
 }

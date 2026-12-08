@@ -1,4 +1,5 @@
 import type { Issue } from "@/shared/issue-model";
+import { parseJiraIssueKey } from "@/shared/jira-link";
 import type { SmartLinkDetails } from "@/shared/smart-link";
 import { shorthandKey } from "./issue-search";
 import { profileId, profileOf, routePath } from "@/client/lib/profile";
@@ -13,23 +14,13 @@ import { profileId, profileOf, routePath } from "@/client/lib/profile";
  */
 export type PastedIssue = { kind: "link" | "key"; key: string } | { kind: "elsewhere" };
 
-/** A Jira issue key: a project key of two or more characters (Jira's minimum, Linear's `[A-Za-z]{2,}`), a hyphen, a number. */
-const ISSUE_KEY = /^[A-Z][A-Z0-9_]+-[1-9]\d*$/;
 const SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
 const ATLASSIAN = /\.(atlassian\.net|jira\.com)$/;
 const BROWSE = /^\/browse\/([^/]+)\/?$/;
+const JIRA_ISSUES = /^\/jira\/(?:software|core|servicedesk)\/(?:.+\/)?issues\/([^/]+)\/?$/i;
 const APP_ISSUE = /^\/issue\/([^/]+)/;
 
-const keyOf = (raw: string | null | undefined) => {
-  if (!raw) return undefined;
-  let key: string;
-  try {
-    key = decodeURIComponent(raw).toUpperCase();
-  } catch {
-    return undefined;
-  }
-  return ISSUE_KEY.test(key) ? key : undefined;
-};
+const keyOf = (raw: string | null | undefined) => parseJiraIssueKey(raw) ?? undefined;
 const originOf = (href: string) => {
   try {
     return new URL(href).origin;
@@ -53,7 +44,10 @@ export function pastedIssue(input: string, place: { site: string; origin: string
     return undefined;
   }
   if (!/^https?:$/.test(url.protocol)) return undefined;
-  const jira = BROWSE.exec(url.pathname)?.[1] ?? url.searchParams.get("selectedIssue");
+  const jira =
+    BROWSE.exec(url.pathname)?.[1] ??
+    JIRA_ISSUES.exec(url.pathname)?.[1] ??
+    url.searchParams.get("selectedIssue");
   let key: string | undefined;
   if (place.site && url.origin === originOf(place.site)) key = keyOf(jira);
   else if (url.origin === place.origin) {

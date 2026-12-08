@@ -26,6 +26,8 @@ struct SidecarState {
 struct DeepLinkCoordinator {
     origin: Option<String>,
     pending_path: Option<String>,
+    server_loaded: bool,
+    startup_error: Option<String>,
 }
 
 impl DeepLinkCoordinator {
@@ -45,6 +47,23 @@ impl DeepLinkCoordinator {
             Some(path) => Url::parse(&format!("{origin}{path}")).unwrap_or(ready_url),
             None => ready_url,
         }
+    }
+
+    /// Evaluates whether a WebView navigation should proceed inside the app.
+    /// Allows `tauri://` only until the local server has actually navigated (preventing a cold-start
+    /// race where fast `LOCALBOARD_READY` cancels the initial splash before any page commits),
+    /// then blocks back-swipes from returning to the splash once the server is live.
+    fn should_allow_navigation(&mut self, url: &Url) -> bool {
+        if url.scheme() == "tauri" {
+            return !self.server_loaded;
+        }
+        if is_local_app_url(url, &self.origin) {
+            if matches!(url.scheme(), "http" | "https") {
+                self.server_loaded = true;
+            }
+            return true;
+        }
+        false
     }
 }
 
@@ -685,6 +704,7 @@ pub fn run() {
 
             let nav_handle = app.handle().clone();
             let nav_state_for_nav = Arc::clone(&nav_state);
+            let nav_state_for_load = Arc::clone(&nav_state);
             let new_win_handle = app.handle().clone();
             let nav_state_for_new_win = Arc::clone(&nav_state);
 
@@ -700,23 +720,47 @@ pub fn run() {
                 } else {
                     r#"document.documentElement.dataset.desktopEnv = "prod";"#
                 })
+                .on_page_load(move |win, payload| {
+                    if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                        return;
+                    }
+                    let url = payload.url();
+                    if url.scheme() == "tauri" {
+                        let err = nav_state_for_load
+                            .coordinator
+                            .lock()
+                            .ok()
+                            .and_then(|g| g.startup_error.clone());
+                        if let Some(detail) = err {
+                            let escaped =
+                                serde_json::to_string(&detail).unwrap_or_else(|_| "\"Server exited\"".into());
+                            let _ = win.eval(&format!(
+                                "window.__localboardError && window.__localboardError({escaped})"
+                            ));
+                        }
+                    } else if let Ok(mut coord) = nav_state_for_load.coordinator.lock() {
+                        if is_local_app_url(url, &coord.origin) && matches!(url.scheme(), "http" | "https") {
+                            coord.server_loaded = true;
+                        }
+                    }
+                })
                 .on_navigation(move |url| {
-                    let allowed = nav_state_for_nav
+                    let (allowed_nav, origin) = nav_state_for_nav
                         .coordinator
                         .lock()
                         .ok()
-                        .and_then(|g| g.origin.clone());
-                    // Never let a back-swipe return to the startup loading splash once the server is live.
-                    if allowed.is_some() && url.scheme() == "tauri" {
-                        return false;
-                    }
-                    if is_local_app_url(url, &allowed) {
+                        .map(|mut coord| (coord.should_allow_navigation(url), coord.origin.clone()))
+                        .unwrap_or((false, None));
+                    if allowed_nav {
                         return true;
+                    }
+                    if url.scheme() == "tauri" {
+                        return false;
                     }
                     open_external_url(&nav_handle, url.as_str());
                     // If a cold-start `/open?url=...` bounced out to an unmatched Jira host while the window
                     // is still on the `tauri://` splash page, load the local app root so it isn't left stuck.
-                    if let Some(origin) = allowed {
+                    if let Some(origin) = origin {
                         if let Some(win) = nav_handle.get_webview_window("main") {
                             let on_splash = win.url().ok().is_some_and(|cur| cur.scheme() == "tauri");
                             if on_splash {
@@ -865,18 +909,11 @@ pub fn run() {
                                                 .ok()
                                                 .map(|mut coord| coord.set_ready(parsed.clone()))
                                                 .unwrap_or(parsed);
-                                            // Replace the startup splash entry so a two-finger back-swipe cannot return to it.
-                                            let replaced = serde_json::to_string(target.as_str())
-                                                .ok()
-                                                .and_then(|escaped| {
-                                                    main_win
-                                                        .eval(&format!("window.location.replace({escaped})"))
-                                                        .ok()
-                                                })
-                                                .is_some();
-                                            if !replaced {
-                                                let _ = main_win.navigate(target);
-                                            }
+                                            // Use native WebView navigation (loadRequest) rather than JS location.replace:
+                                            // when `:4747` is already running, LOCALBOARD_READY arrives within ~20ms before
+                                            // `tauri://localhost/index.html` has committed, so JS eval would be dropped and
+                                            // leave WKWebView stuck on a blank white screen.
+                                            let _ = main_win.navigate(target);
                                         });
                                         navigated = true;
                                     }
@@ -900,6 +937,9 @@ pub fn run() {
                                 } else {
                                     stderr_lines.join(" — ")
                                 };
+                                if let Ok(mut coord) = ready_nav.coordinator.lock() {
+                                    coord.startup_error = Some(detail.clone());
+                                }
                                 let escaped = serde_json::to_string(&detail).unwrap_or_else(|_| "\"Server exited\"".into());
                                 let _ = ready_window.eval(&format!("window.__localboardError && window.__localboardError({escaped})"));
                             }
@@ -1087,5 +1127,22 @@ mod tests {
         assert_eq!(with_localboard_web_bypass(bare), bare);
         let mail = "mailto:dev@example.com";
         assert_eq!(with_localboard_web_bypass(mail), mail);
+    }
+
+    #[test]
+    fn splash_is_not_blocked_before_server_navigates_but_blocked_afterwards() {
+        let mut coord = DeepLinkCoordinator::default();
+        let splash = Url::parse("tauri://localhost/index.html").unwrap();
+        let server_home = Url::parse("http://127.0.0.1:4747/").unwrap();
+        let external = Url::parse("https://acme.atlassian.net/browse/VB-1").unwrap();
+
+        // Fast LOCALBOARD_READY arrives before WKWebView finishes loading the initial splash.
+        coord.set_ready(server_home.clone());
+        assert!(coord.should_allow_navigation(&splash));
+        assert!(!coord.should_allow_navigation(&external));
+
+        // Once the local server URL navigates, back-swipes to the splash are blocked.
+        assert!(coord.should_allow_navigation(&server_home));
+        assert!(!coord.should_allow_navigation(&splash));
     }
 }

@@ -1031,6 +1031,10 @@ test("Jira's remote links become link resources: a writable site takes Jira's se
     "link:https://new:New",
   ]);
   expect(withJiraLinks(local, undefined, true)).toBe(local);
+  // Jira's /remotelink endpoint carries no timestamp or author, so hydrated links must never fabricate `created`
+  // (which would otherwise render a fake "<me> linked ... · just now" row in Activity).
+  const hydrated = withJiraLinks(local, jira, true)?.find((r) => r.url === "https://new");
+  expect(hydrated?.created).toBeUndefined();
 });
 
 test("R1-D71: adding a URL the issue already has reports it instead of adding it again", async () => {

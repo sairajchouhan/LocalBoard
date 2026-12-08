@@ -884,9 +884,15 @@ export function ActivityPropertyRow({
   const anchor = `activity-${row.id}`;
   const highlight = useAnchorHighlight(anchor, ACTIVITY_HIGHLIGHT_MS);
   const { hash } = useLocationAnchor();
-  const targetsSubChange = !!hash && changes.some((e) => hash === `activity-change-${e.id}` || hash === `activity-${e.id}`);
+  const targetsSubChange = !!hash && row.chain.length > 0 && changes.some((e) => hash === `activity-change-${e.id}`);
   const [open, setOpen] = useState(false);
-  if (targetsSubChange && row.chain.length > 0 && !open) setOpen(true);
+  const [revealedHash, setRevealedHash] = useState<string | null>(null);
+  if (targetsSubChange && revealedHash !== hash) {
+    setRevealedHash(hash);
+    if (!open) setOpen(true);
+  } else if (!targetsSubChange && revealedHash !== null) {
+    setRevealedHash(null);
+  }
   const grouped = row.chain.length > 0;
   const text = <ActivityRowWords row={row} issue={issue} />;
   return (

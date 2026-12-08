@@ -202,7 +202,6 @@ export function withJiraLinks(
         url: l.url,
         title: l.title,
         updated: at,
-        created: at,
       })),
   ];
 }

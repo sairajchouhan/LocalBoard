@@ -1,0 +1,93 @@
+{
+  "$schema": "./node_modules/turbo/schema.json",
+  "ui": "stream",
+  "envMode": "strict",
+  "cacheDir": ".turbo/cache",
+  "globalDependencies": [
+    "package.json",
+    "tsconfig.json",
+    "bun-env.d.ts",
+    "bunfig.toml",
+    "bun.lock",
+    "patches/**"
+  ],
+  "globalPassThroughEnv": [
+    "HOME",
+    "TMPDIR",
+    "FORCE_COLOR",
+    "NO_COLOR"
+  ],
+  "tasks": {
+    "typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!release/**"
+      ],
+      "outputs": [],
+      "outputLogs": "new-only"
+    },
+    "@localboard/desktop#typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!release/**",
+        "$TURBO_ROOT$/scripts/licenses.ts",
+        "$TURBO_ROOT$/scripts/mock-update-server.ts"
+      ],
+      "outputs": [],
+      "outputLogs": "new-only"
+    },
+    "@localboard/web#typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!dist/**",
+        "!release/**",
+        "$TURBO_ROOT$/scripts/search-benchmark.ts",
+        "$TURBO_ROOT$/scripts/fixtures/search.ts"
+      ],
+      "outputs": [],
+      "outputLogs": "new-only"
+    },
+    "@localboard/web#build": {
+      "inputs": [
+        "src/**",
+        "package.json",
+        "$TURBO_ROOT$/build.ts",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "outputLogs": "new-only"
+    },
+    "@localboard/desktop#build": {
+      "inputs": [
+        "src/**",
+        "scripts/**",
+        "package.json",
+        "$TURBO_ROOT$/scripts/build-binary.ts",
+        "$TURBO_ROOT$/apps/server/src/**",
+        "$TURBO_ROOT$/apps/server/package.json",
+        "$TURBO_ROOT$/apps/web/src/**",
+        "$TURBO_ROOT$/apps/web/package.json",
+        "$TURBO_ROOT$/packages/*/src/**",
+        "$TURBO_ROOT$/packages/*/package.json"
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "outputLogs": "new-only"
+    }
+  }
+}

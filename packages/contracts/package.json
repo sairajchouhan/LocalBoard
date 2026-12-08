@@ -9,5 +9,8 @@
     "./desktop-bridge": "./src/desktop-bridge.ts",
     "./desktop-update": "./src/desktop-update.ts",
     "./readiness": "./src/readiness.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script src"
   }
 }

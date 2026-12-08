@@ -15,7 +15,8 @@
     "./state/outbox": "./src/state/outbox.ts"
   },
   "scripts": {
-    "build": "bun --cwd ../.. build.ts"
+    "build": "bun --cwd ../.. build.ts",
+    "typecheck": "bun check --no-script src"
   },
   "dependencies": {
     "@internationalized/date": "3.12.4",

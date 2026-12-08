@@ -16,6 +16,11 @@ asar: true
 extraResources:
   - from: dist/resources/localboard
     to: localboard
+  # Written into the stage by scripts/package.ts (scripts/licenses.ts and Electron's dist).
+  - from: dist/licenses/THIRD_PARTY_LICENSES.txt
+    to: THIRD_PARTY_LICENSES.txt
+  - from: dist/licenses/LICENSES.chromium.html
+    to: LICENSES.chromium.html
 npmRebuild: false
 mac:
   target:

@@ -1,7 +1,9 @@
 LocalBoard's desktop shell (app protocol, OS links, IPC, application menu, window
 state and recovery), bootstrap, development runner, server ownership lock, CLI
-installer (install.sh), desktop CLI shim and app activation, and the update,
-uninstall and service commands adapt code from pingdotgg/t3code@2306a1f2.
+installer (install.sh), desktop CLI shim and app activation, the update,
+uninstall and service commands, and the developer checks (check:changed, the
+staged pre-commit check and profile:startup) adapt code from
+pingdotgg/t3code@2306a1f2.
 
 MIT License
 

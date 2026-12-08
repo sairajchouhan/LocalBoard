@@ -139,11 +139,22 @@ function backendOptions() {
     const bun = process.env.LOCALBOARD_DESKTOP_BUN;
     const entry = process.env.LOCALBOARD_DESKTOP_SERVER_ENTRY;
     if (!bun || !entry || !isAbsolute(entry)) throw new Error("The desktop dev runner did not provide the Bun server entry.");
-    return { ...common, executable: bun, args: ["--no-env-file", entry] };
+    return { ...common, executable: bun, args: [...devBunFlags(), "--no-env-file", entry] };
   }
   const resources = app.isPackaged ? process.resourcesPath : join(shellDir(), "resources");
   const sidecar = process.platform === "win32" ? "localboard.exe" : "localboard";
   return { ...common, executable: join(resources, sidecar), args: [] };
+}
+
+/** Extra Bun flags the dev runner passes to the source sidecar (`bun run profile:startup` adds `--cpu-prof`). Dev only. */
+function devBunFlags(): string[] {
+  const raw = process.env.LOCALBOARD_DESKTOP_BUN_FLAGS;
+  if (!raw) return [];
+  const flags: unknown = JSON.parse(raw);
+  if (!Array.isArray(flags) || !flags.every((flag) => typeof flag === "string" && flag.startsWith("--"))) {
+    throw new Error("LOCALBOARD_DESKTOP_BUN_FLAGS must be a JSON array of Bun flags.");
+  }
+  return flags;
 }
 
 // --- Backend supervision (T3 DesktopBackendManager: restart 500 ms → 10 s) ---

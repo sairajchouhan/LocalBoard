@@ -21,10 +21,12 @@
     "react"
   ],
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "dev": "bun scripts/instance.ts dev",
     "dev:desktop": "bun scripts/dev-desktop.ts",
-    "build:desktop": "bun run --filter @localboard/desktop build",
+    "profile:startup": "bun --no-env-file scripts/profile-startup.ts",
+    "build:desktop": "TURBO_TELEMETRY_DISABLED=1 turbo run build --filter=@localboard/desktop",
     "dist:desktop": "bun --no-env-file apps/desktop/scripts/package.ts --dist",
     "smoke:desktop": "bun --no-env-file scripts/smoke-desktop-app.ts",
     "stage:release": "bun --no-env-file scripts/stage-release.ts",
@@ -33,9 +35,15 @@
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",
     "release": "bun scripts/release.ts",
-    "build": "bun run --filter @localboard/web build",
+    "build": "TURBO_TELEMETRY_DISABLED=1 turbo run build --filter=@localboard/web",
     "typecheck": "bun check",
+    "typecheck:packages": "TURBO_TELEMETRY_DISABLED=1 turbo run typecheck",
     "check:all": "bun scripts/check.ts",
+    "check:changed": "bun --no-env-file scripts/check-changed.ts",
+    "check:staged": "bun --no-env-file scripts/check-staged.ts",
+    "hooks:install": "bun --no-env-file scripts/install-hooks.ts",
+    "audit": "bun --no-env-file scripts/audit.ts",
+    "licenses": "bun --no-env-file scripts/licenses.ts",
     "setup": "bun scripts/instance.ts setup",
     "lint": "oxlint --deny-warnings --report-unused-disable-directives",
     "lint:fix": "oxlint --fix",
@@ -68,7 +76,8 @@
     "oxlint": "1.92.0",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "skills": "^1.9.0"
+    "skills": "^1.9.0",
+    "turbo": "2.11.14"
   },
   "peerDependencies": {
     "typescript": "^7"

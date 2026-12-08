@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { Arch, build, Platform, type Configuration } from "electron-builder";
 import { buildDesktopShell, type DesktopFlavor } from "./build";
 import { ensureElectron } from "./electron";
+import { writeLicenseReport } from "../../../scripts/licenses";
 import { publishConfig, releaseDecision } from "./release-channel";
 import { sidecarPath, verifySignatures } from "./sign";
 
@@ -70,12 +71,16 @@ export async function packageDesktop(options: {
   try {
     mkdirSync(join(stage, "dist", "resources"), { recursive: true });
     for (const file of ["main.cjs", "preload.cjs", "resources/localboard"]) copyFileSync(join(dist, file), join(stage, "dist", file));
+    // Notices for everything the package ships (scripts/licenses.ts) and Electron's own Chromium/Node credits.
+    const licenses = await writeLicenseReport(join(stage, "dist", "licenses"));
+    if (licenses.problems.length) throw new Error(`License problems in distributed packages: ${licenses.problems.join("; ")}.`);
     writeFileSync(join(stage, "package.json"), JSON.stringify({
       name: "localboard-desktop", productName, version, description: manifest.description,
       license: manifest.license, author: "LocalBoard", main: "dist/main.cjs",
     }, null, 2));
     const base = Bun.YAML.parse(readFileSync(join(desktop, "electron-builder.yml"), "utf8")) as Configuration;
     const electron = await ensureElectron();
+    copyFileSync(join(resolve(dirname(electron), "../../.."), "LICENSES.chromium.html"), join(stage, "dist", "licenses", "LICENSES.chromium.html"));
     const config: Configuration = {
       ...base,
       ...(test ? { appId: `${base.appId}.test`, productName, protocols: undefined } : {}),

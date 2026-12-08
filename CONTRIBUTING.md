@@ -50,6 +50,17 @@ All the fast checks at once (typecheck, lint, unit tests, and the TLA+ models wi
 bun run check:all
 ```
 
+Only what your branch touched (lint of the changed files, Turborepo-cached typecheck and build of the affected packages
+and their dependents, the tests beside or importing the changed modules, the models when a modelled file changed):
+
+```sh
+bun run check:changed          # against the merge base with origin/main; `HEAD` for uncommitted work only; --plan to preview
+bun run hooks:install          # optional git pre-commit hook that lints staged files (jj never runs git hooks)
+bun run audit                  # bun audit, failing only on packages the app actually ships
+bun run licenses               # dist/licenses/THIRD_PARTY_LICENSES.txt, packaged into the desktop app
+bun run profile:startup        # Bun sidecar + Electron CPU profiles and a Chromium trace under dist/profiles/<time>/
+```
+
 Formal sync & inbox protocol verification (requires Java 21+ and `tla2tools.jar`):
 
 ```sh

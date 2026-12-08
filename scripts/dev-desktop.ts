@@ -8,7 +8,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { appRootIdentity } from "@localboard/contracts/app-root";
 import { parseServerReadiness, READINESS_PATH } from "@localboard/contracts/readiness";
 import { DEFAULT_PORT, PORT_FALLBACKS } from "@localboard/server/config";
@@ -44,6 +44,40 @@ let restartTimer: ReturnType<typeof setTimeout> | undefined;
 let restartQueue = Promise.resolve();
 const expectedExits = new WeakSet<ChildProcess>();
 const watchers: FSWatcher[] = [];
+// `bun run profile:startup` (scripts/profile-startup.ts) sets these: an absolute directory outside the disposable root,
+// which shutdown() deletes, and how long to record.
+const profileDir = process.env.LOCALBOARD_STARTUP_PROFILE_DIR?.trim() || undefined;
+const profileSeconds = Number(process.env.LOCALBOARD_STARTUP_PROFILE_SECONDS) || 20;
+if (profileDir && !isAbsolute(profileDir)) throw new Error("LOCALBOARD_STARTUP_PROFILE_DIR must be an absolute path.");
+
+/** Chromium's startup trace of the shell (browser, renderer and GPU processes), written when the duration ends. */
+function profileArgs(): string[] {
+  if (!profileDir) return [];
+  return [
+    "--trace-startup=toplevel,electron,devtools.timeline,disabled-by-default-devtools.timeline,v8.execute," +
+      "disabled-by-default-v8.cpu_profiler,blink.user_timing,loading,navigation",
+    // Chromium writes Perfetto protobuf by default; JSON opens in DevTools and Perfetto alike.
+    "--trace-startup-format=json",
+    `--trace-startup-file=${join(profileDir, "electron", "trace.json")}`,
+    `--trace-startup-duration=${profileSeconds}`,
+  ];
+}
+
+/** Profiles Electron's main process (scripts/profile/electron-main.cjs) and the Bun sidecar (--cpu-prof). */
+function profileEnvironment(): Record<string, string> {
+  if (!profileDir) return {};
+  return {
+    LOCALBOARD_STARTUP_PROFILE_DIR: profileDir,
+    LOCALBOARD_STARTUP_PROFILE_SECONDS: String(profileSeconds),
+    NODE_OPTIONS: `--require=${join(repo, "scripts/profile/electron-main.cjs")}`,
+    LOCALBOARD_DESKTOP_BUN_FLAGS: JSON.stringify([
+      "--cpu-prof",
+      `--cpu-prof-dir=${join(profileDir, "server")}`,
+      "--cpu-prof-name=server.cpuprofile",
+      `--preload=${join(repo, "scripts/profile/bun-sidecar.ts")}`,
+    ]),
+  };
+}
 
 function forbiddenPort(candidate: number): boolean {
   return candidate === 6000 || (candidate >= DEFAULT_PORT && candidate <= DEFAULT_PORT + PORT_FALLBACKS);
@@ -111,7 +145,7 @@ function startApp(): void {
   if (debugPort && (!/^\d+$/.test(debugPort) || forbiddenPort(Number(debugPort)))) {
     throw new Error("LOCALBOARD_DEV_DEBUG_PORT must be a port number outside 4747's window and 6000.");
   }
-  const args = [...(debugPort ? [`--remote-debugging-port=${debugPort}`] : []), join(shellDir, "main.cjs")];
+  const args = [...(debugPort ? [`--remote-debugging-port=${debugPort}`] : []), ...profileArgs(), join(shellDir, "main.cjs")];
   const app = spawn(electronPath, args, { cwd: repo, env: childEnv, stdio: "inherit" });
   currentApp = app;
   currentStartedAt = Date.now();
@@ -225,6 +259,7 @@ async function main(): Promise<void> {
     // No GitHub pull-request source, and an empty GitHub CLI config, so the sidecar never asks for the developer's login.
     GITHUB_PR_SOURCES: "off",
     GH_CONFIG_DIR: join(root, "gh"),
+    ...profileEnvironment(),
   };
 
   console.log(`dev:desktop home=${home} port=${port}`);

@@ -7,7 +7,8 @@
     "build": "bun scripts/build.ts",
     "ensure:electron": "bun scripts/electron.ts",
     "package": "bun scripts/package.ts",
-    "dist": "bun scripts/package.ts --dist"
+    "dist": "bun scripts/package.ts --dist",
+    "typecheck": "bun check --no-script src scripts"
   },
   "devDependencies": {
     "@localboard/contracts": "workspace:*",

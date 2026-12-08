@@ -30,5 +30,8 @@
     "@localboard/contracts": "workspace:*",
     "@localboard/shared": "workspace:*",
     "@localboard/web": "workspace:*"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script src"
   }
 }

@@ -58,5 +58,8 @@
     "./view-model": "./src/view-model.ts",
     "./workspace-name": "./src/workspace-name.ts",
     "./write-transport": "./src/write-transport.ts"
+  },
+  "scripts": {
+    "typecheck": "bun check --no-script src"
   }
 }

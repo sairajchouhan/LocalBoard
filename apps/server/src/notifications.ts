@@ -108,9 +108,10 @@ const PULSE = `query InboxPulse($ari: String) {
   }
 }`;
 
-export function createNotifications({ auth, canWrite }: {
+export function createNotifications({ auth, canWrite, track }: {
   auth: () => JiraAuth;
   canWrite: () => boolean;
+  track?: (work: Promise<unknown>) => void;
 }) {
   let observeActivity: (events: NotificationObservation[]) => void = () => {};
   let observeGroup: (id: string, notes: readonly InboxNote[]) => void = () => {};
@@ -304,8 +305,9 @@ export function createNotifications({ auth, canWrite }: {
   }
   /** Warms the whole feed at startup and after it changes. Tabs asking for it share this read. */
   function refreshKept() {
-    void firstPage()
+    const refresh = firstPage()
       .catch((e) => console.error("[inbox] refresh", String(e).slice(0, 200)));
+    track?.(refresh);
   }
 
   /** Read or unread, per row: a row is a Jira notification group, so the whole group changes. */

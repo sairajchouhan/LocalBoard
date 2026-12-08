@@ -1,11 +1,16 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { defaultAppRoot, defaultCacheRoot, migrateLegacyMacOsRoots, parseEnvText, resolveInstancePaths } from "./env";
-import { listenerPort, parseCliArgs, serverIdentity } from "./index";
+import { parseCliArgs } from "./index";
+import { listenerPort } from "../launcher";
+import { serverIdentity } from "../server-ownership";
 import { DEFAULT_PORT } from "../config";
+import { appRootIdentity } from "@localboard/contracts/app-root";
+import { parseServerReadiness, READINESS_PATH, READINESS_PROTOCOL } from "@localboard/contracts/readiness";
+import { SERVER_VERSION } from "../version";
 
 describe("CLI env & instance paths", () => {
   test("uses one app root for durable data and a sibling cache root", () => {
@@ -281,13 +286,13 @@ test("source and installed launchers concurrently discover one existing owner wi
 
 test("simultaneous fresh source and CLI launches bind one server for the same home", async () => {
   const home = mkdtempSync(join(tmpdir(), "localboard-one-owner-"));
-  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-  const port = reservation.port; reservation.stop(true);
-  await Bun.write(join(home, "settings.json"), JSON.stringify({ port }));
-  const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", PORT: String(port) };
+  const reserves = [0, 0].map(() => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() }));
+  const [sourcePort, cliPort] = reserves.map((server) => server.port);
+  await Promise.all(reserves.map((server) => server.stop(true)));
+  const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file" };
   const children = [
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { ...env, NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe" }),
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home], { env, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { ...env, PORT: String(sourcePort), NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home, "--port", String(cliPort)], { env, stdout: "pipe", stderr: "pipe" }),
   ];
   const output = ["", ""];
   const readers = children.map(async (child, index) => {
@@ -296,12 +301,54 @@ test("simultaneous fresh source and CLI launches bind one server for the same ho
   try {
     for (let n = 0; n < 500 && !output.some(text => text.includes("already running")); n++) await Bun.sleep(10);
     expect(output.filter(text => text.includes("localboard on http://"))).toHaveLength(1);
-    expect(output.filter(text => text.includes(`already running on http://127.0.0.1:${port}`))).toHaveLength(1);
-    const profile = await (await fetch(`http://127.0.0.1:${port}/api/client`)).json();
-    expect(profile.needsSetup).toBe(true);
+    const ownerIndex = output.findIndex((line) => line.includes("localboard on http://"));
+    const origin = `http://127.0.0.1:${ownerIndex === 0 ? sourcePort : cliPort}`;
+    const unusedPort = ownerIndex === 0 ? cliPort : sourcePort;
+    expect(output.filter((line) => line.includes(`already running on ${origin}`))).toHaveLength(1);
+    expect(await (await fetch(`${origin}/api/client`)).json()).toMatchObject({ needsSetup: true });
+
+    const response = await fetch(`${origin}${READINESS_PATH}`);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    const readiness = parseServerReadiness(await response.json());
+    expect(readiness).toMatchObject({
+      protocol: READINESS_PROTOCOL,
+      url: origin,
+      appRootId: appRootIdentity(home),
+      version: SERVER_VERSION,
+      owner: { pid: children[ownerIndex]?.pid, kind: "cli" },
+    });
+    expect(parseServerReadiness({ ...readiness, protocol: READINESS_PROTOCOL + 1 })).toBeUndefined();
+    expect(parseServerReadiness({ ...readiness, url: "http://example.com:5000" })).toBeUndefined();
+
+    const alias = join(home, "alias");
+    symlinkSync(home, alias, "dir");
+    const attached = await runCli(alias, unusedPort!, "start", "--no-open");
+    expect(attached.exitCode).toBe(0);
+    expect(attached.stdout).toContain(`already running on ${origin}`);
+    const profiles = await (await fetch(`${origin}/api/profiles`)).json();
+    expect(profiles).toMatchObject({ serverId: serverIdentity(home), profiles: [{ id: "default" }] });
+    expect(await fetch(`http://127.0.0.1:${unusedPort}`).catch(() => undefined)).toBeUndefined();
   } finally {
     for (const child of children) { if (child.exitCode === null) child.kill(); await child.exited; }
     await Promise.all(readers);
     rmSync(home, { recursive: true, force: true });
   }
 }, 15000);
+
+test("a home held by a live owner blocks a fresh launch with no listener to attach to", async () => {
+  const home = mkdtempSync(join(tmpdir(), "localboard-held-owner-"));
+  const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+  const port = Number(reservation.url.port);
+  await reservation.stop(true);
+  const lock = new Database(join(home, "server-owner.sqlite"));
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+    const attempt = await runCli(home, port, "start", "--no-open");
+    expect(attempt.exitCode).toBe(1);
+    expect(attempt.stderr).toContain("already owns");
+    expect(await fetch(`http://127.0.0.1:${port}`).catch(() => undefined)).toBeUndefined();
+  } finally {
+    lock.close();
+    rmSync(home, { recursive: true, force: true });
+  }
+});

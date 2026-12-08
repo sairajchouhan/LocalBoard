@@ -40,14 +40,16 @@ import {
 } from "./sync-scheduler";
 
 import type { saveAddedBoard as saveBoard } from "./server-config";
+import type { ServerLifetime } from "./server-lifetime";
 
-export function createMirror({ configuration, jira, cacheFile, userFile, saveAddedBoard, unseenChanged }: {
+export function createMirror({ configuration, jira, cacheFile, userFile, saveAddedBoard, unseenChanged, lifetime }: {
   configuration: Configuration;
   jira: JiraRequest;
   cacheFile: string;
   userFile: string;
   saveAddedBoard: typeof saveBoard;
   unseenChanged: () => Promise<boolean>;
+  lifetime: ServerLifetime;
 }) {
   const BOARDS = [...configuration.boards];
   /** Set by `start`, from the site's fields. */
@@ -66,6 +68,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   const telemetry = createSyncTelemetry();
 
   const db = new Database(cacheFile, { create: true, strict: true });
+  lifetime.onDispose(() => db.close());
   // Every open tab re-reads the views when one changes; `notify` is defined below and only runs after a write.
   db.run("PRAGMA journal_mode = WAL");
   db.run("PRAGMA cache_size = -2000");
@@ -98,6 +101,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     githubOptions: { client: gitHubClient(() => gitHubToken()), ...gitHubConfiguration() },
     notify: () => notify(),
     onProbe: () => telemetry.recordJira("prProbe"),
+    track: lifetime.track,
   });
   const source = JSON.stringify({ site: configuration.site, email: configuration.email });
   if (getMeta("source") && getMeta("source") !== source)
@@ -106,6 +110,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     );
   setMeta("source", source);
   const userData = openUserData(userFile, cacheFile, db, (kind) => notify(kind), source);
+  lifetime.onDispose(() => userData.db.close());
   const views = userData.views;
   const ledger = userData.ledger;
   /** Saves an issue Jira returned, for the boards already holding it; never changes which boards those are. One no board holds
@@ -280,6 +285,11 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
 
   type Client = { issue?: string; active?: boolean; send: (event?: ServerEvent) => void };
   const live = { clients: new Set<Client>(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} };
+  lifetime.signal.addEventListener("abort", () => {
+    live.wake();
+    live.wakeInbox();
+    live.wakeOpen();
+  }, { once: true });
   const hasActiveClients = () => {
     for (const client of live.clients) if (client.active !== false) return true;
     return false;
@@ -296,6 +306,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   let lastActiveGoneAt = 0,
     lastClientGoneAt = 0;
   function sleepWakeable(ms: number, assign: (wake: () => void) => void) {
+    if (lifetime.signal.aborted) return Promise.resolve();
     return new Promise<void>((resolve) => {
       const done = () => {
         clearTimeout(timer);
@@ -372,7 +383,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   };
 
   async function loop() {
-    for (;;) {
+    while (!lifetime.signal.aborted) {
       const due = boardSchedule.due(BOARDS);
       const changed = await Promise.all(
         due.map(async (b) => {
@@ -388,7 +399,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       boardSchedule.record(due.map((b, i) => [b, changed[i]!] as const), hasActiveClients());
       if (anyChanged) notify();
       pullRequestMirror.poll(anyChanged);
-      void propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200)));
+      lifetime.track(propertyCache.enrich().catch((e) => console.error("[properties]", String(e).slice(0, 200))));
       await sleepWakeable(boardSchedule.msUntilNext(BOARDS), (wake) => {
         live.wake = wake;
       });
@@ -398,7 +409,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   /** Independent of board and PR syncs so slow board refreshes never delay live inbox updates or desktop pushes.
    *  When Jira's notification stream reports new activity, it also wakes the board/open-issue sync loops immediately. */
   async function watchInbox() {
-    for (;;) {
+    while (!lifetime.signal.aborted) {
       telemetry.recordJira("inbox");
       await unseenChanged().then(
         (moved) => {
@@ -428,7 +439,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
    *  whose sync reads it as fast), and `/remotelink` or full fields only when `updated` moved or the slower remote-link cadence
    *  elapsed. */
   async function watchOpenIssues() {
-    for (;;) {
+    while (!lifetime.signal.aborted) {
       const open = openIssueKeys();
       for (const key of openSeen.keys()) if (!open.has(key)) openSeen.delete(key);
       const due = openSchedule.due(open);
@@ -513,9 +524,9 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     forgetDroppedBoards();
     feed.configure();
     lastBroadcastRev = feed.revision();
-    void loop();
-    void watchOpenIssues();
-    void watchInbox();
+    lifetime.track(loop());
+    lifetime.track(watchOpenIssues());
+    lifetime.track(watchInbox());
   }
 
   /** Boards no longer configured (dropped from setup, or removed in the app last run) let go of their issues and memberships,
@@ -550,14 +561,14 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       // board's sync error, and the loop reads the board in full again.
       await new Promise<void>((added, failed) => {
         let shown = false;
-        fullSync(id, () => ((shown = true), added())).then(
+        lifetime.track(fullSync(id, () => ((shown = true), added())).then(
           () => notify(),
           (error) => {
             if (!shown) return failed(error);
             console.error(`[sync] board ${id}:`, String(error).slice(0, 300));
             recordSync(id, error);
           },
-        );
+        ));
       });
     } catch (error) {
       console.error(`[boards] add ${id}:`, String(error).slice(0, 300));
@@ -662,10 +673,10 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   const issue = async (key: string) => {
     if (!(await kept(key))) return undefined;
     const [row] = store.rowsByKeys([key]);
-    void children(key, row && JSON.parse(row.slim).level).then(
+    lifetime.track(children(key, row && JSON.parse(row.slim).level).then(
       (saved) => saved && notify(),
       (e) => console.error(`[sync] children of ${key}:`, String(e).slice(0, 200)),
-    );
+    ));
     return details.read(key);
   };
   /** Where the mirror last saw `key` in its workflow: the project and type that pick the workflow, and the status. */

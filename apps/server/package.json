@@ -13,6 +13,7 @@
     "./jira-issue-search": "./src/jira-issue-search.ts",
     "./jira-problem": "./src/jira-problem.ts",
     "./jira-writes": "./src/jira-writes.ts",
+    "./launcher": "./src/launcher.ts",
     "./link-preview": "./src/link-preview.ts",
     "./notification-activity": "./src/notification-activity.ts",
     "./runtime-routes": "./src/runtime-routes.ts",
@@ -26,6 +27,7 @@
     "./write-ledger": "./src/write-ledger.ts"
   },
   "dependencies": {
+    "@localboard/contracts": "workspace:*",
     "@localboard/shared": "workspace:*",
     "@localboard/web": "workspace:*"
   }

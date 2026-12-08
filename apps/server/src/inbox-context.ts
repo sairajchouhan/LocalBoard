@@ -11,6 +11,7 @@ import { createConfluenceContextService, type ConfluenceRead } from "./confluenc
 import type { InboxEnrichmentStore } from "./inbox-enrichment-store";
 
 export type InboxContextDeps = {
+  track?: (work: Promise<unknown>) => void;
   read: ConfluenceRead;
   clientInfo: () => Promise<{ user: { id: string; name: string } }>;
   store?: InboxEnrichmentStore;
@@ -224,7 +225,10 @@ export function createInboxContextService(deps: InboxContextDeps) {
         }
       }
     };
-    for (let i = 0; i < Math.min(3, queue.length); i++) void worker();
+    for (let i = 0; i < Math.min(3, queue.length); i++) {
+      const work = worker();
+      deps.track?.(work);
+    }
   }
 
   /** Synchronously attaches cached SQLite enrichments to an InboxFeed and queues background warming for uncached rows. */

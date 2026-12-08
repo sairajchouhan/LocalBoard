@@ -147,3 +147,66 @@ describe("canonical origin", () => {
     expect((await direct.json()) as { profiles: unknown[] }).toHaveProperty("profiles");
   }, 30_000);
 });
+
+test("stopping a configured server keeps ownership until in-flight mirror work finishes", async () => {
+  const home = tempHome();
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", `
+    import { startServer } from ${JSON.stringify(join(import.meta.dir, "start.ts"))};
+    import { ServerAlreadyRunningError } from ${JSON.stringify(join(import.meta.dir, "server-ownership.ts"))};
+
+    const entered = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    globalThis.fetch = async (input) => {
+      const { pathname } = new URL(input);
+      if (pathname === "/rest/api/3/status") {
+        entered.resolve();
+        await release.promise;
+        return Response.json([]);
+      }
+      if (pathname === "/rest/api/3/field") return Response.json([]);
+      if (pathname === "/rest/agile/1.0/board/1/configuration") {
+        return Response.json({ name: "Fixture", columnConfig: { columns: [] } });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const server = await startServer({ port: 0 });
+    await entered.promise;
+    const stopping = server.stop(true);
+    const held = await startServer({ port: 0 }).then(
+      () => false,
+      error => error instanceof ServerAlreadyRunningError,
+    );
+    if (!held) throw new Error("Another server started before mirror work drained.");
+
+    release.resolve();
+    await stopping;
+    const next = await startServer({ port: 0, ownerKind: "desktop" });
+    if (next.readiness.owner.id === server.readiness.owner.id) throw new Error("Owner ID was reused.");
+    console.log("RESTARTED " + next.readiness.owner.kind);
+    await next.stop(true);
+  `], {
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      LOCALBOARD_HOME: home,
+      LOCALBOARD_CREDENTIAL_STORE: "file",
+      NODE_ENV: "production",
+      JIRA_URL: "https://fixture.example.test",
+      JIRA_EMAIL: "fixture@example.test",
+      JIRA_TOKEN: "fixture-token",
+      JIRA_BOARDS: "1",
+      JIRA_WRITES: "off",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  children.push(child);
+  const [exit, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  expect({ exit, stderr }).toMatchObject({ exit: 0 });
+  expect(stdout).toContain("RESTARTED desktop");
+}, 10_000);

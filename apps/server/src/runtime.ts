@@ -16,14 +16,19 @@ import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-rou
 import { connectJiraAccount } from "./setup-service";
 import { TOKEN_PAGE } from "./jira-problem";
 import { tripLog } from "./trip-log";
+import type { ServerLifetime } from "./server-lifetime";
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
-export async function startRuntime(profile: ServerProfile, getServer: () => Server<undefined>) {
+export async function startRuntime(
+  profile: ServerProfile,
+  getServer: () => Server<undefined>,
+  lifetime: ServerLifetime,
+) {
   const configuration = profile.configuration();
   const auth = () => profile.configuration();
   const canWrite = () => profile.writable(configuration.site);
   const jira = createJiraClient(auth, canWrite);
-  const inbox = createNotifications({ auth, canWrite });
+  const inbox = createNotifications({ auth, canWrite, track: lifetime.track });
   const mirror = createMirror({
     configuration,
     jira,
@@ -31,6 +36,7 @@ export async function startRuntime(profile: ServerProfile, getServer: () => Serv
     userFile: profile.userFile,
     saveAddedBoard: profile.saveAddedBoard,
     unseenChanged: inbox.unseenChanged,
+    lifetime,
   });
   const { applyOps, uploadAttachment } = createJiraWrites({
     jira,
@@ -66,9 +72,10 @@ export async function startRuntime(profile: ServerProfile, getServer: () => Serv
     issueDetail: mirror.issue,
     issueHistory: mirror.history,
     issuePullRequests: mirror.pullRequests,
+    track: lifetime.track,
   });
   // Warm SQLite row enrichments once the server's initial kept inbox page lands, so first paint has zero click-shift.
-  void inbox.firstPage().then((page) => inboxContext.warmInBackground(page.items)).catch(() => {});
+  lifetime.track(inbox.firstPage().then((page) => inboxContext.warmInBackground(page.items)).catch(() => {}));
 
   return createRuntimeRoutes({
     index,
@@ -102,6 +109,7 @@ export async function startRuntime(profile: ServerProfile, getServer: () => Serv
     userData: mirror.userData,
     writeDb: mirror.userData.db,
     writeScope: JSON.stringify({ site: configuration.site, email: configuration.email }),
+    onStop: lifetime.onStop,
     boards: {
       list: mirror.boards,
       add: mirror.addBoard,

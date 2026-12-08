@@ -27,10 +27,11 @@ type PullRequestMirrorOptions = {
   githubOptions: GitHubOptions;
   notify: () => void;
   onProbe?: () => void;
+  track?: (work: Promise<unknown>) => void;
 };
 
 export function createPullRequestMirror({
-  db, store, jira, projectIssue, meta, githubOptions, notify, onProbe, policy = SYNC_POLICY,
+  db, store, jira, projectIssue, meta, githubOptions, notify, onProbe, track, policy = SYNC_POLICY,
   cadence = () => ({ prProbeMs: policy.prProbeMs.active, githubPollMs: policy.githubPollMs.active }),
 }: PullRequestMirrorOptions) {
   /** Which issues have pull requests, by Jira's development index; the Development field each issue carries lags it. */
@@ -159,7 +160,7 @@ export function createPullRequestMirror({
     if (!due.length) return void (numbersIdleSince = now);
     numbersIdleSince = 0;
     numbersBusy = true;
-    void (async () => {
+    const read = (async () => {
       for (const { key, jira: at } of due) {
         try {
           prNumbers.set(key, at, singlePullRequestNumber(await readPullRequests(jira, key)));
@@ -172,6 +173,7 @@ export function createPullRequestMirror({
       }
       if (reprojectPullRequests(store.rowsByKeys(due.map((d) => d.key)))) notify();
     })().finally(() => (numbersBusy = false));
+    track?.(read);
   }
 
   /** Max manually linked GitHub PRs refreshed per background GitHub poll. */
@@ -226,7 +228,7 @@ export function createPullRequestMirror({
     if (githubBusy || Date.now() - githubPolled < cadence().githubPollMs) return;
     githubBusy = true;
     githubPolled = Date.now();
-    void github
+    const read = github
       .refresh()
       .then(async (keys) => {
         githubError = "";
@@ -241,6 +243,7 @@ export function createPullRequestMirror({
         githubError = message;
       })
       .finally(() => (githubBusy = false));
+    track?.(read);
   }
 
   /** The issue's pull requests from Jira's development panel, GitHub, and manually linked PR remote links, one per URL, read when

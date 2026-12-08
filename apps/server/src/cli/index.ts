@@ -1,13 +1,12 @@
-import { Database } from "bun:sqlite";
-import { existsSync, mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
-import pkg from "../../../../package.json";
 import { migrateLegacyMacOsRoots, readSavedPort, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, portNumber } from "../config";
 import { credentialsLocation } from "../credentials";
 import { isValidInstanceName } from "../instance-files";
+import { canonicalOrigin } from "../canonical-origin";
+import { discoverServer, profileURL, startOrDiscover } from "../launcher";
+import { SERVER_VERSION } from "../version";
 
-export const CLI_VERSION = pkg.version;
+export const CLI_VERSION = SERVER_VERSION;
 
 export type CliCommand = "start" | "status" | "open" | "help" | "version";
 
@@ -18,11 +17,6 @@ export type ParsedCli = {
   home?: string;
   noOpen: boolean;
 };
-
-type Profile = { id: string; label: string };
-type ProbeResult =
-  | { status: "running"; port: number; profiles: Profile[] }
-  | { status: "other" | "down"; port: number };
 
 const COMMANDS: readonly CliCommand[] = ["start", "status", "open", "help", "version"];
 
@@ -115,51 +109,10 @@ function resolvePort(parsed: ParsedCli, instanceDir: string): number {
   return explicitPort(parsed) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
 }
 
-function serverURL(port: number) {
-  return `http://127.0.0.1:${port}`;
-}
-
-/** Identifies this app root to a server and in listener.sqlite, so two roots never attach to each other. */
-export const serverIdentity = (appRoot: string) => String(Bun.hash(resolve(appRoot)));
-
-function isProfile(value: unknown): value is Profile {
-  return typeof value === "object" && value !== null &&
-    "id" in value && typeof value.id === "string" && isValidInstanceName(value.id) &&
-    "label" in value && typeof value.label === "string";
-}
-
-/** The discovery response identifies the app home independently of any profile's setup or sync state. */
-export async function probeServer(port: number, instanceDir: string): Promise<ProbeResult> {
-  let response: Response;
-  try {
-    response = await fetch(`${serverURL(port)}/api/profiles`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(1500),
-    });
-  } catch (error) {
-    return { status: error instanceof Error && error.name === "TimeoutError" ? "other" : "down", port };
-  }
-  const data: unknown = response.ok ? await response.json().catch(() => null) : null;
-  if (typeof data === "object" && data !== null &&
-    "serverId" in data && data.serverId === serverIdentity(instanceDir) &&
-    "profiles" in data && Array.isArray(data.profiles) && data.profiles.every(isProfile)) {
-    return { status: "running", port, profiles: data.profiles };
-  }
-  return { status: "other", port };
-}
-
-function profileURL(probe: Extract<ProbeResult, { status: "running" }>, id: string): string {
-  if (!probe.profiles.some((profile) => profile.id === id)) {
-    const available = probe.profiles.map((profile) => profile.id).join(", ");
-    throw new Error(`Profile "${id}" does not exist. Available profiles: ${available || "none"}.`);
-  }
-  return `${serverURL(probe.port)}${id === "default" ? "" : `/p/${encodeURIComponent(id)}`}`;
-}
-
 async function describeProfile(port: number, id: string, url: string): Promise<string> {
   const prefix = id === "default" ? "/api" : `/api/p/${encodeURIComponent(id)}`;
   try {
-    const response = await fetch(`${serverURL(port)}${prefix}/client`, {
+    const response = await fetch(`${canonicalOrigin(port)}${prefix}/client`, {
       redirect: "manual",
       signal: AbortSignal.timeout(1500),
     });
@@ -181,41 +134,6 @@ async function describeProfile(port: number, id: string, url: string): Promise<s
   return "running (profile unavailable)";
 }
 
-/** The last listener this app root recorded. A database with only the old `user_version` record counts as empty. */
-export function listenerPort(db: Database): number | undefined {
-  try {
-    const row = db
-      .query<{ port: number }, []>(
-        "SELECT port FROM listener ORDER BY started_at DESC, rowid DESC LIMIT 1",
-      )
-      .get();
-    return portNumber(row?.port);
-  } catch {
-    return undefined;
-  }
-}
-
-function recordListener(db: Database, appRoot: string, port: number): void {
-  db.exec(
-    "CREATE TABLE IF NOT EXISTS listener (port INTEGER NOT NULL, pid INTEGER NOT NULL, server_id TEXT NOT NULL, started_at INTEGER NOT NULL)",
-  );
-  db.exec("DELETE FROM listener");
-  db.query("INSERT INTO listener (port, pid, server_id, started_at) VALUES (?, ?, ?, ?)").run(
-    port,
-    process.pid,
-    serverIdentity(appRoot),
-    Date.now(),
-  );
-}
-
-async function discoverServer(instanceDir: string, port: number, registeredPort: number | undefined) {
-  if (registeredPort && registeredPort !== port) {
-    const existing = await probeServer(registeredPort, instanceDir);
-    if (existing.status === "running") return existing;
-  }
-  return probeServer(port, instanceDir);
-}
-
 function openBrowser(url: string) {
   const cmd =
     process.platform === "darwin"
@@ -227,50 +145,6 @@ function openBrowser(url: string) {
   try {
     Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" }).unref();
   } catch {}
-}
-
-export async function startOrDiscover({ paths, port, fallback, profileId, development = false }: {
-  paths: ReturnType<typeof resolveInstancePaths>;
-  port: number;
-  fallback: boolean;
-  profileId: string;
-  development?: boolean;
-}) {
-  const root = paths.appRoot;
-  mkdirSync(root, { recursive: true });
-  using listener = new Database(join(root, "listener.sqlite"));
-  // Serialize discovery and binding across CLI launches, even with different port flags.
-  listener.exec("PRAGMA busy_timeout = 30000");
-  listener.exec("BEGIN IMMEDIATE");
-
-  const existing = await discoverServer(root, port, listenerPort(listener));
-  if (existing.status === "running") {
-    return { url: profileURL(existing, profileId), started: false };
-  }
-  if (existing.status === "other" && !fallback) {
-    throw new Error(`Port ${port} is already in use by another process. Choose another port with --port.`);
-  }
-
-  mkdirSync(paths.cacheDir, { recursive: true });
-  process.env.LOCALBOARD_HOME = root;
-  process.env.PORT = String(port);
-  process.env.NODE_ENV = development ? "development" : "production";
-  if (!process.env.JIRA_CACHE) process.env.JIRA_CACHE = paths.cacheFile;
-  if (!process.env.JIRA_TRIPS) process.env.JIRA_TRIPS = paths.tripsFile;
-
-  const { startServer } = await import("../start");
-  const server = await startServer({ port, fallback });
-  try {
-    const probe = await probeServer(server.port ?? port, root);
-    if (probe.status !== "running") throw new Error(`Could not verify the LocalBoard server at ${server.url.origin}.`);
-    const url = profileURL(probe, profileId);
-    recordListener(listener, root, probe.port);
-    listener.exec("COMMIT");
-    return { url, started: true };
-  } catch (error) {
-    await server.stop(true);
-    throw error;
-  }
 }
 
 async function main() {
@@ -290,8 +164,8 @@ async function main() {
 
   if (parsed.command === "start") {
     const fallback = explicitPort(parsed) === undefined;
-    const { url, started } = await startOrDiscover({ paths, port, fallback, profileId: parsed.instance });
-    if (started) {
+    const { url, kind } = await startOrDiscover({ paths, port, fallback, profileId: parsed.instance });
+    if (kind === "owned") {
       console.log(`Config: ${paths.instanceDir}`);
       console.log(`Cache:  ${paths.cacheDir}`);
     } else {
@@ -301,10 +175,8 @@ async function main() {
     return;
   }
 
-  const listenerPath = join(paths.appRoot, "listener.sqlite");
-  using listener = existsSync(listenerPath) ? new Database(listenerPath, { readonly: true }) : undefined;
-  const existing = await discoverServer(paths.appRoot, port, listener && listenerPort(listener));
-  const url = existing.status === "running" ? profileURL(existing, parsed.instance) : serverURL(port);
+  const existing = await discoverServer(paths.appRoot, port);
+  const url = existing.status === "running" ? profileURL(existing, parsed.instance) : canonicalOrigin(port);
 
   if (parsed.command === "open") {
     if (existing.status === "other") {

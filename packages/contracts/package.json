@@ -1,0 +1,9 @@
+{
+  "name": "@localboard/contracts",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./app-root": "./src/app-root.ts",
+    "./readiness": "./src/readiness.ts"
+  }
+}

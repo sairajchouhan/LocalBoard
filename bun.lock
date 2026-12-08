@@ -5,6 +5,7 @@
     "": {
       "name": "bun-react-template",
       "dependencies": {
+        "@localboard/contracts": "workspace:*",
         "@localboard/server": "workspace:*",
         "@localboard/shared": "workspace:*",
         "@localboard/web": "workspace:*",
@@ -27,6 +28,7 @@
     "apps/server": {
       "name": "@localboard/server",
       "dependencies": {
+        "@localboard/contracts": "workspace:*",
         "@localboard/shared": "workspace:*",
         "@localboard/web": "workspace:*",
       },
@@ -67,6 +69,9 @@
         "fake-indexeddb": "^6.2.7",
       },
     },
+    "packages/contracts": {
+      "name": "@localboard/contracts",
+    },
     "packages/shared": {
       "name": "@localboard/shared",
     },
@@ -89,6 +94,8 @@
     "@internationalized/string": ["@internationalized/string@3.2.10", "", { "dependencies": { "@swc/helpers": "^0.5.0" } }, "sha512-PDx6//vHSpRnHfxqMqto11zQvhsaU74O3mKv2F/0eicGZcl9NLjQmGlbHz/LsJh5tLKp4A4L7ZVTzN1/MmMTvA=="],
 
     "@isaacs/fs-minipass": ["@isaacs/fs-minipass@4.0.1", "", { "dependencies": { "minipass": "^7.0.4" } }, "sha512-wgm9Ehl2jpeqP3zw/7mo3kRHFp5MEDhqAdwy1fTGkHAwnkGOVsgpvQhL8B5n1qlb01jV3n/bI0ZfZp5lWA1k4w=="],
+
+    "@localboard/contracts": ["@localboard/contracts@workspace:packages/contracts"],
 
     "@localboard/server": ["@localboard/server@workspace:apps/server"],
 

@@ -1,10 +1,14 @@
 import { serve, type Server, type Serve } from "bun";
+import { randomUUID } from "node:crypto";
+import { mkdirSync } from "node:fs";
 import { mkdir, readdir } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { migrateLegacyMacOsRoots } from "./cli/env";
 import index from "@localboard/web/index.html";
 import { localNavigationOnly, localOnly } from "@localboard/shared/local-request";
-import { canonicalRedirect, withCanonicalHost } from "./canonical-origin";
+import { appRootIdentity } from "@localboard/contracts/app-root";
+import { READINESS_PATH, READINESS_PROTOCOL, type ServerOwnerKind, type ServerReadiness } from "@localboard/contracts/readiness";
+import { canonicalOrigin, canonicalRedirect, withCanonicalHost } from "./canonical-origin";
 import { portCandidates } from "./config";
 import { configuredPort, instanceHome, loadLocalSettingsFromDisk, savePortSetting } from "./server-config";
 import { profileDirectories } from "./instance-files";
@@ -13,21 +17,53 @@ import { resolveOpenLink } from "./open-link";
 import { connectJiraAccount, searchSetupBoards, verifySetupBoards } from "./setup-service";
 import { createSetupRoutes } from "./setup-routes";
 import { startRuntime } from "./runtime";
+import { acquireServerOwnership, serverIdentity } from "./server-ownership";
+import { createServerLifetime, type ServerLifetime } from "./server-lifetime";
+import { SERVER_VERSION } from "./version";
 
 const validProfileId = /^[a-z0-9][a-z0-9-]{0,59}$/;
 const missingApi = localOnly(() => new Response("Unknown LocalBoard API or profile", { status: 404 }));
 
-/** Starts the server. `fallback` walks the fixed port window when the preferred port is taken by another process. */
-export async function startServer(
-  options: { port?: number; fallback?: boolean } = {},
-): Promise<Server<undefined>> {
+type StartOptions = { port?: number; fallback?: boolean; ownerKind?: ServerOwnerKind };
+
+/** Starts the server with exclusive ownership of its app root. */
+export async function startServer(options: StartOptions = {}) {
   if (!process.env.LOCALBOARD_HOME) migrateLegacyMacOsRoots();
   const home = instanceHome();
+  mkdirSync(home, { recursive: true });
+  const lock = acquireServerOwnership(home);
+  const lifetime = createServerLifetime();
+  try {
+    const server = await serveProfiles(home, options, lifetime);
+    const stopHttp = server.stop.bind(server);
+    let stopping: Promise<void> | undefined;
+    server.stop = (closeActiveConnections) => stopping ??= (async () => {
+      await stopHttp(closeActiveConnections);
+      try {
+        await lifetime.stop();
+      } finally {
+        lock.close();
+      }
+    })();
+    return server;
+  } catch (error) {
+    try {
+      await lifetime.stop();
+    } finally {
+      lock.close();
+    }
+    throw error;
+  }
+}
+
+async function serveProfiles(home: string, options: StartOptions, lifetime: ServerLifetime) {
   loadLocalSettingsFromDisk();
   // The default profile's cache may point elsewhere (the CLI's platform cache root); named profiles live beside it.
   const cacheRoot = process.env.JIRA_CACHE ? dirname(resolve(process.env.JIRA_CACHE)) : home;
   const profileRoot = join(home, "profiles");
-  const serverId = String(Bun.hash(resolve(home)));
+  const serverId = serverIdentity(home);
+  const appRootId = appRootIdentity(home);
+  const owner: ServerReadiness["owner"] = { id: randomUUID(), pid: process.pid, kind: options.ownerKind ?? "cli" };
   const profileEnv = {
     NODE_ENV: process.env.NODE_ENV,
     JIRA_WRITES: process.env.JIRA_WRITES === "off" ? "off" : undefined,
@@ -37,6 +73,14 @@ export async function startServer(
   const profileRoutes = new Map<string, Routes>();
   let server: Server<undefined>;
   let activePort = options.port ?? configuredPort();
+
+  const readiness = (): ServerReadiness => ({
+    protocol: READINESS_PROTOCOL,
+    url: canonicalOrigin(activePort),
+    appRootId,
+    version: SERVER_VERSION,
+    owner,
+  });
 
   const routes = (): Serve.Routes<undefined, string> => {
     const all = {
@@ -48,6 +92,9 @@ export async function startServer(
             [...profiles.values()].map((profile) => ({ id: profile.id, site: profile.defaults().site })),
           ),
         ),
+      },
+      [READINESS_PATH]: {
+        GET: localOnly(() => Response.json(readiness(), { headers: { "Cache-Control": "no-store" } })),
       },
       "/api/*": missingApi,
       "/api/profiles": {
@@ -67,7 +114,7 @@ export async function startServer(
         }
       }
     }
-    return withCanonicalHost(all, () => activePort);
+    return withCanonicalHost(all, () => activePort, lifetime.track);
   };
 
   const install = async (profile: ServerProfile) => {
@@ -82,7 +129,7 @@ export async function startServer(
       verifyBoards: verifySetupBoards,
       saveSetup: profile.saveSetup,
       reloadRuntime: async () => {
-        profileRoutes.set(profile.id, await startRuntime(profile, () => server));
+        profileRoutes.set(profile.id, await startRuntime(profile, () => server, lifetime));
         server.reload({ routes: routes() });
       },
     });
@@ -91,7 +138,7 @@ export async function startServer(
       return;
     }
     try {
-      profileRoutes.set(profile.id, await startRuntime(profile, () => server));
+      profileRoutes.set(profile.id, await startRuntime(profile, () => server, lifetime));
     } catch (error) {
       console.error(`[profile ${profile.id}] Could not start`, error);
       profileRoutes.set(profile.id, {
@@ -198,9 +245,14 @@ export async function startServer(
   };
 
   // An explicit --port/PORT is for this run only; the default and fallback choices are remembered.
-  if (fallback) await savePortSetting(listeningPort);
-  console.log(`localboard on ${server.url}`);
-  return server;
+  try {
+    if (fallback) await savePortSetting(listeningPort);
+    console.log(`localboard on ${server.url}`);
+    return Object.assign(server, { readiness: readiness() });
+  } catch (error) {
+    await server.stop(true);
+    throw error;
+  }
 }
 
 function isAddressInUse(error: unknown): boolean {

@@ -47,6 +47,7 @@
     "import": "bun scripts/import.ts"
   },
   "dependencies": {
+    "@localboard/contracts": "workspace:*",
     "@localboard/server": "workspace:*",
     "@localboard/shared": "workspace:*",
     "@localboard/web": "workspace:*",

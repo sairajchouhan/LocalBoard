@@ -155,6 +155,7 @@ export type RuntimeRoutesDeps<Index> = {
   };
   writeDb: Database;
   writeScope: string;
+  onStop?: (stop: () => Promise<void>) => void;
   userData?: { handle: (req: Request, namespace: string) => Promise<Response> };
   boards: {
     list: () => Board[];
@@ -228,6 +229,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         identify: deps.issues.media.identify, readIssueAttachments: deps.issues.readIssueAttachments });
     } catch (error) { return deps.issues.uploadFailure(error); }
   } });
+  deps.onStop?.(journal.stop);
   const accepted = (id: string) => Response.json(journal.status(id) ?? { id }, { status: 202, headers: { "X-Localboard-Write": id, "Cache-Control": "no-store" } });
   const writeId = (req: Request) => req.headers.get("X-Localboard-Write-Id") ?? crypto.randomUUID();
   const submit = async (req: Request, id: string, input: Parameters<typeof journal.submit>[1], bytes?: Uint8Array) => {

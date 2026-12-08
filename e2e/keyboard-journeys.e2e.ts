@@ -246,3 +246,36 @@ test("Clicking empty board column space blurs an unrelated focused top-bar contr
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
 });
+
+test("Clicking a column Add new issue button and closing the modal does not focus a card in that column", async ({ page, app }) => {
+  await app.seed();
+  const todoGrid = page.getByRole("grid", { name: "Todo" });
+  const test1Card = todoGrid.getByRole("row", { name: "TEST-1 Rich browser fixture", exact: true });
+  await expect(test1Card).toBeVisible();
+
+  const addBtn = todoGrid.getByRole("button", { name: "Add new issue" });
+  await expect(addBtn).toBeAttached();
+
+  // 1. Click "+" and dismiss with Escape: no card in the column should gain focus/selection.
+  await addBtn.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(0);
+
+  // 2. Click "+" and dismiss via Close (×): still no card focused/selected.
+  await addBtn.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(0);
+
+  // 3. One step past the transition: j -> Enter focuses a single card and opens it cleanly.
+  await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
+});

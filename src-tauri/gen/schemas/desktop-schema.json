@@ -555,16 +555,52 @@
       "description": "Permission identifier",
       "oneOf": [
         {
+          "description": "Enables the desktop_check_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-check-update",
+          "markdownDescription": "Enables the desktop_check_update command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_install_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-install-update",
+          "markdownDescription": "Enables the desktop_install_update command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_notify command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-notify",
           "markdownDescription": "Enables the desktop_notify command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_update_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-update-status",
+          "markdownDescription": "Enables the desktop_update_status command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_check_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-check-update",
+          "markdownDescription": "Denies the desktop_check_update command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_install_update command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-install-update",
+          "markdownDescription": "Denies the desktop_install_update command without any pre-configured scope."
+        },
+        {
           "description": "Denies the desktop_notify command without any pre-configured scope.",
           "type": "string",
           "const": "deny-desktop-notify",
           "markdownDescription": "Denies the desktop_notify command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_update_status command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-update-status",
+          "markdownDescription": "Denies the desktop_update_status command without any pre-configured scope."
         },
         {
           "description": "Default core plugins set.\n#### This default permission set includes:\n\n- `core:path:default`\n- `core:event:default`\n- `core:window:default`\n- `core:webview:default`\n- `core:app:default`\n- `core:image:default`\n- `core:resources:default`\n- `core:menu:default`\n- `core:tray:default`",

@@ -298,7 +298,15 @@ function WindowRoot({ collection, persistedKeys, renderDropIndicator }: RootProp
       })}
       {tail > 0 && <Spacer height={tail} />}
       {w.footer != null && (
-        <div role="row" className="ui-virtual-footer">
+        // The footer (e.g. column "+" button) sits inside GridList for drop geometry, not as a collection item;
+        // stop synthetic onFocus bubbling (Chromium/keyboard Tab) and mousedown focus-to-grid-ancestor (WebKit)
+        // so React Aria's useSelectableCollection does not hijack focus onto row 0.
+        <div
+          role="row"
+          className="ui-virtual-footer"
+          onFocus={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.preventDefault()}
+        >
           <div role="gridcell">{w.footer}</div>
         </div>
       )}

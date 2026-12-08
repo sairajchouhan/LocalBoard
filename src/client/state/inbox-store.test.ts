@@ -262,3 +262,58 @@ test("a later reminder on the same issue takes the row's place, unread, without 
   expect(store.addReminder(old)).toBe(false);
   expect(rows()[0]!.head).toBe(next.head);
 });
+
+test("focus-aware read delay skips marking read while unfocused and marks once window regains focus", async () => {
+  const sent: object[] = [];
+  let hasFocus = false;
+  let scheduled: (() => void) | undefined;
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const initialFeed: Feed = {
+    unseen: 0,
+    items: [row(1, true)],
+    more: false,
+    unread: [{ id: "group-1", head: "head-1" }],
+    writable: true,
+  };
+  queryClient.setQueryData<InfiniteData<Feed, string>>(["inbox", "all"], { pages: [initialFeed], pageParams: [""] });
+  const store = createInboxStore({
+    queryClient,
+    scope: () => "test",
+    get: () => ({ issues: new Map() }) as never,
+    set: () => {},
+    ui: { send: () => {} } as never,
+    statusOf: () => undefined,
+    read: (_n, fallback) => fallback,
+    save: () => {},
+    send: async (body) => {
+      sent.push(body);
+      return null;
+    },
+    fetchPage: async () => initialFeed,
+    openRow: () => {},
+    clearSelection: () => {},
+    confirm: async () => true,
+    shown: () => true,
+    fullPage: () => false,
+    focused: () => hasFocus,
+    later: (fn) => {
+      scheduled = fn;
+      return () => {
+        scheduled = undefined;
+      };
+    },
+  });
+
+  // Unfocused window: selecting the unread row does not schedule or send a read mark.
+  store.selectRow(initialFeed.items[0]);
+  expect(scheduled).toBeUndefined();
+  expect(sent).toEqual([]);
+
+  // Regaining OS focus arms the delayed read and marks the open row read once it fires.
+  hasFocus = true;
+  store.onWindowFocus();
+  expect(scheduled).toBeDefined();
+  scheduled!();
+  await Bun.sleep(1);
+  expect(sent).toEqual([{ action: "read", groups: ["group-1"] }]);
+});

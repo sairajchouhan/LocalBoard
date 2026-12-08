@@ -542,6 +542,11 @@ function InboxDisplayOptions({ close }: { close: () => void }) {
           onChange={() => changeView({ showSnoozed: !v.showSnoozed })}
         />
         <Toggle
+          label="Show read"
+          value={!v.unreadOnly}
+          onChange={() => changeView({ unreadOnly: !v.unreadOnly })}
+        />
+        <Toggle
           label="Show unread first"
           value={v.unreadFirst}
           onChange={() => changeView({ unreadFirst: !v.unreadFirst })}

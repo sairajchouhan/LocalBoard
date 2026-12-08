@@ -151,6 +151,8 @@ type Props<E extends TimelineEvent = TimelineEvent> = {
   trackEdit?: (id: string, body: AdfDocument | null) => void;
   /** The account's "Send comments on…" preference: Enter (rather than ⌘/Ctrl+Enter) submits a comment. */
   submitOnEnter?: boolean;
+  /** External request to open a comment for inline editing (e.g. ArrowUp from an empty composer, Linear's `onEditPreviousComment`). */
+  editRequest?: { commentId: string; seq: number } | null;
 };
 export function CommentThreads<E extends TimelineEvent>(props: Props<E>) {
   const comments = visibleComments(props.comments, props.issue.commentStates);
@@ -254,6 +256,7 @@ function Thread({
   timestamp,
   trackEdit = () => {},
   submitOnEnter = false,
+  editRequest,
 }: Props & { root: IssueComment; replies: IssueComment[] }) {
   const state = issue.commentStates?.[root.id] ?? {};
   const { hash, entry } = useLocationAnchor();
@@ -270,6 +273,25 @@ function Thread({
   const [replying, setReplying] = useState(false),
     [editing, setEditing] = useState<string | null>(null),
     [composer, setComposer] = useState(0);
+  const [handledEditSeq, setHandledEditSeq] = useState(0);
+  const requestedEdit =
+    editRequest && handledEditSeq !== editRequest.seq
+      ? [root, ...replies].find((c) => c.id === editRequest.commentId)
+      : undefined;
+  if (requestedEdit && editRequest) {
+    setHandledEditSeq(editRequest.seq);
+    setExpanded(true);
+    setEditing(requestedEdit.id);
+  }
+  useEffect(() => {
+    if (!editRequest || !editing || editRequest.commentId !== editing) return;
+    const target = [root, ...replies].find((c) => c.id === editing);
+    if (!target) return;
+    trackEdit(target.id, target.body);
+    requestAnimationFrame(() => {
+      document.getElementById(`comment-${target.id}`)?.scrollIntoView({ block: "nearest" });
+    });
+  }, [editRequest, editing, root, replies, trackEdit]);
   const replyFiles = useDraftFiles(issue.key),
     editFiles = useDraftFiles(issue.key);
   const [deleting, setDeleting] = useState<string | null>(null),

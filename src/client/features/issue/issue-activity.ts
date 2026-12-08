@@ -254,6 +254,10 @@ function groupKind(row: ActivityRow): ActivityField | undefined {
   }
   return event.field;
 }
+/** Rapid same-actor edits to distinct small fields within this window coalesce into one Linear compound row
+ *  ("set priority to High and added label Bug"), since Jira records each field update as a separate changelog entry. */
+const BURST_MS = 60_000;
+
 /** The rows of the issue's events. `breaks` are the times of entries between them that are not history (comments,
  *  attached links): Linear groups only adjacent entries of one run between comments. */
 export function activityRows(
@@ -261,19 +265,37 @@ export function activityRows(
   breaks: readonly string[] = [],
   now = Date.now(),
 ): ActivityRow[] {
-  const records = new Map<string, PropertyActivity[]>();
+  const between = (from: string, to: string) =>
+    breaks.some((time) => Date.parse(from) < Date.parse(time) && Date.parse(time) <= Date.parse(to));
+  const records: { actorId: string; at: string; events: PropertyActivity[] }[] = [];
   for (const event of [...visibleActivity(events)].sort(
     (a, b) =>
       Date.parse(a.at) - Date.parse(b.at) ||
       order(a.field) - order(b.field),
   )) {
-    const key = `${event.actor.id} ${event.at}${event.field === "relation" ? ` ${event.id}` : ""}`;
-    records.set(key, [...(records.get(key) ?? []), event]);
+    const prev = records.at(-1);
+    const exactSameRecord =
+      prev &&
+      event.field !== "relation" &&
+      prev.events[0]?.field !== "relation" &&
+      prev.actorId === event.actor.id &&
+      prev.at === event.at;
+    const rapidSmallBurst =
+      prev &&
+      SMALL_FIELDS.has(event.field) &&
+      prev.actorId === event.actor.id &&
+      prev.events.every((e) => SMALL_FIELDS.has(e.field) && e.field !== event.field) &&
+      !between(prev.at, event.at) &&
+      Date.parse(event.at) - Date.parse(prev.at) <= BURST_MS;
+    if (exactSameRecord || rapidSmallBurst) {
+      prev.events.push(event);
+      prev.at = event.at;
+    } else {
+      records.push({ actorId: event.actor.id, at: event.at, events: [event] });
+    }
   }
-  const between = (from: string, to: string) =>
-    breaks.some((time) => Date.parse(from) < Date.parse(time) && Date.parse(time) <= Date.parse(to));
   const rows: ActivityRow[] = [];
-  for (const record of records.values()) {
+  for (const { events: record, at: recordAt } of records) {
     const small = record.filter((event) => SMALL_FIELDS.has(event.field)),
       chunks = [small.slice(0, 2), small.slice(2, 4), small.slice(4)].filter((chunk) => chunk.length);
     const own: ActivityRow[] = [
@@ -284,7 +306,7 @@ export function activityRows(
       .map((list) => ({
         id: list[0]!.id,
         actor: list[0]!.actor,
-        at: list[0]!.at,
+        at: list.length > 1 ? recordAt : list[0]!.at,
         field: list.length > 1 ? ("multi" as const) : list[0]!.field,
         events: list,
         chain: [],

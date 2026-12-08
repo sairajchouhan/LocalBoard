@@ -9,6 +9,12 @@ import { IssueHoverCard } from "./issue-hover-card";
 import { absoluteDate, fullTime, activityTime } from "./issue-dates";
 import { DescriptionHistoryLink } from "./description-history";
 import { useState, type HTMLAttributes, type ReactNode } from "react";
+import {
+  ACTIVITY_HIGHLIGHT_MS,
+  useAnchorHighlight,
+  useLocationAnchor,
+  type HighlightPhase,
+} from "@/client/features/comments/anchor-highlight";
 import type { RunPlace, TimelineEvent } from "@/client/features/comments/comment-threads";
 import { collapseLabel, partition, type SummaryItem } from "./activity-collapse";
 import { statusById, statuses } from "@/shared/board-catalog";
@@ -696,7 +702,10 @@ export type ActivityItem = TimelineEvent & { anchor: string; summary: SummaryIte
  *  middle becomes one "Show N events: …" row that unfolds the whole run. A link to a folded entry opens it. */
 export function ActivityRun({ events, place }: { events: ActivityItem[]; place: RunPlace }) {
   const [now] = useState(Date.now);
-  const [open, setOpen] = useState(() => events.some((event) => location.hash === `#${event.anchor}`));
+  const { hash } = useLocationAnchor();
+  const targetsRun = !!hash && events.some((event) => event.anchor === hash);
+  const [open, setOpen] = useState(false);
+  if (targetsRun && !open) setOpen(true);
   const { before, hidden, after } = partition(events, {
     position: place.position,
     now,
@@ -775,6 +784,8 @@ export function ActivityEntry({
   icon,
   time,
   detail,
+  highlight,
+  unread,
   children,
   ...props
 }: {
@@ -782,6 +793,8 @@ export function ActivityEntry({
   icon: ReactNode;
   time?: ReactNode;
   detail?: ReactNode;
+  highlight?: HighlightPhase;
+  unread?: boolean;
   children: ReactNode;
 } & Omit<HTMLAttributes<HTMLElement>, "className">) {
   const line = (
@@ -800,12 +813,22 @@ export function ActivityEntry({
   );
   if (!detail)
     return (
-      <Row {...props} className="activity-event">
+      <Row
+        {...props}
+        data-highlight={highlight}
+        data-unread-activity={unread ? "true" : undefined}
+        className="activity-event anchor-highlight"
+      >
         {line}
       </Row>
     );
   return (
-    <Row {...props} className="activity-event-entry">
+    <Row
+      {...props}
+      data-highlight={highlight}
+      data-unread-activity={unread ? "true" : undefined}
+      className="activity-event-entry anchor-highlight"
+    >
       <div className="activity-event">{line}</div>
       <div className="activity-event-detail">{detail}</div>
     </Row>
@@ -813,15 +836,32 @@ export function ActivityEntry({
 }
 
 /** Linear B/V: a grouped row toggles its indented changes, each with its own absolute time. */
-export function ActivityPropertyRow({ row, issue, children }: { row: ActivityRow; issue: Issue; children: ReactNode }) {
+export function ActivityPropertyRow({
+  row,
+  issue,
+  unread,
+  children,
+}: {
+  row: ActivityRow;
+  issue: Issue;
+  unread?: boolean;
+  children: ReactNode;
+}) {
   const changes = [...row.events, ...row.chain];
-  const [open, setOpen] = useState(() => changes.some((e) => location.hash === `#activity-${e.id}`));
+  const anchor = `activity-${row.id}`;
+  const highlight = useAnchorHighlight(anchor, ACTIVITY_HIGHLIGHT_MS);
+  const { hash } = useLocationAnchor();
+  const targetsSubChange = !!hash && changes.some((e) => hash === `activity-change-${e.id}` || hash === `activity-${e.id}`);
+  const [open, setOpen] = useState(false);
+  if (targetsSubChange && row.chain.length > 0 && !open) setOpen(true);
   const grouped = row.chain.length > 0;
   const text = <ActivityRowWords row={row} issue={issue} />;
   return (
     <ActivityEntry
-      id={`activity-${row.id}`}
+      id={anchor}
       data-activity={row.field}
+      highlight={highlight}
+      unread={unread}
       icon={<ActivityIcon row={row} issue={issue} />}
       time={children}
       detail={

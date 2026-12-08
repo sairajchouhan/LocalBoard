@@ -59,6 +59,8 @@ export type InboxPorts = {
   confirm: (question: DeleteConfirmation) => Promise<boolean>;
   /** Whether the inbox is the screen: a row's delayed read lands only while its notification still shows. */
   shown: () => boolean;
+  /** Whether the window currently has OS focus (Linear's `MarkNotificationAsRead`: never clear unreads in an unfocused window). */
+  focused?: () => boolean;
   /** Whether the open notification fills the page rather than the inbox's split view (Linear's `redirectToInboxRoot`). */
   fullPage: () => boolean;
   /** Runs `fn` after `ms`; returns its cancel. */
@@ -674,23 +676,33 @@ export function createInboxStore(ports: InboxPorts) {
     cancelRead();
     reveal(item, open);
   }
-  /** A visit, by key or click alike: Linear marks the notification read once it has shown for `READ_DELAY`. */
+  const isWindowFocused = () => ports.focused?.() ?? true;
+  function scheduleRead(item: InboxItem) {
+    cancelRead();
+    if (!item.unread) return;
+    const cancel = (ports.later ?? timeout)(() => {
+      pendingRead = undefined;
+      // Linear's timer goes with the notification view: only the row still showing in a focused inbox window is read.
+      if (selected() !== item.id || !ports.shown() || !isWindowFocused()) return;
+      const row = selectedRow() ?? item;
+      if (row.unread) void markRead([row], true);
+    }, READ_DELAY);
+    pendingRead = { id: item.id, cancel };
+  }
+  /** Re-arms the delayed read when the window regains focus while an unread notification is open. */
+  function onWindowFocus() {
+    if (!ports.shown() || !isWindowFocused() || pendingRead) return;
+    const row = selectedRow();
+    if (row?.unread) scheduleRead(row);
+  }
+  /** A visit, by key or click alike: Linear marks the notification read once it has shown for `READ_DELAY` in a focused window. */
   function selectRow(
     item: InboxItem | undefined,
     open: "side" | "page" = "side",
   ) {
     if (!item) return;
     cancelRead();
-    if (item.unread) {
-      const cancel = (ports.later ?? timeout)(() => {
-        pendingRead = undefined;
-        // Linear's timer goes with the notification view: only the row still showing in the inbox is read.
-        if (selected() !== item.id || !ports.shown()) return;
-        const row = selectedRow() ?? item;
-        if (row.unread) void markRead([row], true);
-      }, READ_DELAY);
-      pendingRead = { id: item.id, cancel };
-    }
+    if (item.unread && isWindowFocused()) scheduleRead(item);
     reveal(item, open);
   }
   function moveRow(direction: number) {
@@ -968,6 +980,7 @@ export function createInboxStore(ports: InboxPorts) {
     toggleFilter,
     clearFilters,
     selectRow,
+    onWindowFocus,
     moveRow,
     openRow,
     toggleRead,

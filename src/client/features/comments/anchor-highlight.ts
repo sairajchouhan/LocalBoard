@@ -7,6 +7,8 @@ import { useRouterState } from "@tanstack/react-router";
  * mouse press anywhere ends it early (`tMt`). The ring's own fade-in (0.3 s after 0.4 s) is CSS (`.anchor-highlight`).
  */
 export const HIGHLIGHT_MS = 7000;
+/** Linear's `IssueCommentsAndHistory` (`rr({ highlightDuration: 2e3 })`): activity rows hold the ring for 2 s. */
+export const ACTIVITY_HIGHLIGHT_MS = 2000;
 export const FADE_MS = 600;
 export const FAST_FADE_MS = 150;
 /** Linear's `aMt`: the second look after the first centring, for content that moved the target meanwhile. */
@@ -24,7 +26,11 @@ const realTimers: Timers = {
 };
 
 /** NL's timeline without React: `start` rings, `press` fades fast, and `show` hears each phase, `undefined` once gone. */
-export function highlightTimeline(show: (phase: HighlightPhase | undefined) => void, timers: Timers = realTimers) {
+export function highlightTimeline(
+  show: (phase: HighlightPhase | undefined) => void,
+  timers: Timers = realTimers,
+  durationMs = HIGHLIGHT_MS,
+) {
   let timer: unknown;
   let phase: HighlightPhase | undefined;
   const go = (next: HighlightPhase | undefined, after?: number) => {
@@ -32,7 +38,7 @@ export function highlightTimeline(show: (phase: HighlightPhase | undefined) => v
     timer = undefined;
     phase = next;
     show(next);
-    if (next === "in") timer = timers.setTimeout(() => go("out", FADE_MS), HIGHLIGHT_MS);
+    if (next === "in") timer = timers.setTimeout(() => go("out", FADE_MS), durationMs);
     else if (next) timer = timers.setTimeout(() => go(undefined), after ?? FADE_MS);
   };
   return {
@@ -149,10 +155,10 @@ export function useLocationAnchor() {
  * `NL` with `shouldHighlight: isCommentIdInHash` and `onHighlight: aMt`. It follows the router's location rather than
  * `hashchange`, which fired before a newly opened issue's comments listened (R4-inbox-D2).
  */
-export function useAnchorHighlight(anchor: string) {
+export function useAnchorHighlight(anchor: string, durationMs = HIGHLIGHT_MS) {
   const { hash, entry } = useLocationAnchor();
   const [phase, setPhase] = useState<HighlightPhase>();
-  const [timeline] = useState(() => highlightTimeline(setPhase));
+  const [timeline] = useState(() => highlightTimeline(setPhase, realTimers, durationMs));
   const target = !!anchor && hash === anchor;
   useLayoutEffect(() => {
     if (!target || !ringsNow(anchor, hash, entry)) return;
@@ -168,4 +174,122 @@ export function useAnchorHighlight(anchor: string) {
     return () => document.removeEventListener("mousedown", press);
   }, [phase, timeline]);
   return phase;
+}
+
+/** A notification reveal target handed from Inbox / desktop push to the opened issue's Activity feed. */
+export type ActivityRevealNote = {
+  kind: string;
+  actorName?: string;
+  time: string;
+  commentId?: string;
+};
+
+export type NotificationReveal = {
+  issueKey: string;
+  seq: number;
+  head: ActivityRevealNote;
+  unreadNotes: readonly ActivityRevealNote[];
+};
+
+let revealSeq = 0;
+let activeReveal: NotificationReveal | null = null;
+const revealListeners = new Set<() => void>();
+
+export function setNotificationReveal(
+  issueKey: string,
+  head: ActivityRevealNote,
+  unreadNotes: readonly ActivityRevealNote[] = [],
+) {
+  activeReveal = { issueKey, seq: ++revealSeq, head, unreadNotes };
+  for (const fn of revealListeners) fn();
+}
+
+export function clearNotificationReveal(issueKey?: string) {
+  if (!activeReveal) return;
+  if (issueKey && activeReveal.issueKey !== issueKey) return;
+  activeReveal = null;
+  for (const fn of revealListeners) fn();
+}
+
+export function useNotificationReveal(issueKey: string): NotificationReveal | null {
+  const [snap, setSnap] = useState<NotificationReveal | null>(() =>
+    activeReveal?.issueKey === issueKey ? activeReveal : null,
+  );
+  useEffect(() => {
+    const sync = () => setSnap(activeReveal?.issueKey === issueKey ? activeReveal : null);
+    sync();
+    revealListeners.add(sync);
+    return () => {
+      revealListeners.delete(sync);
+    };
+  }, [issueKey]);
+  return snap;
+}
+
+/** Max drift between Jira's changelog write and its bell notification timestamp (matches `NOTIFIED_MS`). */
+const REVEAL_WINDOW_MS = 5 * 60_000;
+
+export type MatchableActivity = {
+  id: string;
+  at: string;
+  actorName?: string;
+  fields: readonly string[];
+};
+
+function expectedFields(kind: string): readonly string[] {
+  if (kind === "status") return ["status"];
+  if (kind === "assigned" || kind === "unassigned") return ["assignee"];
+  return [];
+}
+
+/** Matches a non-comment notification to its corresponding Activity entry anchor (`activity-<id>` or `issue-created`). */
+export function matchActivityAnchor(
+  events: readonly MatchableActivity[],
+  note: ActivityRevealNote,
+  hasCreation: boolean,
+): string | null {
+  if (note.commentId) return `comment-${note.commentId}`;
+  if (note.kind === "created" && hasCreation) return "issue-created";
+  if (!events.length) return hasCreation ? "issue-created" : null;
+
+  const targetMs = Date.parse(note.time);
+  const actor = note.actorName?.trim().toLowerCase() ?? "";
+  const wantFields = expectedFields(note.kind);
+
+  let best: { id: string; score: number } | null = null;
+  for (const ev of events) {
+    const evMs = Date.parse(ev.at);
+    const diff = Number.isFinite(targetMs) && Number.isFinite(evMs) ? Math.abs(targetMs - evMs) : Infinity;
+    if (diff > REVEAL_WINDOW_MS) continue;
+    const sameActor = !!actor && (ev.actorName?.trim().toLowerCase() ?? "") === actor;
+    const sameField = wantFields.length > 0 && ev.fields.some((f) => wantFields.includes(f));
+    // Lower score wins: exact field + actor first, then actor match, then field match, then closest timestamp.
+    const tier = sameField && sameActor ? 0 : sameActor ? 1 : sameField ? 2 : 3;
+    const score = tier * REVEAL_WINDOW_MS * 10 + diff;
+    if (!best || score < best.score) best = { id: ev.id, score };
+  }
+  if (best) return `activity-${best.id}`;
+
+  // Fallback when Jira's notification timestamp drifted past 5 min: pick the latest matching-actor event, else latest event.
+  if (actor) {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]!;
+      if ((ev.actorName?.trim().toLowerCase() ?? "") === actor) return `activity-${ev.id}`;
+    }
+  }
+  return `activity-${events[events.length - 1]!.id}`;
+}
+
+/** Matches all non-comment unread notes in a stacked notification to their Activity entry IDs. */
+export function matchUnreadActivityIds(
+  events: readonly MatchableActivity[],
+  unreadNotes: readonly ActivityRevealNote[],
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  for (const note of unreadNotes) {
+    if (note.commentId) continue;
+    const anchor = matchActivityAnchor(events, note, false);
+    if (anchor?.startsWith("activity-")) ids.add(anchor.slice("activity-".length));
+  }
+  return ids;
 }

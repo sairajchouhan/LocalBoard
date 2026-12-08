@@ -7,6 +7,7 @@ import { parsePushSettings } from "@/shared/inbox-push";
 import { clearedComments, visitClears } from "@/shared/inbox-visit";
 import { queryClient, statusOf as issueStatusOf, get, set, useStore, issueBoardId, subscribe as onStore, type State } from "@/client/state/store";
 import { keepIssue, keptOutcome, subscribeKept } from "@/client/state/server-data";
+import { setNotificationReveal } from "@/client/features/comments/anchor-highlight";
 import { navigate, router, showAnchorSoon, ui } from "@/client/features/navigation/app-navigation";
 import { createInboxStore, type Category, type Feed } from "@/client/state/inbox-store";
 import type { InfiniteData } from "@tanstack/query-core";
@@ -83,7 +84,19 @@ function openInboxRow(item: InboxItem, open: "side" | "page") {
       inbox: true,
       ...(item.document ? { document: item.document } : {}),
     });
-    // A comment notification opens the issue at its comment, as Jira's link does (`focusedCommentId`).
+    // Hand the notification target (comment or non-comment activity + stacked unread notes) to the issue view
+    // so Activity auto-expands, scrolls to, and highlights the exact event (Linear's IssueCommentsAndHistory).
+    const unreadNotes = (item.group?.notes.length ? item.group.notes.filter((n) => n.unread) : [item]).map((n) => ({
+      kind: n.kind,
+      actorName: n.actor?.name,
+      time: n.time,
+      commentId: n.commentId,
+    }));
+    setNotificationReveal(
+      issue.key,
+      { kind: item.kind, actorName: item.actor?.name, time: item.time, commentId: item.commentId },
+      unreadNotes,
+    );
     const anchor = commentAnchor(item);
     if (anchor) showAnchorSoon(anchor);
   } else {
@@ -146,6 +159,7 @@ export const inbox = createInboxStore({
   },
   openRow: openInboxRow,
   shown: () => get().inbox,
+  focused: () => typeof document === "undefined" || document.hasFocus(),
   fullPage: () => {
     const s = get();
     return s.inbox && s.panel && !!s.selected && s.view === "page";
@@ -189,6 +203,7 @@ globalThis.addEventListener?.("storage", (event) => {
   for (const name of ["local", "view", "push", "pending", "reminders"])
     if (key === storageKey(name)) inbox.storageChanged(name);
 });
+globalThis.addEventListener?.("focus", () => inbox.onWindowFocus());
 export const {
   changeView,
   toggleFilter,

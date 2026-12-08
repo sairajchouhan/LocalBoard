@@ -4,7 +4,7 @@ import { fullTime } from "@/client/features/issue/issue-dates";
 import { type FullFields, type Issue } from "@/shared/issue-model";
 import { useLocation } from "@tanstack/react-router";
 import { Group } from "react-aria-components";
-import { pageURL } from "@/client/features/navigation/app-navigation";
+import { pageURL, showAnchor } from "@/client/features/navigation/app-navigation";
 import { activityTime as ago } from "@/client/features/issue/issue-dates";
 import { DescriptionHistoryProvider } from "@/client/features/issue/description-history";
 import { jiraUser, useIssueCreation } from "@/client/features/issue/use-issue-creation";
@@ -27,7 +27,16 @@ import { finishKeyboardAction } from "@/client/lib/keyboard-timing";
 import { type Attachment } from "@/shared/attachment-media";
 import { ReminderControl } from "@/client/features/reminders/reminders";
 import { CommentThreads, useCommentDraft, useDraftFiles } from "@/client/features/comments/comment-threads";
-import { revealCentred, useLocationAnchor } from "@/client/features/comments/anchor-highlight";
+import {
+  ACTIVITY_HIGHLIGHT_MS,
+  matchActivityAnchor,
+  matchUnreadActivityIds,
+  revealCentred,
+  useAnchorHighlight,
+  useLocationAnchor,
+  useNotificationReveal,
+  type MatchableActivity,
+} from "@/client/features/comments/anchor-highlight";
 import { ImageCommentCard } from "@/client/features/media/image-thread";
 import { linkTitle } from "@/shared/issue-resource";
 import { activityEvents, type ActivityEvent, type Relation } from "@/client/features/issue/issue-activity";
@@ -794,12 +803,16 @@ const timestamp = (date: string, id: string) => <Timestamp date={date} id={id} /
 function ActivityEventItem({
   event,
   issue,
+  unread,
   viewImage,
 }: {
   event: ActivityEvent;
   issue: Issue;
+  unread?: boolean;
   viewImage: (mediaId: string, src: string | undefined) => void;
 }) {
+  const linkAnchor = event.kind === "link" ? `activity-${event.resource.id}` : "";
+  const linkHighlight = useAnchorHighlight(linkAnchor, ACTIVITY_HIGHLIGHT_MS);
   if (event.kind === "image-thread") {
     const src = issue.attachments?.find((file) => file.id === event.id)?.url || event.edit.src;
     return (
@@ -823,7 +836,7 @@ function ActivityEventItem({
   if (event.kind === "property") {
     const { row } = event;
     return (
-      <ActivityPropertyRow row={row} issue={issue}>
+      <ActivityPropertyRow row={row} issue={issue} unread={unread}>
         <Timestamp date={row.at} id={`activity-${row.id}`} />
       </ActivityPropertyRow>
     );
@@ -833,6 +846,8 @@ function ActivityEventItem({
     <ActivityEntry
       id={`activity-${resource.id}`}
       data-activity="link"
+      highlight={linkHighlight}
+      unread={unread}
       icon={<Avatar user={ME} size={14} />}
       time={<Timestamp date={resource.created} id={`activity-${resource.id}`} />}
     >
@@ -930,6 +945,39 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
   );
   // Linear's Activity starts with "created"; it opens the first run, so a long history folds after it.
   const creation = useIssueCreation(issue, f);
+  const createdHighlight = useAnchorHighlight("issue-created", ACTIVITY_HIGHLIGHT_MS);
+  const notificationReveal = useNotificationReveal(issue.key);
+  const revealedSeq = useRef(0);
+  const matchableEvents = useMemo<MatchableActivity[]>(
+    () =>
+      events.map((event) =>
+        event.kind === "property"
+          ? {
+              id: event.id,
+              at: event.at,
+              actorName: event.row.actor.name,
+              fields: [...event.row.events, ...event.row.chain].map((e) => e.field),
+            }
+          : { id: event.id, at: event.at, actorName: ME.name, fields: [event.kind] },
+      ),
+    [events],
+  );
+  // When opened from a non-comment Inbox/desktop notification (status, label, assignee, update), jump to and
+  // highlight that exact Activity row once history is loaded — matching Linear's IssueCommentsAndHistory reveal.
+  useEffect(() => {
+    if (!loaded || !notificationReveal || notificationReveal.head.commentId) return;
+    if (revealedSeq.current === notificationReveal.seq) return;
+    revealedSeq.current = notificationReveal.seq;
+    const targetAnchor = matchActivityAnchor(matchableEvents, notificationReveal.head, !!creation);
+    if (targetAnchor) showAnchor(targetAnchor);
+  }, [loaded, notificationReveal, matchableEvents, creation]);
+  const unreadActivityIds = useMemo(
+    () =>
+      notificationReveal && notificationReveal.unreadNotes.length > 1
+        ? matchUnreadActivityIds(matchableEvents, notificationReveal.unreadNotes)
+        : null,
+    [notificationReveal, matchableEvents],
+  );
   const items: ActivityItem[] = creation
     ? [
         {
@@ -940,6 +988,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
             <ActivityEntry
               key="issue-created"
               id="issue-created"
+              highlight={createdHighlight}
               icon={<Avatar user={creation.actor} size={14} />}
               time={<Timestamp date={creation.at} id="issue-created" />}
             >
@@ -956,12 +1005,22 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
               : event.kind === "link"
                 ? [{ action: "added" as const, value: "links", weight: 2 as const }]
                 : [],
-          node: <ActivityEventItem key={event.id} event={event} issue={issue} viewImage={viewImage} />,
+          node: (
+            <ActivityEventItem
+              key={event.id}
+              event={event}
+              issue={issue}
+              unread={unreadActivityIds?.has(event.id)}
+              viewImage={viewImage}
+            />
+          ),
         })),
       ]
     : [];
+  const [editRequest, setEditRequest] = useState<{ commentId: string; seq: number } | null>(null);
   if (detailsFailed) return null;
   const imageComments = imageCommentIds(issue.mediaEdits);
+  const threadComments = (f?.comment?.comments ?? []).filter((c: any) => !imageComments.has(c.id));
   return (
     <section ref={commentRef} className="issue-activity mt-4 border-t border-line pt-[18px]">
       {viewing && (
@@ -1016,17 +1075,34 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
             <CommentThreads
               issue={issue}
               // Built before the gate decides, so the details may not be here yet.
-              comments={(f?.comment?.comments ?? []).filter((c: any) => !imageComments.has(c.id))}
+              comments={threadComments}
               avatar={(c) => <Avatar user={jiraUser(c.author)} size={18} />}
               me={<Avatar user={ME} size={18} />}
               timestamp={timestamp}
               submitOnEnter={submitOnEnter}
+              editRequest={editRequest}
               events={items}
               run={(run, place) => <ActivityRun key={run[0]!.anchor} events={run} place={place} />}
             />
           </ol>
         </DescriptionHistoryProvider>
-        <div className="issue-activity-composer mt-[14px]" data-trip="comment-link">
+        <div
+          className="issue-activity-composer mt-[14px]"
+          data-trip="comment-link"
+          onKeyDownCapture={(event) => {
+            // Linear's `onEditPreviousComment`: ArrowUp in an empty comment box opens your last comment for editing.
+            if (event.key !== "ArrowUp" || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const editor = event.currentTarget.querySelector<HTMLElement>(".ProseMirror");
+            if (!editor || editor.textContent?.trim() || editor.querySelector("img, [data-media-id]")) return;
+            const lastMine = [...threadComments]
+              .reverse()
+              .find((c: any) => c.author?.accountId === ME.id && !issue.commentStates?.[c.id]?.deleted);
+            if (!lastMine) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setEditRequest({ commentId: lastMine.id, seq: Date.now() });
+          }}
+        >
           {/* A new key clears the box after sending; autoFocus keeps the caret in it. */}
           <CommentComposer
             key={draft.key}

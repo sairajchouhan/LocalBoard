@@ -2312,8 +2312,14 @@ li[data-done="true"] > .todo-content {
   gap: 6px;
   min-height: 24.8px;
   padding: 0 4px 0 11px;
+  border-radius: 6px;
   font-size: 12px;
   color: var(--fg-3);
+}
+.activity-event[data-unread-activity="true"],
+.activity-event-entry[data-unread-activity="true"] {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  border-radius: 6px;
 }
 .activity-event > :first-child {
   margin-right: 5px;

@@ -9,6 +9,7 @@ import { newPushes, noteIds, parsePushTarget, PUSH_TARGET_PARAM, pushCategoryOn,
 import { ME, get, issueBoardId, useStore } from "@/client/state/store";
 import { showNotification } from "@/client/state/app-notifications";
 import { readStored } from "@/client/lib/browser-storage";
+import { setNotificationReveal } from "@/client/features/comments/anchor-highlight";
 import { navigate, showAnchorSoon } from "@/client/features/navigation/app-navigation";
 import { inbox, itemsOf, selectRow, useFeed } from "./inbox";
 
@@ -234,6 +235,14 @@ function openPush(item: InboxItem | PushTarget) {
     view: get().view,
     ...(item.document ? { document: item.document } : {}),
   });
+  if ("kind" in item && "time" in item) {
+    setNotificationReveal(issue.key, {
+      kind: item.kind,
+      actorName: item.actor?.name,
+      time: item.time,
+      commentId: item.commentId,
+    });
+  }
   const anchor = commentAnchor({ commentId: item.commentId ?? "" });
   if (anchor) showAnchorSoon(anchor);
 }

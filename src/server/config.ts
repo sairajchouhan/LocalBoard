@@ -23,7 +23,7 @@ export type LocalSettings = {
 };
 type Environment = Record<string, string | undefined>;
 
-/** The one default port shared by the server, the CLI and the desktop sidecar. */
+/** The default local server port used by the CLI and browser. */
 export const DEFAULT_PORT = 4747;
 /** Port 3000 was the old default. It clashes with common dev tools, so a saved 3000 is stale and ignored. */
 export const LEGACY_DEFAULT_PORT = 3000;

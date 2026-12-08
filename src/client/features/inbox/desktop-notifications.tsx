@@ -1,8 +1,5 @@
 import { appPath, defaultProfileId, fetchApi, profileBasepath, profileId } from "@/client/lib/profile";
-/** Desktop notifications for new inbox rows (Linear's Push notifications › Desktop). A browser delivers them through its
- *  Notification API and `/sw.js`; the macOS app renders in WKWebView, which always denies that API, so there the page
- *  asks Tauri for a native notification instead. The server already polls Jira's bell and tells open tabs to refetch the
- *  feed; each fetch's new rows are pushed here. */
+/** Browser notifications for new Inbox rows, delivered through the Notification API and /sw.js. */
 import { useCallback, useEffect, useRef } from "react";
 import { commentAnchor, notificationSource, type InboxItem } from "@/shared/inbox-model";
 import { newPushes, noteIds, parsePushTarget, PUSH_TARGET_PARAM, pushCategoryOn, pushContent, type Push, type PushTarget } from "@/shared/inbox-push";
@@ -13,22 +10,9 @@ import { setNotificationReveal } from "@/client/features/comments/anchor-highlig
 import { navigate, showAnchorSoon } from "@/client/features/navigation/app-navigation";
 import { inbox, itemsOf, selectRow, useFeed } from "./inbox";
 
-type DesktopWindow = Window & {
-  __LOCALBOARD_DESKTOP__?: boolean;
-  __TAURI_INTERNALS__?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> };
-  __localboardOpenPush?: (payload: PushedNotification) => void;
-};
-const desktopWindow = () => window as DesktopWindow;
-
-/** Whether this page runs in the macOS app, where WKWebView cannot deliver browser notifications and Tauri can deliver
- *  native ones. */
-export const nativeNotifications = () =>
-  typeof window !== "undefined" && desktopWindow().__LOCALBOARD_DESKTOP__ === true &&
-  typeof desktopWindow().__TAURI_INTERNALS__?.invoke === "function";
-
 export type PushPermission = NotificationPermission | "unsupported";
 export const pushPermission = (): PushPermission =>
-  nativeNotifications() ? "granted" : typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  typeof Notification === "undefined" ? "unsupported" : Notification.permission;
 
 let swRegistration: Promise<ServiceWorkerRegistration | null> | undefined;
 let swMessageBound = false;
@@ -89,28 +73,13 @@ type DesktopNotifyOptions = NotificationOptions & {
   target?: string;
 };
 
-/** Delivers an OS notification through Tauri's native channel in the macOS app, else via
- *  ServiceWorkerRegistration.showNotification when available (Chrome's reliable worker path), falling back to
- *  `new Notification` where Service Workers aren't available (e.g. unit tests). */
+/** Uses persistent worker notifications when available, with the window Notification API as fallback. */
 export async function postDesktopNotification(
   title: string,
   options: DesktopNotifyOptions = {},
-): Promise<"native" | "worker" | "window"> {
+): Promise<"worker" | "window"> {
   const { item, target, ...rest } = options;
   const safeTitle = title || "LocalBoard";
-  if (nativeNotifications()) {
-    await desktopWindow().__TAURI_INTERNALS__!.invoke!("desktop_notify", {
-      title: safeTitle,
-      body: rest.body ?? "",
-      payload: {
-        ...(item ? { item } : {}),
-        ...(target ? { target } : {}),
-        profile: profileId ?? defaultProfileId,
-        path: profileBasepath,
-      },
-    });
-    return "native";
-  }
   const reg = await ensureNotificationWorker();
   if (reg?.showNotification) {
     await reg.showNotification(safeTitle, {
@@ -169,24 +138,20 @@ export async function sendTestDesktopNotification() {
     });
     showNotification({
       text: `Test notification sent (${channel})`,
-      detail: nativeNotifications()
-        ? "If no banner appeared, check System Settings › Notifications › LocalBoard and Focus mode."
-        : "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
+      detail: "If no banner appeared, check System Settings › Notifications › Google Chrome and Focus mode.",
     });
   } catch (error) {
     showNotification({
       text: "Could not send notification",
       detail: error instanceof Error
         ? error.message
-        : nativeNotifications()
-          ? "Check System Settings › Notifications › LocalBoard."
-          : "Check browser and OS notification settings for Google Chrome.",
+        : "Check browser and OS notification settings for Google Chrome.",
     });
   }
 }
 
 /** A notification and the profile that raised it: one origin serves every profile, so a click must open its own. A cold
- *  Service Worker click carries just the exact target; the native bridge carries the whole item. */
+ *  Service Worker click carries just the exact target. */
 type PushedNotification = { item: InboxItem | PushTarget; profile?: string };
 const pendingPushKey = (profile: string) => `localboard:pending-push:v1:${profile}`;
 const profilePrefix = (profile: string) => profile === defaultProfileId ? "" : `/p/${profile}`;
@@ -322,7 +287,7 @@ async function reconcileCatchUp(namespace: string) {
         const title = `${count} ${count === 1 ? "update" : "updates"} while you were away`;
         if (inbox.pushState().enabled && pushPermission() === "granted") {
           const tag = `${namespace}:localboard-catch-up:${since}`;
-          const registration = nativeNotifications() ? null : await ensureNotificationWorker();
+          const registration = await ensureNotificationWorker();
           const existing = registration && await registration.getNotifications({ tag });
           if (!existing?.length) {
             await postDesktopNotification(title, {
@@ -355,7 +320,7 @@ export function InboxPushDelivery() {
   const namespace = useStore((state) => state.namespace);
   const ready = dataUpdatedAt > 0;
   useEffect(() => {
-    if (!nativeNotifications() && pushPermission() === "granted") void ensureNotificationWorker();
+    if (pushPermission() === "granted") void ensureNotificationWorker();
   }, []);
   const readyRef = useRef(ready);
   useEffect(() => {
@@ -372,22 +337,10 @@ export function InboxPushDelivery() {
   useEffect(() => {
     // A Service Worker notification clicked with no window on its profile opens that profile's Inbox with the exact
     // target in its URL. Open it once this profile's feed is ready, when the row can be selected.
-    if (nativeNotifications()) return; // the native bridge opens the item itself
     if (!readyRef.current) return;
     const target = takePendingUrlPush();
     if (target) openPush(target);
   }, [takePendingUrlPush]);
-  useEffect(() => {
-    // A native notification click runs this in the window, with the payload the click was shown for.
-    const w = desktopWindow();
-    const open = (payload: PushedNotification) => {
-      if (payload?.item) openPushed(payload);
-    };
-    w.__localboardOpenPush = open;
-    return () => {
-      if (w.__localboardOpenPush === open) delete w.__localboardOpenPush;
-    };
-  }, []);
   useEffect(() => {
     if (!ready) return;
     const target = takePendingUrlPush();

@@ -25,9 +25,6 @@
     "start": "bun scripts/instance.ts start",
     "build:server": "bun scripts/build-server.ts",
     "build:binary": "bun scripts/build-binary.ts",
-    "desktop:build": "bun scripts/build-desktop.ts",
-    "desktop:build:dev": "bun scripts/build-desktop.ts --dev-app",
-    "desktop:dev": "bun scripts/build-desktop.ts --dev",
     "release": "bun scripts/release.ts",
     "build": "bun run build.ts",
     "typecheck": "bun check",
@@ -77,7 +74,6 @@
   "devDependencies": {
     "@playwright/test": "^1.65.0",
     "@tanstack/react-router-devtools": "1.167.3",
-    "@tauri-apps/cli": "^2.13.0",
     "@types/bun": "latest",
     "@types/react": "^19",
     "@types/react-dom": "^19",

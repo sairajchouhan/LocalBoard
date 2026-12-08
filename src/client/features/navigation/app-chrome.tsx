@@ -26,7 +26,6 @@ import { openSettings } from "./preferences";
 import { ActionMenu, ContextMenu } from "@/client/components/action-menu";
 import { ProfileSwitcher } from "./profile-switcher";
 import { profileKey } from "@/client/lib/profile";
-import { installDesktopUpdate, useDesktopUpdate } from "@/client/lib/desktop-updater";
 import {
   SIDEBAR_PREFS,
   VISIBILITY,
@@ -164,7 +163,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         data-sidebar-peek={peek || undefined}
         className={`sidebar-scroller flex w-[244px] shrink-0 flex-col gap-px overflow-y-auto p-2 font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
       >
-        <div data-tauri-drag-region className="mb-1 flex h-11 items-center text-fg">
+        <div className="mb-1 flex h-11 items-center text-fg">
           <ProfileSwitcher mark={<NotchMark />} className="max-w-full gap-2 px-2" />
         </div>
         {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
@@ -256,7 +255,6 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         </SectionDisclosure>
         <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} />
         <div className="mt-auto flex flex-col gap-1">
-          <DesktopUpdatePill />
           <Button
             variant="muted"
             id="help-menu"
@@ -282,37 +280,6 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
 });
 
 const openMyIssues = () => timed("open my issues", () => navigate({ mine: true, selected: null, panel: false }));
-
-/** Subtle sidebar pill shown in LocalBoard.app when a desktop update is available or downloading. */
-function DesktopUpdatePill() {
-  const update = useDesktopUpdate();
-  if (!update || (update.phase !== "available" && update.phase !== "downloading" && update.phase !== "ready")) {
-    return null;
-  }
-  const pct = typeof update.progress === "number" ? Math.min(100, Math.round(update.progress)) : null;
-  const label =
-    update.phase === "available"
-      ? `Update to v${update.version ?? ""}`
-      : update.phase === "downloading"
-        ? pct !== null
-          ? `Updating… ${pct}%`
-          : "Updating…"
-        : "Restarting…";
-  return (
-    <Button
-      variant="muted"
-      disabled={update.phase !== "available"}
-      onClick={() => void installDesktopUpdate()}
-      title={update.phase === "available" ? `Download and install LocalBoard v${update.version ?? ""}` : label}
-      className="justify-between text-[color:var(--editor-link)]"
-    >
-      <span className="flex items-center gap-2 truncate">
-        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[color:var(--editor-link)]" aria-hidden="true" />
-        <span className="truncate">{label}</span>
-      </span>
-    </Button>
-  );
-}
 
 /** The More menu's rows, which a right-click on the sidebar's own background lists too (Linear's `yPn()` on its content). */
 const sidebarMoreEntries = (prefs: SidebarPrefs) =>

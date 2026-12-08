@@ -94,12 +94,6 @@ describe("CLI argument parsing", () => {
       port: 3010,
       noOpen: true,
     });
-    expect(parseCliArgs(["start", "--desktop"])).toMatchObject({
-      command: "start",
-      instance: "default",
-      noOpen: true,
-      desktop: true,
-    });
     expect(parseCliArgs(["status"])).toMatchObject({ command: "status" });
     expect(parseCliArgs(["open"])).toMatchObject({ command: "open" });
     expect(parseCliArgs(["--port=1"]).port).toBe(1);
@@ -148,7 +142,7 @@ function recordListener(home: string, port: number) {
 }
 
 describe("CLI listener discovery", () => {
-  test("uses the app home's listener and selects an existing profile for Desktop and status", async () => {
+  test("uses the app home's listener and selects an existing profile for start and status", async () => {
     const home = mkdtempSync(join(tmpdir(), "bj-cli-discovery-"));
     const server = Bun.serve({
       hostname: "127.0.0.1",
@@ -164,18 +158,17 @@ describe("CLI listener discovery", () => {
     });
     try {
       const port = Number(server.url.port);
-      const desktop = await runCli(home, port, "start", "--desktop", "--instance", "personal");
-      expect(desktop.exitCode).toBe(0);
-      expect(desktop.stdout).toContain(`LOCALBOARD_READY ${server.url.origin}/p/personal`);
+      const started = await runCli(home, port, "start", "--no-open", "--instance", "personal");
+      expect(started.exitCode).toBe(0);
+      expect(started.stdout).toContain(`localboard is already running on ${server.url.origin}/p/personal`);
 
       const status = await runCli(home, port, "status", "--instance", "personal");
       expect(status.exitCode).toBe(0);
       expect(status.stdout).toContain(`waiting for browser setup at ${server.url.origin}/p/personal`);
 
-      const missing = await runCli(home, port, "start", "--desktop", "--instance", "missing");
+      const missing = await runCli(home, port, "start", "--no-open", "--instance", "missing");
       expect(missing.exitCode).toBe(1);
       expect(missing.stderr).toContain('Profile "missing" does not exist. Available profiles: default, personal.');
-      expect(missing.stdout).not.toContain("LOCALBOARD_READY");
     } finally {
       await server.stop(true);
       rmSync(home, { recursive: true, force: true });
@@ -194,10 +187,9 @@ describe("CLI listener discovery", () => {
     });
     try {
       const port = Number(server.url.port);
-      const desktop = await runCli(home, port, "start", "--desktop");
-      expect(desktop.exitCode).toBe(1);
-      expect(desktop.stderr).toContain("already in use by another process");
-      expect(desktop.stdout).not.toContain("LOCALBOARD_READY");
+      const started = await runCli(home, port, "start", "--no-open");
+      expect(started.exitCode).toBe(1);
+      expect(started.stderr).toContain("already in use by another process");
 
       unavailable = false;
       const open = await runCli(home, port, "open");
@@ -251,9 +243,9 @@ describe("CLI listener table", () => {
     try {
       recordListener(home, Number(server.url.port));
 
-      const desktop = await runCliArgs(home, "start", "--desktop", "--instance", "personal");
-      expect(desktop.exitCode).toBe(0);
-      expect(desktop.stdout).toContain(`LOCALBOARD_READY ${server.url.origin}/p/personal`);
+      const started = await runCliArgs(home, "start", "--no-open", "--instance", "personal");
+      expect(started.exitCode).toBe(0);
+      expect(started.stdout).toContain(`localboard is already running on ${server.url.origin}/p/personal`);
 
       const status = await runCliArgs(home, "status", "--instance", "personal");
       expect(status.exitCode).toBe(0);

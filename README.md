@@ -53,20 +53,6 @@
 
 ## Quick Start
 
-### Option 1: macOS Desktop App (Apple Silicon)
-
-Install with Homebrew (clears macOS quarantine automatically — no Gatekeeper prompt):
-
-```sh
-brew install --cask sairajchouhan/tap/localboard
-```
-
-Or download the latest `LocalBoard_*_aarch64.dmg` from [GitHub Releases](https://github.com/sairajchouhan/LocalBoard/releases/latest) and drag **LocalBoard.app** to `/Applications` (on first launch from a manual `.dmg`, right-click → **Open** or run `xattr -dr com.apple.quarantine /Applications/LocalBoard.app`).
-
-Future releases check in the background and update in place via signed Ed25519 updates.
-
-### Option 2: Standalone CLI (macOS & Linux)
-
 Install the standalone binary on **macOS** (`arm64` / `x64`) or **Linux** (`x64` / `arm64`) — no Bun, Node, or Git required:
 
 ```sh
@@ -127,7 +113,7 @@ Triage Jira mentions, comments, status milestones, reactions, and Confluence pag
 
 ### Full-page Settings & zero-restart API token rotation
 
-Press <kbd>G</kbd> then <kbd>S</kbd> (or click your workspace menu → **Settings**) to configure default home view, comment submit shortcuts, theme, and workflow automations — synced across browser tabs and the macOS Desktop app via `user.db`. Under **Jira connection**, rotate expiring Atlassian API tokens in place with live verification and zero server restart.
+Press <kbd>G</kbd> then <kbd>S</kbd> (or click your workspace menu → **Settings**) to configure default home view, comment submit shortcuts, theme, and workflow automations — synced across browser tabs via `user.db`. Under **Jira connection**, rotate expiring Atlassian API tokens in place with live verification and zero server restart.
 
 ### What syncs to Jira
 

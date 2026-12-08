@@ -1,12 +1,11 @@
 # How LocalBoard runs
 
-LocalBoard has one Bun server. Browser and Desktop use the same HTTP API, profiles and SQLite data. The CLI starts or discovers that server. Tauri supplies a native window and notifications around the compiled Bun sidecar. There is no second Desktop backend.
+LocalBoard runs in your browser with one local Bun server. The CLI starts or discovers that server, which owns profiles, SQLite data and Jira sync.
 
 ```mermaid
 flowchart LR
   CLI[CLI launcher] --> Server[Bun server]
   Browser[Browser] --> Server
-  Desktop[Tauri Desktop] --> Server
   Server --> Profiles[Profile runtimes]
   Profiles --> Durable[user.db: views, preferences, write journal, receipts]
   Profiles --> Cache[cache.db: Jira mirror and derived caches]
@@ -15,9 +14,9 @@ flowchart LR
 
 ## Opening a board
 
-Source development, the installed CLI and Desktop use the same `startOrDiscover` function. A SQLite startup transaction serializes discovery and binding, so concurrent launches attach to one owner instead of starting another journal executor. The preferred address is `http://127.0.0.1:4747`; the launcher remembers its selected port if that port is occupied. Use the printed address rather than inventing another profile server. The default profile uses `/`; another profile uses `/p/<id>`. Its APIs use `/api/p/<id>/…`.
+Source development and the installed CLI use the same `startOrDiscover` function. A SQLite startup transaction serializes discovery and binding, so concurrent launches attach to one owner instead of starting another journal executor. The preferred address is `http://127.0.0.1:4747`; the launcher remembers its selected port if that port is occupied. Use the printed address rather than inventing another profile server. The default profile uses `/`; another profile uses `/p/<id>`. Its APIs use `/api/p/<id>/…`.
 
-Each profile owns its Jira client, mirror and write journal. The server reads boards from SQLite and pushes mirror changes over SSE. Property polling remains the reconnect fallback. A slow read cannot overwrite a newer write answer. Jira/Confluence notifications use their existing per-profile feed; Desktop adds native delivery. Inbox read/unread marks retain their separate, verified Atlassian feed protocol.
+Each profile owns its Jira client, mirror and write journal. The server reads boards from SQLite and pushes mirror changes over SSE. Property polling remains the reconnect fallback. A slow read cannot overwrite a newer write answer. Jira and Confluence notifications use their per-profile feed. The browser delivers OS notifications through a Service Worker. Inbox read/unread marks retain their separate, verified Atlassian feed protocol.
 
 ## Changing an issue
 
@@ -49,7 +48,7 @@ Undo remains per client. A held comment delete can be cancelled locally. Once a 
 | Saved views and shared preferences | Profile `user.db`, durable. |
 | Accepted writes, upload bytes and create receipts | Profile `user.db`, scoped to Jira site/account. Bytes are released only after completion. Receipts are not expired automatically. Completed records grow with usage; future compaction must retain deduplication identities. |
 | Board mirror and derived reads | Profile `cache.db`, rebuildable after the first upgraded startup imports old receipts. |
-| Drafts, local-only documents, undo, retained files | Existing browser/WebView storage and account/profile namespace. Preserved. |
+| Drafts, local-only documents, undo, retained files | Existing browser storage and account/profile namespace. Preserved. |
 | Browser receipt references | Request IDs only. Operations and accepted upload bytes live on the server. |
 
 On macOS, the durable root is `~/Library/Application Support/LocalBoard` and the cache root is `~/Library/Caches/LocalBoard`. Named profiles live below their existing `profiles/<id>` directories. Linux uses the existing XDG roots. `LOCALBOARD_HOME` remains the single home override. This change adds no directories, ports, services, dependencies or credential store.

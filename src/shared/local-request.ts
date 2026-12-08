@@ -19,8 +19,8 @@ export function isLocalRequest(req: Request): boolean {
 }
 
 /**
- * Like `isLocalRequest`, but also permits top-level GET document navigations (e.g. from `tauri://`
- * cold start or a browser address bar / extension handoff) while still blocking cross-site
+ * Like `isLocalRequest`, but also permits top-level GET document navigations (e.g. from
+ * a browser address bar or external link) while still blocking cross-site
  * `fetch()`, XHR, subresources, and iframes.
  */
 export function isLocalNavigationRequest(req: Request): boolean {

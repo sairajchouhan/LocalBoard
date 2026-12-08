@@ -261,9 +261,7 @@ export const actions = {
     });
     // The browser asks only on a user's own action, and this is the one a reminder's desktop notification follows from.
     // The macOS app has no such permission prompt: WKWebView always denies it, and the shell posts natively instead.
-    const desktop = typeof window !== "undefined" &&
-      (window as { __LOCALBOARD_DESKTOP__?: boolean }).__LOCALBOARD_DESKTOP__ === true;
-    if (at && !desktop && typeof Notification !== "undefined" && Notification.permission === "default")
+    if (at && typeof Notification !== "undefined" && Notification.permission === "default")
       void Notification.requestPermission().catch(() => {});
   },
   /** Marks a due reminder delivered and returns it, for the inbox row and desktop notification (reminder-delivery.ts). */

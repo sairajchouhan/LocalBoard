@@ -17,7 +17,6 @@ export type ParsedCli = {
   port?: number;
   home?: string;
   noOpen: boolean;
-  desktop?: boolean;
 };
 
 type Profile = { id: string; label: string };
@@ -34,18 +33,12 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
   let port: number | undefined;
   let home: string | undefined;
   let noOpen = false;
-  let desktop = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "-h" || arg === "--help") return { command: "help", instance, noOpen };
     if (arg === "-v" || arg === "--version") return { command: "version", instance, noOpen };
     if (arg === "--no-open") {
-      noOpen = true;
-      continue;
-    }
-    if (arg === "--desktop") {
-      desktop = true;
       noOpen = true;
       continue;
     }
@@ -89,7 +82,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCli {
   if (!isValidInstanceName(instance)) {
     throw new Error(`Invalid profile ID "${instance}": use letters, digits, ".", "-" and "_".`);
   }
-  return { command: command ?? "start", instance, port, home, noOpen, ...(desktop ? { desktop: true } : {}) };
+  return { command: command ?? "start", instance, port, home, noOpen };
 }
 
 function usage(): string {
@@ -246,7 +239,7 @@ export async function startOrDiscover({ paths, port, fallback, profileId, develo
   const root = paths.appRoot;
   mkdirSync(root, { recursive: true });
   using listener = new Database(join(root, "listener.sqlite"));
-  // Serialize discovery and binding across browser and desktop launches, even with different port flags.
+  // Serialize discovery and binding across CLI launches, even with different port flags.
   listener.exec("PRAGMA busy_timeout = 30000");
   listener.exec("BEGIN IMMEDIATE");
 
@@ -304,7 +297,6 @@ async function main() {
     } else {
       console.log(`localboard is already running on ${url}`);
     }
-    if (parsed.desktop) console.log(`LOCALBOARD_READY ${url}`);
     if (!parsed.noOpen) openBrowser(url);
     return;
   }

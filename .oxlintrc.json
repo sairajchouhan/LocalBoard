@@ -32,8 +32,6 @@
           "__TSR_index",
           "_instance",
           "__typename",
-          "__LOCALBOARD_DESKTOP__",
-          "__TAURI_INTERNALS__",
           "__localboardOpenPush"
         ]
       }

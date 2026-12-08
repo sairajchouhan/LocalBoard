@@ -5,11 +5,6 @@ import { Select } from "@/client/components/select";
 import { Switch } from "@/client/components/switch";
 import { Text } from "@/client/components/text";
 import { fetchApi } from "@/client/lib/profile";
-import {
-  checkForDesktopUpdate,
-  installDesktopUpdate,
-  useDesktopUpdate,
-} from "@/client/lib/desktop-updater";
 import { useThemePreference } from "@/client/lib/theme";
 import { automationsKey, homeViewKey, sendCommentKey } from "@/client/state/browser-preferences";
 import { refetchProperties } from "@/client/state/server-data";
@@ -304,47 +299,6 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
   );
 }
 
-function DesktopUpdatesCard() {
-  const update = useDesktopUpdate();
-  if (!update) return null;
-  const busy = update.phase === "checking" || update.phase === "downloading" || update.phase === "ready";
-  const statusText =
-    update.phase === "available"
-      ? `Version ${update.version} is available.`
-      : update.phase === "downloading"
-        ? `Downloading v${update.version ?? ""} (${update.progress ?? 0}%)…`
-        : update.phase === "ready"
-          ? "Installing update and restarting…"
-          : update.phase === "checking"
-            ? "Checking GitHub Releases…"
-            : update.phase === "up-to-date"
-              ? "You are on the latest version."
-              : update.phase === "error"
-                ? update.error || "Could not check for updates."
-                : "Signed updates are delivered automatically from GitHub Releases.";
-  return (
-    <SettingsCard title="Updates">
-      <div className="settings-row">
-        <span className="flex min-w-0 flex-col gap-[3px]">
-          <Text variant="smallPlus">LocalBoard v{update.currentVersion}</Text>
-          <Text variant="mini" color="muted">
-            {statusText}
-          </Text>
-        </span>
-        {update.phase === "available" ? (
-          <Button size="small" onClick={() => void installDesktopUpdate()}>
-            Update &amp; restart
-          </Button>
-        ) : (
-          <Button size="small" variant="secondary" disabled={busy} onClick={() => void checkForDesktopUpdate()}>
-            {update.phase === "checking" ? "Checking…" : "Check for updates"}
-          </Button>
-        )}
-      </div>
-    </SettingsCard>
-  );
-}
-
 /**
  * Full-page Linear-style Settings shell (⌘K "Preferences", G then S), with left navigation rail,
  * "Back to app" escape hatch, and grouped Settings cards for Preferences and Jira connection.
@@ -427,7 +381,7 @@ export function Preferences() {
       className="settings-shell fixed inset-0 z-40 flex bg-app text-fg"
     >
       <aside className="settings-sidebar flex w-[244px] shrink-0 flex-col">
-        <div data-tauri-drag-region className="settings-back-row">
+        <div className="settings-back-row">
           <button
             type="button"
             onClick={close}
@@ -490,7 +444,6 @@ export function Preferences() {
                 ))}
               </SettingsCard>
 
-              <DesktopUpdatesCard />
             </div>
           ) : (
             <JiraConnectionPage

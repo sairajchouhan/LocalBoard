@@ -182,14 +182,6 @@
   --st-hold: #f2994a;
 }
 
-:root[data-desktop-env="dev"] {
-  --logo-accent: #d97706;
-}
-
-:root[data-desktop-env="dev"]:where([data-theme="dark"]) {
-  --logo-accent: #fbbf24;
-}
-
 :root:where([data-theme="dark"]) {
   color-scheme: dark;
   --logo-ink: #ededf0;
@@ -3662,9 +3654,4 @@ pre.code-block .cb-ex-col button {
 }
 body.layoutScrollbarObtrusive .board-column-scroller {
   padding-right: 0;
-}
-
-/* Native macOS Tauri desktop shell: leave room for overlay traffic lights above the sidebar brand row. */
-html[data-desktop="macos"] .sidebar-scroller {
-  padding-top: 36px;
 }

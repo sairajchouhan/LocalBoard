@@ -163,9 +163,6 @@
 .settings-link:hover {
   text-decoration: underline;
 }
-html[data-desktop="macos"] .settings-sidebar {
-  padding-top: 36px;
-}
 @media (max-width: 767px) {
   .settings-sidebar {
     width: 180px;

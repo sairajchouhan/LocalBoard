@@ -44,6 +44,71 @@ describe("createSetupRoutes", () => {
     expect((await routes["/api/setup/connect"].POST(crossOrigin("/api/setup/connect", "POST"))).status).toBe(403);
     expect((await routes["/api/setup/boards"].POST(crossOrigin("/api/setup/boards", "POST"))).status).toBe(403);
     expect((await routes["/api/setup/complete"].POST(crossOrigin("/api/setup/complete", "POST"))).status).toBe(403);
+    expect((await routes["/api/setup/import"].POST(crossOrigin("/api/setup/import", "POST"))).status).toBe(403);
+  });
+
+  test("an import verifies against the site, never returns the token, and reports a denied read by profile only", async () => {
+    let result: "imported" | "denied" | "missing" = "imported";
+    const verifiedSites: string[] = [];
+    let reloads = 0;
+    let configured = false;
+    const routes = createSetupRoutes(
+      makeDeps({
+        profileId: "personal",
+        currentSettings: () => ({ site: "https://team.atlassian.net", boards: [7] }),
+        configured: () => configured,
+        reloadRuntime: async () => {
+          reloads++;
+        },
+        importLegacy: async (_source, verify) => {
+          if (result !== "imported") return { status: result };
+          const credentials = { email: "kc@team.example", token: "kc-secret" };
+          const verified = await verify(credentials);
+          verifiedSites.push(verified.site);
+          configured = true;
+          return { status: "imported", credentials, verified };
+        },
+      }),
+    );
+    const post = (body: unknown) => routes["/api/setup/import"].POST(
+      localRequest("/api/setup/import", { method: "POST", body: JSON.stringify(body) }),
+    );
+
+    expect((await post({ source: "elsewhere" })).status).toBe(400);
+    const launched = await post({ source: "keychain" });
+    expect(launched.status).toBe(200);
+    const text = await launched.text();
+    expect(JSON.parse(text)).toEqual({ ok: true, launched: true });
+    expect(text).not.toContain("kc-secret");
+    expect(verifiedSites).toEqual(["https://team.atlassian.net"]);
+    expect(reloads).toBe(1);
+
+    result = "denied";
+    const denied = await post({ source: "keychain" });
+    expect(denied.status).toBe(422);
+    expect(await denied.json()).toEqual({
+      error: 'LocalBoard was not allowed to read the Keychain for profile "personal". Paste an API token instead.',
+    });
+    result = "missing";
+    expect((await (await post({ source: "file" })).json()).error).toContain('No saved LocalBoard credential for profile "personal" in credentials.env');
+  });
+
+  test("an import without saved boards continues to space selection without the token", async () => {
+    const routes = createSetupRoutes(
+      makeDeps({
+        configured: () => false,
+        importLegacy: async (_source, verify) => {
+          const credentials = { email: "kc@team.example", token: "kc-secret" };
+          return { status: "imported", credentials, verified: await verify(credentials) };
+        },
+      }),
+    );
+    const response = await routes["/api/setup/import"].POST(
+      localRequest("/api/setup/import", { method: "POST", body: JSON.stringify({ source: "keychain", site: "team.atlassian.net" }) }),
+    );
+    const text = await response.text();
+    expect(text).not.toContain("kc-secret");
+    expect(JSON.parse(text)).toMatchObject({ ok: true, launched: false, email: "kc@team.example", site: "https://team.atlassian.net", boards: [{ id: 7 }] });
   });
 
   test("serves setup status and falls back to env token for connect and board search", async () => {

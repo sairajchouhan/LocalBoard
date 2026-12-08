@@ -24,7 +24,7 @@ if (import.meta.main) {
   const outdir = join(desktop, "dist");
   await buildDesktopShell(outdir, flavor);
   const sidecar = join(outdir, "resources", process.platform === "win32" ? "localboard.exe" : "localboard");
-  const build = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar], {
+  const build = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar, ...(flavor === "test" ? ["--test"] : [])], {
     cwd: repo, stdout: "inherit", stderr: "inherit",
   });
   if (await build.exited !== 0) process.exitCode = 1;

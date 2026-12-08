@@ -20,7 +20,8 @@ export async function packageDesktop(options: { flavor: DesktopFlavor; output: s
   const sidecar = join(dist, "resources", "localboard");
   await buildDesktopShell(dist, options.flavor);
   if (options.sidecar) {
-    const compile = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar], { cwd: repo, stdout: "inherit", stderr: "inherit" });
+    const flavorArgs = options.flavor === "test" ? ["--test"] : [];
+    const compile = Bun.spawn([process.execPath, "scripts/build-binary.ts", "--out", sidecar, ...flavorArgs], { cwd: repo, stdout: "inherit", stderr: "inherit" });
     if (await compile.exited !== 0) throw new Error("The LocalBoard server binary did not build.");
   }
   const test = options.flavor === "test";

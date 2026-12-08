@@ -112,7 +112,7 @@ export async function verifySetupBoards(
 }
 
 /**
- * Saves the Jira account's email and token through the credential store (Keychain on macOS, `credentials.env` elsewhere)
+ * Saves the Jira account's email and token to the profile's private record (`secrets/`, 0700/0600)
  * and non-secret settings to `<home>/settings.json`, then reloads in-memory env & `localSettings`.
  */
 export async function saveInstanceSetup(

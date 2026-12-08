@@ -102,6 +102,7 @@ async function loadApplication() {
     boards?: number[];
     writes?: boolean;
     tokenPage?: string;
+    credentialImport?: { keychain?: boolean; file?: boolean };
     user?: User;
     writable?: boolean;
     profileId?: string;
@@ -115,6 +116,10 @@ async function loadApplication() {
         boards: Array.isArray(client.boards) ? client.boards : [],
         writes: client.writes !== false,
         tokenPage: client.tokenPage ?? "https://id.atlassian.com/manage-profile/security/api-tokens",
+        credentialImport: {
+          keychain: Boolean(client.credentialImport?.keychain),
+          file: Boolean(client.credentialImport?.file),
+        },
       },
       loadError: "",
       loadWaiting: false,

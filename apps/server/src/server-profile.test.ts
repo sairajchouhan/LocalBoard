@@ -7,13 +7,11 @@ import { openServerProfile } from "./server-profile";
 const previous = {
   JIRA_EMAIL: process.env.JIRA_EMAIL,
   JIRA_TOKEN: process.env.JIRA_TOKEN,
-  LOCALBOARD_CREDENTIAL_STORE: process.env.LOCALBOARD_CREDENTIAL_STORE,
 };
 
 beforeEach(() => {
   delete process.env.JIRA_EMAIL;
   delete process.env.JIRA_TOKEN;
-  process.env.LOCALBOARD_CREDENTIAL_STORE = "file";
 });
 
 afterEach(() => {

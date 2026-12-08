@@ -1,5 +1,5 @@
 /** Read-only GET on the personal sandbox Jira's REST API, authenticated exactly as the app is: from that workspace's own
- *  credential store (Keychain, else its `credentials.env`), read into this process only and never printed.
+ *  private credential record (`secrets/`), read into this process only and never printed.
  *  `verify.sh jira` calls this after validating the site, so it can only ever reach the sandbox.
  *    bun .agents/skills/verify-better-jira/jira-get.ts <site> <api-path> */
 import { resolveInstancePaths } from "@localboard/server/cli/env";

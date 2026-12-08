@@ -218,7 +218,6 @@ async function main(): Promise<void> {
     LOCALBOARD_DESKTOP_SERVER_ENTRY: join(repo, "apps/server/src/cli/index.ts"),
     LOCALBOARD_DESKTOP_USER_DATA: userData,
     LOCALBOARD_HOME: home,
-    LOCALBOARD_CREDENTIAL_STORE: "file",
     PORT: String(port),
     JIRA_EMAIL: jira.email,
     JIRA_TOKEN: jira.token,

@@ -1,5 +1,7 @@
 import { localApiRoutes, localOnly } from "@localboard/shared/local-request";
 import type { LocalSettings } from "./config";
+import type { CredentialImport, Credentials } from "./credentials";
+import type { LegacySource } from "./legacy-credentials";
 import { TOKEN_PAGE } from "./jira-problem";
 import {
   normalizeSiteInput,
@@ -15,7 +17,11 @@ export type SetupDefaults = {
   hasToken: boolean;
   boards: number[];
   writes: boolean;
+  /** Which explicit imports setup may offer; decided without reading either store. */
+  credentialImport?: { keychain: boolean; file: boolean };
 };
+
+type Connected = Awaited<ReturnType<typeof connectJiraAccount>>;
 
 export type SetupRoutesDeps<Index> = {
   index: Index;
@@ -27,6 +33,12 @@ export type SetupRoutesDeps<Index> = {
   searchBoards: typeof searchSetupBoards;
   verifyBoards: typeof verifySetupBoards;
   saveSetup: typeof saveInstanceSetup;
+  importLegacy?: (
+    source: LegacySource,
+    verify: (credentials: Credentials) => Promise<Connected>,
+  ) => Promise<CredentialImport<Connected>>;
+  /** True once site, boards and credential are all present, so an import can launch straight into the board. */
+  configured?: () => boolean;
   reloadRuntime: () => Promise<void>;
   log?: (message: string) => void;
 };
@@ -89,6 +101,43 @@ export function createSetupRoutes<Index>(deps: SetupRoutesDeps<Index>) {
             { error: error instanceof Error ? error.message : "Could not search Jira boards." },
             { status: 422 },
           );
+        }
+      }),
+    },
+    "/api/setup/import": {
+      POST: localOnly(async (req: Request) => {
+        if (!deps.importLegacy) return Response.json({ error: "Import is not available here." }, { status: 404 });
+        if (completing) return Response.json({ error: "Setup is already finishing." }, { status: 409 });
+        completing = true;
+        const profile = deps.profileId ?? "default";
+        try {
+          const body = (await req.json().catch(() => ({}))) as { source?: unknown; site?: unknown };
+          const source = body.source === "keychain" || body.source === "file" ? body.source : null;
+          if (!source) return Response.json({ error: "Choose what to import." }, { status: 400 });
+          const given = typeof body.site === "string" && body.site.trim() ? body.site : deps.currentSettings().site ?? "";
+          const site = normalizeSiteInput(given);
+          const result = await deps.importLegacy(source, (credentials) => deps.connect({ site, ...credentials }));
+          const from = source === "keychain" ? "the Keychain" : "credentials.env";
+          if (result.status === "missing") {
+            return Response.json({ error: `No saved LocalBoard credential for profile "${profile}" in ${from}. Paste an API token instead.` }, { status: 422 });
+          }
+          if (result.status === "denied") {
+            return Response.json({ error: `LocalBoard was not allowed to read ${from} for profile "${profile}". Paste an API token instead.` }, { status: 422 });
+          }
+          (deps.log ?? console.log)(`[setup] profile ${profile}: credential ${result.status === "imported" ? `imported from ${from}` : "already saved"}`);
+          if (deps.configured?.()) {
+            await deps.reloadRuntime();
+            return Response.json({ ok: true, launched: true });
+          }
+          const connected = result.status === "imported" ? result.verified : await deps.connect({ site, ...result.credentials });
+          return Response.json({ ok: true, launched: false, email: result.credentials.email, ...connected });
+        } catch (error) {
+          return Response.json(
+            { error: error instanceof Error ? error.message : "Could not import the saved credential." },
+            { status: 422 },
+          );
+        } finally {
+          completing = false;
         }
       }),
     },

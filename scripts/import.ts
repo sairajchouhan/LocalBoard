@@ -3,17 +3,19 @@
  *  Reads repo `instances/<name>/`, `~/.config/localboard/instances/*` (with its cache and data siblings), and
  *  `<appRoot>/profiles/*`, then copies into the app root (`~/Library/Application Support/LocalBoard` on macOS).
  *  It copies, never deletes: every write goes to a temp name and is renamed into place, already-identical files are
- *  skipped, and a repeated or interrupted run converges. Each profile's Jira token moves into the credential store, and
- *  the old credentials file stays where it was. Only the `work` instance (or the profile already at the app root)
+ *  skipped, and a repeated or interrupted run converges. Each profile's Jira pair is copied to its `credentials.env`
+ *  (0600) for setup's validated "Import from credentials.env"; it never overwrites a profile's private record, and the old
+ *  credentials file stays where it was. Only the `work` instance (or the profile already at the app root)
  *  becomes the default profile; every other source, including a lone `--from`, becomes `profiles/<id>`. */
 import { copyFile, mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { parseEnvText, resolveInstancePaths } from "@localboard/server/cli/env";
 import type { LocalSettings } from "@localboard/server/config";
-import { credentialProfileKey, credentialsLocation, saveCredentials } from "@localboard/server/credentials";
+import { chmod } from "node:fs/promises";
+import { credentialProfileKey, credentialsLocation } from "@localboard/server/credentials";
 import { profileDirectories } from "@localboard/server/instance-files";
 
 type Environment = Record<string, string | undefined>;
@@ -279,12 +281,13 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
       ? Buffer.from(`${JSON.stringify({ ...source.settings, name: label }, null, 2)}\n`)
       : undefined;
     const found = await readCredentialsFrom(source);
-    if (found) credentials.set(credentialProfileKey(target.dataDir), found);
+    if (found) credentials.set(target.dataDir, found);
 
     for (const dir of new Set([source.dir, source.dataDir, source.cacheDir])) {
       for (const file of await walk(dir)) {
         const name = basename(file);
-        if (isCredentialsFile(name)) continue;
+        // A profile's private record never travels as a plain copy; setup's import writes a fresh one.
+        if (isCredentialsFile(name) || relative(dir, file).split(sep)[0] === "secrets") continue;
         const destination = join(
           isCacheFile(name) ? target.cacheDir : target.dataDir,
           relative(dir, file),
@@ -299,8 +302,8 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
     if (file.action === "copy") log(`copy ${file.source} -> ${file.destination} (${file.size} bytes)`);
     else log(`${file.action} ${file.source} -> ${file.destination} (${file.size} bytes)`);
   }
-  for (const [key, saved] of credentials) {
-    if (options.dryRun) log(`credentials ${saved.path} -> ${credentialsLocation(key)}`);
+  for (const [dataDir, saved] of credentials) {
+    if (options.dryRun) log(`credentials ${saved.path} -> ${join(dataDir, "credentials.env")}`);
   }
 
   if (options.dryRun) {
@@ -321,8 +324,19 @@ export async function runImport(options: ImportOptions = {}): Promise<ImportResu
   }
 
   let saved = 0;
-  for (const [key, found] of credentials) {
-    await saveCredentials(key, found.credentials);
+  for (const [dataDir, found] of credentials) {
+    // A profile that already has its private record is set up; a plain copy beside it would never be imported or cleaned.
+    if (existsSync(credentialsLocation(credentialProfileKey(dataDir)))) continue;
+    const destination = join(dataDir, "credentials.env");
+    const { email, token } = found.credentials;
+    const content = `JIRA_EMAIL=${JSON.stringify(email)}\nJIRA_TOKEN=${JSON.stringify(token)}\n`;
+    if ((await readFile(destination, "utf8").catch(() => null)) !== content) {
+      await mkdir(dataDir, { recursive: true });
+      await writeAtomic(destination, async (temp) => {
+        await writeFile(temp, content, { mode: 0o600 });
+        await chmod(temp, 0o600);
+      });
+    }
     saved++;
   }
 

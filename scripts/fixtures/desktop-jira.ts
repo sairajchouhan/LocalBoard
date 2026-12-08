@@ -11,6 +11,8 @@ export type DesktopJira = {
   caFile: string;
   email: string;
   token: string;
+  /** Authenticated requests per accepted token. */
+  tokensUsed: Map<string, number>;
   /** Attachment uploads Jira accepted, in order, with a SHA-256 of the bytes that arrived. */
   uploads: Array<{ key: string; name: string; size: number; sha256: string }>;
   /** Issue edits Jira accepted (`writes` only), in order. */
@@ -41,13 +43,15 @@ async function selfSignedCertificate(directory: string): Promise<{ cert: string;
 }
 
 /** `issues` synthetic issues on one board; `writes` also accepts attachment uploads and summary edits (only ever into
- *  this fake). */
+ *  this fake). `tokens` are further API tokens it accepts for the same email (rotation checks); `tokensUsed` counts the
+ *  authenticated requests per token. */
 export async function startDesktopJira(
   directory: string,
-  options: { issues?: number; writes?: boolean } = {},
+  options: { issues?: number; writes?: boolean; tokens?: string[] } = {},
 ): Promise<DesktopJira> {
   const { cert, key } = await selfSignedCertificate(directory);
-  const expectedAuth = `Basic ${btoa(`${EMAIL}:${TOKEN}`)}`;
+  const accepted = new Map([TOKEN, ...(options.tokens ?? [])].map((token) => [`Basic ${btoa(`${EMAIL}:${token}`)}`, token]));
+  const tokensUsed = new Map<string, number>();
   const status = { id: "1", name: "To Do", statusCategory: { key: "new", name: "To Do" } };
   const board = { id: 1, name: "Synthetic board", location: { projectKey: "SYN", projectId: 1, name: "Synthetic" } };
   type Attachment = { id: string; filename: string; size: number; mimeType: string; created: string; author: { accountId: string } };
@@ -77,7 +81,9 @@ export async function startDesktopJira(
     async fetch(req) {
       const path = new URL(req.url).pathname;
       if (path === "/_edge/tenant_info") return Response.json({});
-      if (req.headers.get("Authorization") !== expectedAuth) return new Response(null, { status: 401 });
+      const token = accepted.get(req.headers.get("Authorization") ?? "");
+      if (token === undefined) return new Response(null, { status: 401 });
+      tokensUsed.set(token, (tokensUsed.get(token) ?? 0) + 1);
       const upload = /^\/rest\/api\/3\/issue\/(SYN-\d+)\/attachments$/.exec(path);
       if (options.writes && upload && req.method === "POST") {
         const file = (await req.formData()).get("file");
@@ -134,6 +140,7 @@ export async function startDesktopJira(
     caFile: cert,
     email: EMAIL,
     token: TOKEN,
+    tokensUsed,
     uploads,
     edits,
     offline: async () => {

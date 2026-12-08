@@ -44,6 +44,8 @@ export function SetupWizard({
   const [connecting, setConnecting] = useState(false);
   const [connectError, setConnectError] = useState("");
   const [connected, setConnected] = useState<ConnectedState | null>(null);
+  const [importing, setImporting] = useState<"keychain" | "file" | null>(null);
+  const [hasSavedToken, setHasSavedToken] = useState(initial.hasToken);
 
   const [query, setQuery] = useState("");
   const [selectedIds, setSelectedIds] = useState<number[]>(() => initial.boards);
@@ -132,6 +134,47 @@ export function SetupWizard({
       setConnecting(false);
     }
   };
+
+  /** One explicit read of the older build's saved pair; the server verifies it with Jira and keeps the token to itself. */
+  const handleImport = async (source: "keychain" | "file") => {
+    if (importing || connecting) return;
+    setImporting(source);
+    setConnectError("");
+    try {
+      const response = await fetchApi("/api/setup/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source, site }),
+      });
+      const body = (await response.json().catch(() => ({}))) as Partial<ConnectedState> & {
+        ok?: boolean;
+        launched?: boolean;
+        email?: string;
+        error?: string;
+      };
+      if (!response.ok || !body.ok) throw new Error(body.error ?? "Could not import the saved credential.");
+      if (body.launched) {
+        await onComplete();
+        return;
+      }
+      if (!body.site || !body.user || !Array.isArray(body.boards)) throw new Error("Could not import the saved credential.");
+      setHasSavedToken(true);
+      setToken("");
+      if (body.email) setEmail(body.email);
+      setSite(body.site);
+      setConnected({ site: body.site, user: body.user, boards: body.boards, partial: Boolean(body.partial) });
+      setSelectedIds((prev) => {
+        const valid = prev.filter((id) => body.boards!.some((b) => b.id === id));
+        if (valid.length) return valid;
+        return body.boards!.length === 1 ? [body.boards![0]!.id] : [];
+      });
+    } catch (err) {
+      setConnectError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setImporting(null);
+    }
+  };
+  const importSources = (["keychain", "file"] as const).filter((source) => initial.credentialImport[source]);
 
   const handleComplete = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -252,7 +295,7 @@ export function SetupWizard({
                 <TextInput
                   id="setup-token"
                   type="password"
-                  placeholder={initial.hasToken ? "Leave blank to keep saved token" : "Paste your Atlassian API token"}
+                  placeholder={hasSavedToken ? "Leave blank to keep saved token" : "Paste your Atlassian API token"}
                   value={token}
                   onChange={(e) => {
                     setToken(e.target.value);
@@ -261,7 +304,7 @@ export function SetupWizard({
                   className="w-full"
                 />
                 <Text as="p" variant="mini" color="muted">
-                  Stored locally in the macOS Keychain (or a 0600 credentials file on other systems). Sent only to your Jira site.
+                  Stored on this computer in a private file only you can read. Sent only to your Jira site.
                 </Text>
               </div>
 
@@ -271,12 +314,41 @@ export function SetupWizard({
                 </p>
               )}
 
+              {importSources.length > 0 && (
+                <div className="flex flex-col divide-y divide-line rounded-[6px] border border-line bg-panel/40">
+                  {importSources.map((source) => (
+                    <div key={source} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                      <div className="min-w-0">
+                        <Text as="p" variant="miniPlus" color="base">
+                          {source === "keychain" ? "Saved in the Keychain" : "Saved in credentials.env"}
+                        </Text>
+                        <Text as="p" variant="mini" color="muted">
+                          {source === "keychain"
+                            ? "Use the token an earlier LocalBoard kept in your macOS Keychain. macOS may ask once."
+                            : "Use the token an earlier LocalBoard kept in this profile's credentials.env."}
+                        </Text>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="small"
+                        disabled={Boolean(importing) || connecting || !site.trim()}
+                        icon={importing === source ? <GridLoader variant="pong" size="small" /> : undefined}
+                        onClick={() => void handleImport(source)}
+                      >
+                        {importing === source ? "Importing…" : source === "keychain" ? "Import from Keychain" : "Import file"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <div className="mt-1 flex items-center justify-end">
                 <Button
                   type="submit"
                   variant="primary"
                   size="medium"
-                  disabled={connecting || !site.trim() || !email.trim() || (!token.trim() && !initial.hasToken)}
+                  disabled={Boolean(importing) || connecting || !site.trim() || !email.trim() || (!token.trim() && !hasSavedToken)}
                   icon={connecting ? <GridLoader variant="pong" size="small" /> : undefined}
                 >
                   {connecting ? "Connecting…" : "Continue"}

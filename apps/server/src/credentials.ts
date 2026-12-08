@@ -1,38 +1,56 @@
-import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { parseEnvText } from "./cli/env";
+import {
+  readLegacyCredentials,
+  removeLegacyCredentials,
+  type LegacyCleanup,
+  type LegacyKeyStore,
+  type LegacySource,
+} from "./legacy-credentials";
+import { createSecretStore, type SecretStoreHooks } from "./secret-store";
 
 /** The Jira account's secret pair. It is never written to SQLite, JSON responses, exports, logs or browser storage. */
 export type Credentials = { email: string; token: string };
 
-const FILE = "credentials.env";
-const LEGACY_FILE = ".env";
-const DEFAULT_SERVICE = "LocalBoard";
-const LEGACY_SERVICE = "Localboard";
+/** Where the pair came from before the file store, and whether its old copy was cleaned up. Not secret. */
+export type CredentialMigration = {
+  source: LegacySource;
+  importedAt: string;
+  cleanup?: { status: LegacyCleanup["status"]; at: string };
+};
 
-/** Stable id for a profile folder: the Keychain account name and the file store's folder. */
+type CredentialRecord = Credentials & { version: 1; savedAt: string; migration?: CredentialMigration };
+
+const SECRETS_DIR = "secrets";
+const RECORD = "jira-credential";
+
+/** Stable id for a profile folder; its private record lives under `<profileKey>/secrets/`. */
 export function credentialProfileKey(profileDir: string): string {
   return resolve(profileDir);
 }
 
-function service(): string {
-  return process.env.LOCALBOARD_KEYCHAIN_SERVICE?.trim() || DEFAULT_SERVICE;
+/** Where this profile's record lives, for `localboard status` (never the secret itself). */
+export function credentialsLocation(profileKey: string): string {
+  return join(profileKey, SECRETS_DIR, `${RECORD}.bin`);
 }
 
-/** macOS keeps secrets in the Keychain; `LOCALBOARD_CREDENTIAL_STORE=file` pins tests and CI to the file store. */
-function useKeychain(): boolean {
-  return (
-    process.platform === "darwin" &&
-    process.env.LOCALBOARD_CREDENTIAL_STORE?.trim().toLowerCase() !== "file" &&
-    typeof Bun !== "undefined" &&
-    typeof Bun.secrets?.get === "function"
-  );
+let storeHooks: SecretStoreHooks = {};
+/** Test seam for the interrupted-write checks. */
+export function setCredentialStoreHooks(hooks: SecretStoreHooks): void {
+  storeHooks = hooks;
 }
+const store = (profileKey: string) => createSecretStore(join(profileKey, SECRETS_DIR), storeHooks);
 
-function fromEnvironment(env: NodeJS.ProcessEnv): Credentials | null {
-  const email = env.JIRA_EMAIL?.trim();
-  const token = env.JIRA_TOKEN?.trim();
-  return email && token ? { email, token } : null;
+// The owning server is the only writer of a profile's record (its app-root lock); this chain orders its own writes.
+const chains = new Map<string, Promise<unknown>>();
+function serialized<T>(profileKey: string, task: () => Promise<T>): Promise<T> {
+  const previous = chains.get(profileKey) ?? Promise.resolve();
+  const next = previous.catch(() => {}).then(task);
+  const tail = next.catch(() => {});
+  chains.set(profileKey, tail);
+  void tail.then(() => {
+    if (chains.get(profileKey) === tail) chains.delete(profileKey);
+  });
+  return next;
 }
 
 function fromFields(email: unknown, token: unknown): Credentials | null {
@@ -41,93 +59,117 @@ function fromFields(email: unknown, token: unknown): Credentials | null {
     : null;
 }
 
-function decode(value: string): Credentials | null {
+function fromEnvironment(env: NodeJS.ProcessEnv): Credentials | null {
+  return fromFields(env.JIRA_EMAIL, env.JIRA_TOKEN);
+}
+
+async function readRecord(profileKey: string): Promise<CredentialRecord | null> {
+  const bytes = await store(profileKey).get(RECORD);
+  if (!bytes) return null;
   try {
-    const parsed = JSON.parse(value) as { email?: unknown; token?: unknown };
-    return fromFields(parsed.email, parsed.token);
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Partial<CredentialRecord>;
+    const pair = parsed.version === 1 ? fromFields(parsed.email, parsed.token) : null;
+    return pair ? { ...parsed, ...pair, version: 1, savedAt: String(parsed.savedAt ?? "") } : null;
   } catch {
     return null;
   }
 }
 
-async function readFileCredentials(profileKey: string): Promise<Credentials | null> {
-  for (const name of [FILE, LEGACY_FILE]) {
-    const text = await readFile(join(profileKey, name), "utf8").catch(() => null);
-    if (text === null) continue;
-    const env = parseEnvText(text);
-    const credentials = fromFields(env.JIRA_EMAIL, env.JIRA_TOKEN);
-    if (credentials) return credentials;
-  }
-  return null;
-}
-
-function legacyKeychainEntries(activeService: string, profileKey: string): Array<{ service: string; name: string }> {
-  if (activeService !== DEFAULT_SERVICE) return [];
-  const legacyKey = profileKey.replace(/\/LocalBoard(\/|$)/, "/Localboard$1");
-  const entries: Array<{ service: string; name: string }> = [{ service: LEGACY_SERVICE, name: profileKey }];
-  if (legacyKey !== profileKey) {
-    entries.push({ service: LEGACY_SERVICE, name: legacyKey }, { service: DEFAULT_SERVICE, name: legacyKey });
-  }
-  return entries;
+async function writeRecord(profileKey: string, record: CredentialRecord): Promise<void> {
+  await store(profileKey).set(RECORD, new TextEncoder().encode(JSON.stringify(record)));
 }
 
 /**
- * The given environment wins (headless and CI); else the macOS Keychain, else the profile's `credentials.env`.
- * Callers pass only their own profile's environment, never the whole shell, so one profile's token cannot serve another.
+ * The profile's injected environment wins (headless and CI), then its private record. Never the Keychain or a legacy
+ * file: those are reached only by an explicit import. Callers pass only their own profile's environment.
  */
 export async function readCredentials(profileKey: string, env: NodeJS.ProcessEnv): Promise<Credentials | null> {
   const fromEnv = fromEnvironment(env);
   if (fromEnv) return fromEnv;
-  if (useKeychain()) {
-    const activeService = service();
-    const value = await Bun.secrets.get({ service: activeService, name: profileKey }).catch(() => null);
-    const stored = value ? decode(value) : null;
-    if (stored) return stored;
-    for (const legacy of legacyKeychainEntries(activeService, profileKey)) {
-      const legacyValue = await Bun.secrets.get(legacy).catch(() => null);
-      const migrated = legacyValue ? decode(legacyValue) : null;
-      if (!migrated) continue;
-      try {
-        await Bun.secrets.set({ service: activeService, name: profileKey, value: JSON.stringify(migrated) });
-        await Bun.secrets.delete(legacy).catch(() => {});
-      } catch {
-        // Keep returning the read credentials even if the background migration write failed.
-      }
-      return migrated;
-    }
-  }
-  return readFileCredentials(profileKey);
+  const record = await readRecord(profileKey);
+  return record ? { email: record.email, token: record.token } : null;
 }
 
-/** Saves the account's email and token to the Keychain on macOS, or to `credentials.env` (`0600`) elsewhere. */
-export async function saveCredentials(profileKey: string, credentials: Credentials): Promise<void> {
-  const { email, token } = credentials;
-  if (useKeychain()) {
-    await Bun.secrets.set({ service: service(), name: profileKey, value: JSON.stringify({ email, token }) });
-    return;
-  }
-  await mkdir(profileKey, { recursive: true, mode: 0o700 });
-  const path = join(profileKey, FILE);
-  await writeFile(path, `JIRA_EMAIL=${JSON.stringify(email)}\nJIRA_TOKEN=${JSON.stringify(token)}\n`, {
-    mode: 0o600,
+/** Writes the pair to the profile's private record, keeping its migration note. */
+export function saveCredentials(profileKey: string, credentials: Credentials): Promise<void> {
+  const pair = fromFields(credentials.email, credentials.token);
+  if (!pair) return Promise.reject(new Error("A Jira credential needs an email and an API token."));
+  return serialized(profileKey, async () => {
+    const previous = await readRecord(profileKey).catch(() => null);
+    await writeRecord(profileKey, {
+      version: 1,
+      ...pair,
+      savedAt: new Date().toISOString(),
+      ...(previous?.migration ? { migration: previous.migration } : {}),
+    });
   });
-  await chmod(path, 0o600);
 }
 
-/** Removes the stored pair (the file store only for the file it owns, never a legacy `.env`). */
-export async function deleteCredentials(profileKey: string): Promise<void> {
-  if (useKeychain()) {
-    const activeService = service();
-    await Bun.secrets.delete({ service: activeService, name: profileKey });
-    for (const legacy of legacyKeychainEntries(activeService, profileKey)) {
-      await Bun.secrets.delete(legacy).catch(() => {});
+/** Removes the private record. */
+export function deleteCredentials(profileKey: string): Promise<void> {
+  return serialized(profileKey, () => store(profileKey).remove(RECORD));
+}
+
+export type CredentialImport<T> =
+  | { status: "imported"; credentials: Credentials; verified: T }
+  | { status: "current"; credentials: Credentials }
+  | { status: "missing" }
+  | { status: "denied" };
+
+/**
+ * One-time import of a pre-file-store pair. A valid private record always wins, so a retry (or an import racing a
+ * rotation) returns it unchanged. The legacy pair must pass `verify` (the read-only connection check) before it is
+ * committed, and its old copy stays in place until `cleanupLegacyCredentials`.
+ */
+export async function importLegacyCredentials<T>(
+  profileKey: string,
+  source: LegacySource,
+  verify: (credentials: Credentials) => Promise<T>,
+  options: { keyStore?: LegacyKeyStore | null; env?: NodeJS.ProcessEnv } = {},
+): Promise<CredentialImport<T>> {
+  const existing = await readRecord(profileKey);
+  if (existing) return { status: "current", credentials: { email: existing.email, token: existing.token } };
+  const legacy = await readLegacyCredentials(profileKey, source, options.keyStore, options.env);
+  if (legacy.status !== "found") return legacy;
+  // The probe runs before the queue, so a slow Jira never holds up a rotation.
+  const verified = await verify(legacy.credentials);
+  return serialized(profileKey, async () => {
+    const current = await readRecord(profileKey);
+    if (current) return { status: "current" as const, credentials: { email: current.email, token: current.token } };
+    await writeRecord(profileKey, {
+      version: 1,
+      ...legacy.credentials,
+      savedAt: new Date().toISOString(),
+      migration: { source, importedAt: new Date().toISOString() },
+    });
+    return { status: "imported" as const, credentials: legacy.credentials, verified };
+  });
+}
+
+/** The record's migration note, for the settings page (no secret). */
+export async function credentialMigration(profileKey: string): Promise<CredentialMigration | null> {
+  return (await readRecord(profileKey).catch(() => null))?.migration ?? null;
+}
+
+/**
+ * Separate, explicit cleanup after a successful import: deletes the legacy copy and notes the outcome. A delete the OS
+ * refuses comes back as `kept`, never as an error, because the committed record is already the credential.
+ */
+export function cleanupLegacyCredentials(
+  profileKey: string,
+  options: { keyStore?: LegacyKeyStore | null; env?: NodeJS.ProcessEnv } = {},
+): Promise<LegacyCleanup | { status: "nothing"; detail: string }> {
+  return serialized(profileKey, async () => {
+    const record = await readRecord(profileKey);
+    if (!record?.migration) return { status: "nothing" as const, detail: "This profile has no imported credential to clean up." };
+    if (record.migration.cleanup?.status === "removed") {
+      return { status: "removed" as const, detail: "The old copy was already removed." };
     }
-    return;
-  }
-  await rm(join(profileKey, FILE), { force: true });
-}
-
-/** Where this profile's secrets live, for `localboard status` (never the secret itself). */
-export function credentialsLocation(profileKey: string): string {
-  return useKeychain() ? `macOS Keychain (${service()})` : join(profileKey, FILE);
+    const result = await removeLegacyCredentials(profileKey, record.migration.source, options.keyStore, options.env);
+    await writeRecord(profileKey, {
+      ...record,
+      migration: { ...record.migration, cleanup: { status: result.status, at: new Date().toISOString() } },
+    });
+    return result;
+  });
 }

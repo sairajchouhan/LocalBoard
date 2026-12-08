@@ -133,7 +133,57 @@ type AuthTokenInfo = {
   email: string;
   tokenUpdatedAt?: string;
   tokenPage: string;
+  /** Set when this profile's credential was imported from an older build's Keychain item or credentials.env. */
+  migration?: { source: "keychain" | "file"; importedAt: string; cleanup?: { status: "removed" | "kept"; at: string } } | null;
 };
+
+/** The old copy an import left in place for rollback, and the explicit action that removes it. */
+function PreviousCredentialCard({ migration }: { migration: NonNullable<AuthTokenInfo["migration"]> }) {
+  const [removing, setRemoving] = useState(false);
+  const [result, setResult] = useState<{ status: string; detail: string } | null>(
+    migration.cleanup?.status === "removed" ? { status: "removed", detail: "" } : null,
+  );
+  const keychain = migration.source === "keychain";
+  const removed = result?.status === "removed";
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      const res = await fetchApi("/api/auth/token/legacy", { method: "DELETE" });
+      const data = (await res.json().catch(() => ({}))) as { status?: string; detail?: string; error?: string };
+      setResult(res.ok && data.status
+        ? { status: data.status, detail: data.detail ?? "" }
+        : { status: "kept", detail: data.error ?? "Could not remove the old copy." });
+    } catch {
+      setResult({ status: "kept", detail: "Could not reach the local server." });
+    } finally {
+      setRemoving(false);
+    }
+  };
+  return (
+    <SettingsCard title="Previous credential">
+      <div className="settings-row">
+        <span className="flex min-w-0 flex-col gap-[3px]">
+          <Text variant="smallPlus">{keychain ? "Old Keychain item" : "Old credentials.env"}</Text>
+          <Text variant="mini" color="muted">
+            {removed
+              ? "Removed. LocalBoard uses only its private file."
+              : "Kept after import so you can roll back. LocalBoard no longer reads it."}
+          </Text>
+          {result && !removed && result.detail && (
+            <Text as="p" role="status" variant="mini" color="muted">
+              {result.detail}
+            </Text>
+          )}
+        </span>
+        {!removed && (
+          <Button size="small" variant="secondary" disabled={removing} onClick={() => void remove()}>
+            {removing ? "Removing…" : "Remove"}
+          </Button>
+        )}
+      </div>
+    </SettingsCard>
+  );
+}
 
 function formatTokenAge(iso?: string): string | null {
   if (!iso) return null;
@@ -295,6 +345,8 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
           )}
         </div>
       </SettingsCard>
+
+      {info.migration && <PreviousCredentialCard migration={info.migration} />}
     </div>
   );
 }

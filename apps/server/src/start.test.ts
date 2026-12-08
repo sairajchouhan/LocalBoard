@@ -190,7 +190,6 @@ test("stopping a configured server keeps ownership until in-flight mirror work f
       PATH: process.env.PATH,
       HOME: home,
       LOCALBOARD_HOME: home,
-      LOCALBOARD_CREDENTIAL_STORE: "file",
       NODE_ENV: "production",
       JIRA_URL: "https://fixture.example.test",
       JIRA_EMAIL: "fixture@example.test",

@@ -28,7 +28,7 @@ This app is a Linear clone on Jira Cloud. Never guess Linear's layout, styling, 
 
 # Sites and servers
 
-- One app root holds the real data: settings, `user.db` and `workspaces` under `profiles/<id>/` in `~/Library/Application Support/LocalBoard`, and `cache.db` in `~/Library/Caches/LocalBoard` (XDG dirs on Linux). Jira tokens live in the macOS Keychain (service `LocalBoard`), otherwise in a 0600 `credentials.env`. `LOCALBOARD_HOME` is the only path override.
+- One app root holds the real data: settings, `user.db` and `workspaces` under `profiles/<id>/` in `~/Library/Application Support/LocalBoard`, and `cache.db` in `~/Library/Caches/LocalBoard` (XDG dirs on Linux). Jira tokens live in each profile's private `secrets/jira-credential.bin` (0700 dir, 0600 file); older Keychain items (service `LocalBoard`) and `credentials.env` files are read only by an explicit setup import. `LOCALBOARD_HOME` is the only path override.
 - One server only: **127.0.0.1:4747**, started as `bun start "$HOME/Library/Application Support/LocalBoard"`. Its default workspace is "Contentstack", the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (such as `personal`, the sandbox Jira, safe to write) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
 - `instances/<name>/` is the old dev layout, kept only as a backup and import source. `bun run import [--dry-run] [--from <dir>] [--name <label>]` copies it into the app root and never deletes the source.
 - Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:4747` (e.g. via `.raj/restart-server.sh` when present). Never use port 6000.

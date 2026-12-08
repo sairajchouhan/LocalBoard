@@ -6,7 +6,7 @@ import { runSetup } from "./setup-flow";
 
 if (process.argv.includes("--help")) {
   console.log(
-    "bun run setup <name>          Connect instances/<name> to your Jira Cloud site, account and boards, and choose whether edits go to Jira\nbun run setup <name> --check  Check the saved setup against Jira (reads only, changes nothing)\n\nEnvironment: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARDS, JIRA_CACHE, PORT, and JIRA_WRITES=off to keep bun start local.\nSite, boards and the edits switch go in instances/<name>/settings.json; the email and token go to the macOS Keychain (or credentials.env on other systems). Git ignores instances/.",
+    "bun run setup <name>          Connect instances/<name> to your Jira Cloud site, account and boards, and choose whether edits go to Jira\nbun run setup <name> --check  Check the saved setup against Jira (reads only, changes nothing)\n\nEnvironment: JIRA_URL, JIRA_EMAIL, JIRA_TOKEN, JIRA_BOARDS, JIRA_CACHE, PORT, and JIRA_WRITES=off to keep bun start local.\nSite, boards and the edits switch go in instances/<name>/settings.json; the email and token go to the profile's private record (secrets/, 0600). Git ignores instances/.",
   );
   process.exit(0);
 }
@@ -51,7 +51,7 @@ async function secret(saved: string): Promise<string> {
     process.stdin.on("data", read);
   });
 }
-/** Credentials go to the credential store (Keychain on macOS, `credentials.env` elsewhere); settings to settings.json. */
+/** Credentials go to the profile's private record; settings to settings.json. */
 const save = (credentials: { email: string; token: string }, settings: LocalSettings) =>
   saveInstanceSetup(credentials, settings);
 const checking = process.argv.includes("--check");

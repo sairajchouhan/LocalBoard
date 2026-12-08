@@ -1,6 +1,6 @@
 /** Runs one copy of localboard: `bun scripts/instance.ts <start|dev|setup> <name|path> [setup args]`.
  *  An instance is a folder holding everything one Jira site and account needs: `settings.json` (site, boards, the edits
- *  switch), `user.db` and `cache.db`; its Jira token lives in the Keychain on macOS (or `credentials.env` elsewhere).
+ *  switch), `user.db` and `cache.db`; its Jira token lives in its private `secrets/` record.
  *  A name is `instances/<name>`; anything with a `/` is a folder path.
  *  `start` builds the instance to `dist/<folder name>` and runs it in production; `dev` restarts its backend on source changes; `setup`
  *  makes the folder and connects it to Jira. The shell's env still lands on top, so `PORT=3031 bun start personal` moves

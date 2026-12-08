@@ -270,8 +270,8 @@ test("source and installed launchers concurrently discover one existing owner wi
   }) });
   await Bun.write(join(home, "settings.json"), JSON.stringify({ port: owner.port }));
   const children = [
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", NODE_ENV: "development", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, NODE_ENV: "development", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, PORT: "" }, stdout: "pipe", stderr: "pipe" }),
   ];
   try {
     expect(await Promise.all(children.map(child => child.exited))).toEqual([0, 0]);
@@ -289,7 +289,7 @@ test("simultaneous fresh source and CLI launches bind one server for the same ho
   const reserves = [0, 0].map(() => Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() }));
   const [sourcePort, cliPort] = reserves.map((server) => server.port);
   await Promise.all(reserves.map((server) => server.stop(true)));
-  const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, LOCALBOARD_CREDENTIAL_STORE: "file" };
+  const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home };
   const children = [
     Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { ...env, PORT: String(sourcePort), NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe" }),
     Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home, "--port", String(cliPort)], { env, stdout: "pipe", stderr: "pipe" }),

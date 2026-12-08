@@ -43,7 +43,7 @@ Undo remains per client. A held comment delete can be cancelled locally. Once a 
 
 | Data | Owner and lifetime |
 | --- | --- |
-| Credentials | macOS Keychain, or owner-only credential file on other platforms. Unchanged. |
+| Credentials | Per-profile private record under `secrets/` (`0700`/`0600`), written atomically by the owning server. Routine launches never read the Keychain; importing an old Keychain item or `credentials.env` is an explicit setup action. |
 | Settings and profile selection | The existing app root. One server discovers all profiles. |
 | Saved views and shared preferences | Profile `user.db`, durable. |
 | Accepted writes, upload bytes and create receipts | Profile `user.db`, scoped to Jira site/account. Bytes are released only after completion. Receipts are not expired automatically. Completed records grow with usage; future compaction must retain deduplication identities. |

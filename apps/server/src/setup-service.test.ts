@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { credentialsLocation, readCredentials, saveCredentials } from "./credentials";
 import {
   connectJiraAccount,
   normalizeSiteInput,
@@ -137,17 +138,7 @@ describe("verifySetupBoards", () => {
 });
 
 describe("saveInstanceSetup", () => {
-  const fileStore = () => {
-    const previous = process.env.LOCALBOARD_CREDENTIAL_STORE;
-    process.env.LOCALBOARD_CREDENTIAL_STORE = "file";
-    return () => {
-      if (previous === undefined) delete process.env.LOCALBOARD_CREDENTIAL_STORE;
-      else process.env.LOCALBOARD_CREDENTIAL_STORE = previous;
-    };
-  };
-
-  test("saves 0600 credentials.env through the file store and writes settings.json", async () => {
-    const restore = fileStore();
+  test("saves the pair to the 0600 private record and writes settings.json", async () => {
     const dir = mkdtempSync(join(tmpdir(), "localboard-setup-test-"));
     try {
       await saveInstanceSetup(
@@ -156,36 +147,32 @@ describe("saveInstanceSetup", () => {
         dir,
       );
 
-      const envText = await Bun.file(join(dir, "credentials.env")).text();
-      expect(envText).toContain('JIRA_EMAIL="alex@team.com"');
-      expect(envText).toContain('JIRA_TOKEN="new-secret"');
-      expect(statSync(join(dir, "credentials.env")).mode & 0o777).toBe(0o600);
+      expect(await readCredentials(dir, {})).toEqual({ email: "alex@team.com", token: "new-secret" });
+      expect(statSync(credentialsLocation(dir)).mode & 0o777).toBe(0o600);
+      expect(statSync(join(dir, "secrets")).mode & 0o777).toBe(0o700);
+      expect(await Bun.file(join(dir, "credentials.env")).exists()).toBe(false);
 
       const settings = await Bun.file(join(dir, "settings.json")).json();
       expect(settings).toEqual({ site: "https://team.atlassian.net", boards: [7], writes: true });
+      expect(JSON.stringify(settings)).not.toContain("new-secret");
     } finally {
-      restore();
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   test("replaces the saved pair without keeping the old token", async () => {
-    const restore = fileStore();
     const dir = mkdtempSync(join(tmpdir(), "localboard-setup-rewrite-"));
     try {
-      await Bun.write(join(dir, "credentials.env"), 'JIRA_TOKEN="old"\n');
+      await saveCredentials(dir, { email: "alex@team.com", token: "old" });
       await saveInstanceSetup(
         { email: "alex@team.com", token: "new-secret" },
         { site: "https://team.atlassian.net", boards: [7], writes: true },
         dir,
       );
 
-      const envText = await Bun.file(join(dir, "credentials.env")).text();
-      expect(envText).toContain('JIRA_EMAIL="alex@team.com"');
-      expect(envText).toContain('JIRA_TOKEN="new-secret"');
-      expect(envText).not.toContain("old");
+      expect(await readCredentials(dir, {})).toEqual({ email: "alex@team.com", token: "new-secret" });
+      expect(await Bun.file(credentialsLocation(dir)).text()).not.toContain("old");
     } finally {
-      restore();
       rmSync(dir, { recursive: true, force: true });
     }
   });

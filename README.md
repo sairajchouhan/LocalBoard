@@ -149,14 +149,14 @@ LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
 
 | Path | Contents | Notes |
 | :--- | :--- | :--- |
-| macOS Keychain (`LocalBoard`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Never written to disk, SQLite, responses or browser storage |
+| `~/Library/Application Support/LocalBoard/secrets/jira-credential.bin` (each profile has its own `secrets/`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Private record: `0700` folder, `0600` file, plain text protected by file permissions. Never in SQLite, responses, exports or browser storage |
 | `~/Library/Application Support/LocalBoard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
 | `~/Library/Application Support/LocalBoard/user.db` | Views, preferences and recovery copies | Durable local data |
 | `~/Library/Application Support/LocalBoard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
 | `~/Library/Caches/LocalBoard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
 | `~/Library/Caches/LocalBoard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
 
-On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses `credentials.env` with owner-only (`0600`) permissions. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
+On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses the same private `secrets/` record. Builds before the file store kept it in the macOS Keychain or `credentials.env`; setup imports either once, on request, and Settings → Jira connection can remove the old copy afterwards. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
 
 - Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
 - Release binaries include SHA-256 checksums (`checksums.txt`) verified automatically by `install.sh`.

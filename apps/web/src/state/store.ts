@@ -77,6 +77,8 @@ export type SetupPrompt = {
   boards: number[];
   writes: boolean;
   tokenPage: string;
+  /** Saved credentials from an older build that setup may import on request. */
+  credentialImport: { keychain: boolean; file: boolean };
 };
 
 export type State = {

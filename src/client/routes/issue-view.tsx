@@ -1022,7 +1022,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
   const imageComments = imageCommentIds(issue.mediaEdits);
   const threadComments = (f?.comment?.comments ?? []).filter((c: any) => !imageComments.has(c.id));
   return (
-    <section ref={commentRef} className="issue-activity mt-4 border-t border-line pt-[18px]">
+    <section ref={commentRef} className="issue-activity mt-4 pt-[18px]">
       {viewing && (
         <ImageViewer
           file={viewing.file}
@@ -1034,13 +1034,14 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
           close={() => setViewing(undefined)}
         />
       )}
-      <div className="mb-[14px] flex h-8 items-center gap-3">
+      <div className="mb-[13px] flex h-8 items-center gap-3 pr-[10px]">
         <Text as="h3" variant="regularPlus" className="mr-auto">
           Activity
         </Text>
         <Button
           variant="muted"
           size="medium"
+          className="issue-activity-subscribe"
           aria-label={subscribed ? "Unsubscribe from issue" : "Subscribe to issue"}
           tooltip={subscribed ? "Unsubscribe" : "Subscribe"}
           shortcut={hotkeyOf("subscribe")}
@@ -1058,7 +1059,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
           className="flex min-w-6 items-center -space-x-1 rounded-full"
         >
           {issue.watchers?.length ? (
-            issue.watchers.slice(0, 3).map((user) => <Avatar key={user.id} user={user} size={20} />)
+            issue.watchers.slice(0, 3).map((user) => <Avatar key={user.id} user={user} size={18} />)
           ) : (
             <Icon name="user" />
           )}
@@ -1071,7 +1072,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
           created={creation}
           revisions={issue.descriptionHistory}
         >
-          <ol className="space-y-3" data-trip="comment-link">
+          <ol className="issue-activity-list" data-trip="comment-link">
             <CommentThreads
               issue={issue}
               // Built before the gate decides, so the details may not be here yet.
@@ -1087,7 +1088,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
           </ol>
         </DescriptionHistoryProvider>
         <div
-          className="issue-activity-composer mt-[14px]"
+          className="issue-activity-composer"
           data-trip="comment-link"
           onKeyDownCapture={(event) => {
             // Linear's `onEditPreviousComment`: ArrowUp in an empty comment box opens your last comment for editing.
@@ -1096,7 +1097,11 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
             if (!editor || editor.textContent?.trim() || editor.querySelector("img, [data-media-id]")) return;
             const lastMine = [...threadComments]
               .reverse()
-              .find((c: any) => c.author?.accountId === ME.id && !issue.commentStates?.[c.id]?.deleted);
+              .find((c: any) => {
+                if (c.author?.accountId !== ME.id || issue.commentStates?.[c.id]?.deleted) return false;
+                const rootId = c.parentId ?? c.id;
+                return !issue.commentStates?.[rootId]?.resolved;
+              });
             if (!lastMine) return;
             event.preventDefault();
             event.stopPropagation();

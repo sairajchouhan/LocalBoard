@@ -12,7 +12,7 @@ export const presentations = {
   /** The create modal's description (Linear's fast-create editor, size regular): no box, formatting over a selection, and
    *  Escape left to the modal, which offers to save a draft. */
   composer: { inline: true, selectionToolbar: true, variant: "composer" },
-  comment: { inline: false, selectionToolbar: false, variant: "comment" },
+  comment: { inline: false, selectionToolbar: true, variant: "comment" },
   /** A comment edited in place (Linear's EditComment form, `Cr`): the text where it was, no box, formatting over a
    *  selection, and below it the paperclip, then Cancel and Save. */
   edit: { inline: true, selectionToolbar: true, variant: "edit" },
@@ -99,7 +99,7 @@ export function EditorActions({
         </Button>
       )}
       {props.onFiles && (
-        <IconButton label="Attach images, files, or videos" size="small" onClick={attach}>
+        <IconButton label="Attach images, files, or videos" size="small" className="comment-attach-btn" onClick={attach}>
           <Icon name="paperclip" />
         </IconButton>
       )}
@@ -109,6 +109,7 @@ export function EditorActions({
             label={props.saveLabel ?? "Save description"}
             tooltip="Submit comment"
             shortcut={props.submitOnEnter ? "Enter" : "Mod+Enter"}
+            data-ready={!busy && !empty ? "true" : undefined}
             disabled={busy || empty}
             disabledReason={busy ? BUSY : undefined}
             onClick={save}
@@ -144,7 +145,7 @@ function EditActions({
   return (
     <div className="rich-editor-actions mt-4 flex items-center gap-2" inert={inert}>
       {props.onFiles && (
-        <IconButton label="Attach images, files, or videos" size="small" onClick={attach}>
+        <IconButton label="Attach images, files, or videos" size="small" className="comment-attach-btn ml-[2px]" onClick={attach}>
           <Icon name="paperclip" />
         </IconButton>
       )}

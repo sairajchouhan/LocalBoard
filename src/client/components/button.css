@@ -208,10 +208,21 @@
     background: var(--red-tint);
   }
 
-  /* SendButton: Linear's filled comment send circle (no UEe variant), the arrow in the card's fg-3. */
+  /* SendButton: Linear's filled comment send circle (subtle when empty/resting, accent indigo with white arrow when ready). */
   .ui-button[data-variant="send"] {
     background: var(--send);
     color: var(--card-fg-3);
+  }
+  .ui-button[data-variant="send"]:disabled {
+    opacity: 1;
+  }
+  .ui-button[data-variant="send"][data-ready="true"]:not(:disabled) {
+    background: var(--accent);
+    color: lch(100% 5 288.421);
+    box-shadow: 0 0.5px 1px 1px lch(0 0 0 / 0.3);
+  }
+  .ui-button[data-variant="send"][data-ready="true"]:not(:disabled):hover {
+    background: var(--accent-hover, var(--accent));
   }
   /* Linear's tooltip trigger (`_tooltipTriggerContent`, a flex Q box): a disabled button inside lets the hover reach
      the wrapper, which carries the disabled reason. */
@@ -228,7 +239,14 @@
     height: 25px;
     border-radius: 100%;
   }
-  /* Preserve the live Linear comment menu selected colour. */
+  /* Preserve the live Linear comment action muted gray & selected colour. */
+  .ui-button[data-appearance="comment-action"] {
+    color: var(--card-fg-3);
+  }
+  .ui-button[data-appearance="comment-action"]:hover,
+  .ui-button[data-appearance="comment-action"][aria-expanded="true"] {
+    color: var(--fg);
+  }
   .ui-button[data-appearance="comment-action"][aria-expanded="true"] {
     background: var(--card-pressed);
   }

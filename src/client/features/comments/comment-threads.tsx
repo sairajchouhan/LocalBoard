@@ -458,36 +458,30 @@ function Thread({
               Date.parse(comment.updated) - Date.parse(comment.created) >= 1000) && (
               <span>· edited</span>
             )}
-          {/* Linear's comment actions are medium IconButtons; `comment-hover-action` only reveals them on hover or focus. */}
-          <span className="ml-auto flex">
-            <IconButton
-              label="Add reaction"
-              aria-expanded={reaction?.id === comment.id}
-              appearance="comment-action"
-              className="comment-hover-action"
-              onClick={(e) => setReaction({ anchor: e.currentTarget, id: comment.id })}
-            >
-              <Icon name="smile" />
-            </IconButton>
-            <IconButton
-              label="Reply to comment"
-              appearance="comment-action"
-              className="comment-hover-action"
-              onClick={() => replyTo(comment)}
-            >
-              <Icon name="undo" />
-            </IconButton>
-            <IconButton
-              label={comment.parentId ? "Reply options" : "Comment options"}
-              tooltip="Comment options"
-              aria-expanded={menu?.comment.id === comment.id}
-              appearance="comment-action"
-              className="comment-hover-action"
-              onClick={(e) => setMenu({ anchor: e.currentTarget, comment })}
-            >
-              <Icon name="dots" />
-            </IconButton>
-          </span>
+          {/* Linear's comment actions are 2 medium IconButtons on hover: Add reaction and Comment options (`···`), hidden while editing. */}
+          {editing !== comment.id && (
+            <span className="ml-auto flex">
+              <IconButton
+                label="Add reaction"
+                aria-expanded={reaction?.id === comment.id}
+                appearance="comment-action"
+                className="comment-hover-action"
+                onClick={(e) => setReaction({ anchor: e.currentTarget, id: comment.id })}
+              >
+                <Icon name="smile" />
+              </IconButton>
+              <IconButton
+                label={comment.parentId ? "Reply options" : "Comment options"}
+                tooltip="Comment options"
+                aria-expanded={menu?.comment.id === comment.id}
+                appearance="comment-action"
+                className="comment-hover-action"
+                onClick={(e) => setMenu({ anchor: e.currentTarget, comment })}
+              >
+                <Icon name="dots" />
+              </IconButton>
+            </span>
+          )}
         </div>
         <div className="comment-body">
           {editing === comment.id ? (
@@ -525,10 +519,19 @@ function Thread({
           )}
         </div>
         {!!reactions.length && (
-          <div className="mt-2 flex gap-2">
+          <div className="comment-reactions mt-2 flex items-center gap-1.5">
             {reactions.map((emoji) => (
               <ReactionPill key={emoji} emoji={emoji} onRemove={() => toggleReaction(comment.id, emoji)} />
             ))}
+            <IconButton
+              label="Add another reaction"
+              tooltip="Add reaction"
+              aria-expanded={reaction?.id === comment.id}
+              appearance="comment-action"
+              onClick={(e) => setReaction({ anchor: e.currentTarget, id: comment.id })}
+            >
+              <Icon name="smile" />
+            </IconButton>
           </div>
         )}
       </div>
@@ -537,30 +540,37 @@ function Thread({
   return (
     <li
       data-thread={root.id}
+      data-editing={editing ? "true" : undefined}
       id={state.resolved && !expanded ? `comment-${root.id}` : undefined}
       className="comment-thread rounded-lg bg-card"
     >
-      {/* Full-width disclosure rows: no primitive covers a thread's expand and collapse rows. */}
+      {/* Linear's resolved thread bar (RAJ-65): 45px total outer height (43px inner + 1px border), check-bubble icon + summary + opposing chevron. */}
       {state.resolved && !expanded ? (
         <button
+          type="button"
           aria-label="Expand thread"
-          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[12px] text-fg-3"
+          className="flex h-[43px] w-full items-center gap-2.5 pl-4 pr-3.5 text-left text-[13px] font-[450] text-fg-3 transition-colors hover:text-fg-2"
           onClick={() => setExpanded(true)}
         >
-          <Icon name="check" size={14} />
-          {rows.length} resolved {rows.length === 1 ? "comment" : "comments"} from{" "}
-          {root.author?.displayName}
-          <span className="ml-auto">Expand thread</span>
+          <ResolvedBubbleIcon />
+          <span>
+            {rows.length} resolved {rows.length === 1 ? "comment" : "comments"} from {root.author?.displayName}
+          </span>
+          <span className="ml-auto text-fg-3">
+            <OpposingChevronIcon direction="expand" />
+          </span>
         </button>
       ) : (
         <>
           {state.resolved && (
             <button
+              type="button"
               aria-label="Collapse thread"
-              className="w-full px-3 pt-2 text-right text-[12px] text-fg-3"
+              className="resolved-collapse-bar flex h-[44px] w-full items-center justify-between pl-4 pr-3.5 text-left text-[13px] font-[450] transition-colors"
               onClick={() => setExpanded(false)}
             >
-              Collapse thread
+              <span>Collapse</span>
+              <OpposingChevronIcon direction="collapse" />
             </button>
           )}
           {root.orphanedFrom && (
@@ -595,8 +605,8 @@ function Thread({
                     if (actions.comment(issue.key, body, root.id)) {
                       replyFiles.sent(body);
                       reply.clear();
-                      // A fresh, empty reply editor keeps the focus, as in Linear.
                       setComposer((n) => n + 1);
+                      setReplying(false);
                     }
                   }}
                   onCancel={cancelReply}
@@ -617,7 +627,7 @@ function Thread({
                     label="Attach to reply"
                     tooltip="Attach images, files, or videos"
                     size="small"
-                    className="mr-[3px]"
+                    className="comment-attach-btn mr-[3px]"
                     onClick={attachReply}
                   >
                     <Icon name="paperclip" />
@@ -660,7 +670,7 @@ function Thread({
             ...(mine
               ? [
                   {
-                    name: "Edit",
+                    name: "Edit…",
                     icon: "pencil" as const,
                     run: () => {
                       setEditing(comment.id);
@@ -757,5 +767,30 @@ function Thread({
         />
       )}
     </li>
+  );
+}
+
+/** Linear's resolved-thread check-in-speech-bubble icon (16×16). */
+function ResolvedBubbleIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0 text-fg-3">
+      <path d="M8 2.25a5.75 5.75 0 1 1-3.18 10.54L2.5 13.5l.71-2.32A5.75 5.75 0 0 1 8 2.25Z" />
+      <path d="M5.75 8.2 7.3 9.75 10.4 6.5" />
+    </svg>
+  );
+}
+
+/** Linear's compact opposing expand (↕) / collapse (><) chevron icon (16×16, exact RAJ-65 paths). */
+function OpposingChevronIcon({ direction }: { direction: "expand" | "collapse" }) {
+  return direction === "expand" ? (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+      <path d="M5 6.25L8 3.75L11 6.25" />
+      <path d="M5 9.75L8 12.25L11 9.75" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="shrink-0">
+      <path d="M4.5 3.5L8 6L11.5 3.5" />
+      <path d="M4.5 12.5L8 10L11.5 12.5" />
+    </svg>
   );
 }

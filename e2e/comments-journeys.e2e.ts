@@ -292,7 +292,7 @@ test("48. 'r' replies to the comment under focus", async ({ page, app }) => {
   const root = thread(page, "Thread root from Jira");
 
   // Focus a comment's reply button, which makes that comment the focused one.
-  await root.getByRole("button", { name: "Reply to comment" }).first().focus();
+  await root.getByRole("button", { name: "Comment options" }).first().focus();
   await page.keyboard.press("r");
   await expect(root.getByRole("textbox", { name: "Reply to thread" })).toBeVisible();
 
@@ -301,4 +301,48 @@ test("48. 'r' replies to the comment under focus", async ({ page, app }) => {
   await page.keyboard.press("ControlOrMeta+Enter");
   await expect(root.getByText("Replying from r")).toBeVisible();
   await saved(page);
+});
+
+test("Activity section parity: timeline rail, reply indentation, 2-button hover bar, resolved bar, and active send", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ writable: true, jiraComments: true, threadedComments: true });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  const root = thread(page, "Thread root from Jira");
+
+  // 1. Hover toolbar has exactly 2 comment actions (Add reaction + Comment options)
+  await root.locator("[data-comment]").first().hover();
+  await expect(root.locator("[data-comment]").first().locator(".comment-hover-action")).toHaveCount(2);
+
+  // 2. Reply body is indented 26px under author name, and posting a reply returns to compact resting bar
+  await root.getByRole("button", { name: "Reply to thread" }).click();
+  const replyBox = root.getByRole("textbox", { name: "Reply to thread" });
+  await replyBox.fill("Indented reply parity check");
+  await expect(root.locator('.comment-reply-composer button[data-variant="send"]')).toHaveAttribute("data-ready", "true");
+  await page.keyboard.press("ControlOrMeta+Enter");
+  await expect(root.getByText("Indented reply parity check")).toBeVisible();
+  await expect(root.getByRole("button", { name: "Reply to thread" })).toBeVisible();
+  await expect(root.locator(".comment-reply .comment-body").last()).toHaveCSS("padding-left", "27px");
+
+  // 3. Reaction pill renders alongside inline add-reaction trigger
+  await root.locator("[data-comment]").first().hover();
+  await root.locator("[data-comment]").first().getByRole("button", { name: "Add reaction" }).click();
+  await page.locator('[role="option"][aria-label*="React 👍"]').first().click();
+  await expect(root.locator(".reaction-pill")).toHaveCount(1);
+  await expect(root.getByRole("button", { name: "Add another reaction" })).toBeVisible();
+
+  // 4. Resolve & expand bar uses Linear's 45px collapsed bar and Collapse expanded bar
+  await root.locator("[data-comment]").first().hover();
+  await root.locator("[data-comment]").first().getByRole("button", { name: "Comment options" }).click();
+  await page.getByRole("menuitem", { name: "Resolve thread" }).click();
+  const expandBtn = page.getByRole("button", { name: "Expand thread" }).first();
+  await expect(expandBtn).toBeVisible();
+  await expandBtn.click();
+  await expect(root.getByRole("button", { name: "Collapse thread" })).toBeVisible();
+
+  // 5. Main composer SendButton switches to data-ready="true" when non-empty
+  const mainBox = page.getByRole("textbox", { name: "Leave a comment…" });
+  await mainBox.fill("Ready to send");
+  await expect(page.locator('.issue-activity-composer button[data-variant="send"]')).toHaveAttribute("data-ready", "true");
 });

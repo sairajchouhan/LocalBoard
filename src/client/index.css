@@ -147,9 +147,15 @@
   /* shadowHigh (generateTheme): dialogs and the filter submenu */
   --shadow-high:
     lch(0 0 0 / 0.08) 0 9px 48px, lch(0 0 0 / 0.1) 0 6px 24px, lch(0 0 0 / 0.04) 0 1px 1px;
-  --reaction: color-mix(in lch, var(--accent) 12%, var(--panel));
-  --reaction-line: color-mix(in lch, var(--accent) 30%, var(--panel));
-  --reaction-hover: color-mix(in lch, var(--accent) 18%, var(--panel));
+  --reaction: lch(90.254% 5.903 282.518);
+  --reaction-line: lch(82.804% 3.203 282.518);
+  --reaction-hover: lch(87.5% 6.5 282.518);
+  --activity-rail: lch(84.44% 0 282);
+  --activity-divider: lch(89.84% 0 282);
+  --resolved-header: lch(96.8% 0 282);
+  --resolved-collapse-fg: lch(48% 1 282);
+  --activity-sub: lch(62% 0.6 282);
+  --edit-save-line: lch(85% 0 282);
   --key-line: var(--line-3);
   --col-top: lch(94.44% 0.5 282 / 0.4); /* column strip: gradient of the sidebar color */
   --col-bottom: lch(94.44% 0.5 282 / 0.1);
@@ -157,8 +163,10 @@
   --tab-on: lch(93.483% 0.5 282);
   --btn: lch(99.997% 0.5 282);
   --tab-on-shadow: lch(0 0 0 / 0.09) 0 0 0 0.5px;
-  --hidden-line: var(--card-line); /* "Hidden columns" row: elevated bgBorderFaintThin */
+  --hidden-line: var(--card-line); /* Linear exact lch(91.9% 0 282) -> #F2F2F2 divider, #E8E8E8 bottom edge */
   --hidden-shadow: lch(0 0 0 / 0.02) 0 3px 6px -2px, lch(0 0 0 / 0.04) 0 1px 1px 0;
+  --composer-focus-line: lch(86% 0 282);
+  --card-divider-strong: lch(89% 0 282);
   --comment-fg: var(--fg-2);
   --reply-ph: var(--fg-4);
   --send: lch(100% 0 282); /* Submit comment is a secondary button: the composer's elevated controlSecondary */
@@ -242,6 +250,12 @@
   --reaction: lch(14.391% 19.592 286.445);
   --reaction-line: lch(19.701% 19.952 286.445);
   --reaction-hover: lch(12.141% 17.792 286.445);
+  --activity-rail: lch(27.12% 1.48 272);
+  --activity-divider: lch(18.48% 1.48 272);
+  --resolved-header: lch(13.4% 0.9 272);
+  --resolved-collapse-fg: lch(60% 1.2 272);
+  --activity-sub: var(--fg-3);
+  --edit-save-line: lch(26% 1.6 272);
   --key-line: lch(17.04% 1.93 272);
   --filter-line: lch(25.68% 1.93 272);
   --menu-check: lch(55.92% 1.93 272);
@@ -254,7 +268,10 @@
   --tab-on: lch(16.706% 0.979 272);
   --btn: lch(10.149% 0.689 272);
   --tab-on-shadow: lch(100 0 0 / 0.137) 0 0 0 0.5px;
+  --hidden-line: var(--card-line);
   --hidden-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
+  --composer-focus-line: lch(19.5% 1.8 272);
+  --card-divider-strong: lch(23% 1.8 272);
   --comment-fg: lch(90.826% 1.425 272);
   --reply-ph: lch(39.452% 1.425 272);
   --send: lch(13.861% 1.139 272); /* RAJ-52 comment body, reply placeholder, send button */
@@ -2135,14 +2152,13 @@ li[data-done="true"] > .todo-content {
   scrollbar-gutter: stable;
 }
 .issue-copy-toolbar {
-  position: sticky;
+  position: absolute;
   top: 8px;
+  right: 12px;
   z-index: 5;
   display: flex;
   justify-content: flex-end;
   gap: 6px;
-  height: 0;
-  padding-right: 12px;
 }
 .issue-copy-toolbar button {
   border: 1px solid var(--line-2);
@@ -2151,8 +2167,9 @@ li[data-done="true"] > .todo-content {
 }
 .issue-detail-grid {
   display: grid;
+  padding-left: 10px;
   grid-template-columns:
-    1fr minmax(0, 80ch) minmax(0, clamp(280px, 26.087cqw + 66.087px, 400px))
+    1fr minmax(0, 658px) minmax(0, clamp(280px, 26.087cqw + 66.087px, 400px))
     1fr;
   /* The title row is the title's height: properties taller than the content (a short issue, or a description still
      loading) grow only the content row, so the title never stands taller and nothing under it moves as content arrives. */
@@ -2199,7 +2216,7 @@ li[data-done="true"] > .todo-content {
   .issue-detail-grid {
     display: flex;
     flex-direction: column;
-    padding: 56px 14px 48px;
+    padding: 56px 24px 48px 18px;
   }
   .issue-detail-title,
   .issue-detail-content {
@@ -2261,18 +2278,29 @@ li[data-done="true"] > .todo-content {
     order: 6;
   }
 }
-/* RAJ-52 composer: 84px with its border, 15px/24px text 16px in, 24px buttons 12px apart 14px from the bottom and 18px from the right. */
+/* RAJ-65 composer: 83px with its 0.5px border + card shadow, 15px/24px text 16px in, 24px buttons 12px apart 14px from the bottom and 18px from the right. */
+.rich-editor[data-variant="comment"] {
+  border: 0.5px solid var(--hidden-line);
+  box-shadow: var(--hidden-shadow);
+}
+.rich-editor[data-variant="comment"]:focus-within {
+  border-color: var(--composer-focus-line);
+}
 .rich-editor[data-variant="comment"] .rich-content {
   min-height: 82px;
   padding: 12px 16px 46px;
   font-size: 15px;
   line-height: 24px;
+  font-weight: 450;
+  color: var(--comment-fg);
+  caret-color: var(--fg-3);
 }
 .rich-editor[data-variant="comment"] .rich-placeholder {
   top: 12px;
   left: 16px;
   font-size: 15px;
   line-height: 24px;
+  color: var(--reply-ph);
 }
 .rich-editor[data-variant="comment"] > .rich-editor-actions {
   position: absolute;
@@ -2289,57 +2317,94 @@ li[data-done="true"] > .todo-content {
   height: 24px;
   padding: 0;
 }
+.issue-activity {
+  border-top: var(--thin-pixel) solid var(--activity-divider);
+}
 .issue-activity:target,
 .issue-activity li:target,
 .issue-activity [data-comment]:target {
   scroll-margin-top: 24px;
 }
 
+.issue-activity-list {
+  display: flex;
+  flex-direction: column;
+}
 .issue-activity [data-thread],
 .issue-activity-composer {
   margin-inline: -8px;
+}
+.issue-activity [data-thread] {
+  margin-bottom: 18px;
+}
+/* Linear's contiguous activity run (`sx-78zum5` + vertical rail at left: 17.5px, top: 14px, bottom: 20px, 0.5px wide). */
+.activity-run {
+  position: relative;
+  padding: 0 10px 8px 0;
+}
+.activity-run-list {
+  display: flex;
+  flex-direction: column;
+}
+.activity-run-rail {
+  position: absolute;
+  left: 16.5px;
+  top: 14px;
+  bottom: 20px;
+  width: var(--thin-pixel);
+  background: var(--activity-rail);
+  pointer-events: none;
+  z-index: 1;
 }
 /* Linear's Activity fallback (`Oi`): 300px kept under the heading, the loading caret at its top-left (activity-loading.tsx). */
 .activity-loading {
   position: relative;
   height: 300px;
 }
-/* RAJ-52/53 event rows (created, property, link): 24.8px tall, 4px apart, a 14px avatar 11px in and the name 36px in. */
+/* RAJ-65 event rows (created, property, link): integer 29px step (5px vertical padding, 17px line-height) so subsequent 0.5px card borders land on crisp pixel boundaries without anti-alias dimming. */
 .activity-event {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
-  min-height: 24.8px;
-  padding: 0 4px 0 11px;
-  border-radius: 6px;
+  min-height: 29px;
+  padding: 5px 4px 5px 11px;
+  border-radius: 8px;
   font-size: 12px;
+  line-height: 17px;
+  font-weight: 450;
   color: var(--fg-3);
 }
 .activity-event[data-unread-activity="true"],
 .activity-event-entry[data-unread-activity="true"] {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
-  border-radius: 6px;
+  border-radius: 8px;
+}
+.activity-event[data-unread-activity="true"] .activity-event-icon,
+.activity-event-entry[data-unread-activity="true"] .activity-event-icon {
+  background: transparent;
 }
 .activity-event > :first-child {
   margin-right: 5px;
 }
-/* Linear's ActivityHistoryEntry: the icon keeps its own box and the words and time share one run that takes the rest of the
-   line, so a long row wraps beside the icon with the time at its end. A detail sits in its own box after the row. */
+/* Linear's ActivityHistoryEntry: the icon keeps its own 14px box with a 2px vertical mask (`bg: var(--panel)`) so the
+   timeline rail breaks cleanly above and below each icon, and the words + time share one run that wraps beside it. */
 .activity-event-icon {
+  position: relative;
+  z-index: 2;
   display: grid;
   flex-shrink: 0;
   place-items: center;
+  box-sizing: content-box;
   width: 14px;
   height: 14px;
+  padding: 2px 0;
+  margin-top: -1px;
+  background: var(--panel);
 }
 .activity-event-text {
   flex: 1 1 0%;
   min-width: 0;
-}
-.activity-event-entry:has(+ :is(.activity-event, .activity-event-entry)),
-.activity-event:has(+ :is(.activity-event, .activity-event-entry)) {
-  margin-bottom: 4px;
 }
 /* Linear's ActivityHistoryEntry detail box (`sx-euugli`, `paddingLeft: 16 + gap` from the icon's left edge): our row's 11px
    inset, then 16, then its 11px icon gap (6px gap + 5px icon margin). */
@@ -2349,6 +2414,12 @@ li[data-done="true"] > .todo-content {
 }
 .issue-activity > div:first-child > button {
   font-size: 12px;
+}
+.ui-button.issue-activity-subscribe {
+  color: var(--activity-sub);
+}
+.ui-button.issue-activity-subscribe:hover {
+  color: var(--fg-2);
 }
 
 .issue-resources {
@@ -2386,11 +2457,19 @@ li[data-done="true"] > .todo-content {
   box-shadow: var(--hidden-shadow);
 }
 .comment-message {
-  padding: 16px;
+  padding: 16px 16px 17px;
 }
 .comment-reply {
-  padding: 14px 16px;
+  padding: 13px 16px 15px;
+}
+/* Linear separates root comment from the replies block with one 0.5px divider; consecutive replies and the reply bar below them have no divider. */
+.comment-message:not(.comment-reply) + .comment-reply {
   border-top: 0.5px solid var(--hidden-line);
+}
+/* Linear indents reply body & reactions 27px to align directly under the author name (x=352 matching Linear). */
+.comment-reply .comment-body,
+.comment-reply .comment-reactions {
+  padding-left: 27px;
 }
 /* Linear's linked-comment ring (startup-root `NL`, variant "outline", inset → `IL.ringOverlay`): an ::after over the comment,
    1px controlPrimary, radius inherited (the root comment 8px 8px 2px 2px, live RAJ-65). In: border-color over 0.3s ease-out
@@ -2403,7 +2482,10 @@ li[data-done="true"] > .todo-content {
 }
 .anchor-highlight[data-highlight] {
   position: relative;
-  isolation: isolate;
+}
+.activity-event.anchor-highlight[data-highlight]::after,
+.activity-event-entry.anchor-highlight[data-highlight]::after {
+  inset: 0 -18px 0 -8px;
 }
 .anchor-highlight[data-highlight]::after {
   content: "";
@@ -2470,8 +2552,52 @@ li[data-done="true"] > .todo-content {
 .comment-body :where(p, li) {
   line-height: 24px;
 }
+/* Linear separates the reply composer with a full-width 0.5px divider (visible in both Dark and Light themes). */
 .comment-reply-composer {
   border-top: 0.5px solid var(--hidden-line);
+}
+.comment-thread:has(.resolved-collapse-bar) .comment-reply-composer {
+  border-top-color: var(--card-divider-strong);
+}
+/* Dim the reply composer row while inline-editing a comment in the same thread (matching Linear). */
+.comment-thread[data-editing="true"] .comment-reply-composer {
+  opacity: 0.45;
+  pointer-events: none;
+}
+/* Muted attachment paperclip icon: dimmer at rest, full contrast when composer is focused or inline-editing (matching Linear). */
+.ui-button.comment-attach-btn {
+  color: var(--card-fg-3);
+  opacity: 0.55;
+}
+.rich-editor:focus-within .ui-button.comment-attach-btn,
+.rich-editor[data-variant="edit"] .ui-button.comment-attach-btn,
+.ui-button.comment-attach-btn:hover {
+  opacity: 1;
+}
+/* Linear's inline-edit Save button: filled pill surface with a crisp visible thin outline. */
+.rich-editor[data-variant="edit"] .rich-editor-actions .rich-editor-submit {
+  border: 0.5px solid var(--edit-save-line);
+  border-radius: 9999px;
+  background: var(--send);
+  color: var(--fg);
+  box-shadow: none;
+}
+.rich-editor[data-variant="edit"] .rich-editor-actions .rich-editor-submit:hover:not(:disabled) {
+  background: var(--card-hover);
+}
+.rich-editor[data-variant="edit"] .rich-editor-actions button[data-variant="link"] {
+  border-radius: 9999px;
+  color: var(--fg-2);
+}
+/* Linear's expanded resolved thread "Collapse" header bar: 45px, subtly elevated surface with muted gray text/chevron. */
+.resolved-collapse-bar {
+  background: var(--resolved-header);
+  color: var(--resolved-collapse-fg);
+  border-bottom: 0.5px solid var(--hidden-line);
+  border-radius: 8px 8px 0 0;
+}
+.resolved-collapse-bar:hover {
+  color: var(--fg-2);
 }
 .comment-reply-row {
   display: flex;
@@ -2505,6 +2631,7 @@ li[data-done="true"] > .todo-content {
 
 .comment-reply-composer .rich-editor {
   border: 0;
+  box-shadow: none;
   background: transparent;
 }
 /* Comment formatting sits in the composer's action row, left of its buttons, so it never covers the paperclip or the reply row above. */
@@ -2672,7 +2799,7 @@ li[data-done="true"] > .todo-content {
   display: flex;
   height: 28px;
   align-items: center;
-  border: 1px solid var(--reaction-line);
+  border: 0.5px solid var(--reaction-line);
   border-radius: 9999px;
   background: var(--reaction);
   padding: 0 8px;

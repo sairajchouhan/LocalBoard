@@ -169,18 +169,46 @@ export function describeActivity(event: PropertyActivity, issue: Issue, then = f
       );
     }
     case "status": {
-      const words = then || before === null ? `moved to ${status(after)}` : `moved from ${status(before)} to ${status(after)}`;
-      return <>{words}<Resolution value={after} /></>;
+      return (
+        <>
+          {then || before === null ? (
+            <>
+              moved to <B>{status(after)}</B>
+            </>
+          ) : (
+            <>
+              moved from <B>{status(before)}</B> to <B>{status(after)}</B>
+            </>
+          )}
+          <Resolution value={after} />
+        </>
+      );
     }
     case "labels":
       return <LabelChange before={before as string[] | null} after={after as string[] | null} />;
     case "priority": {
-      if (then) return after === null ? "removed priority" : `set to ${after}`;
+      if (then)
+        return after === null ? (
+          "removed priority"
+        ) : (
+          <>
+            set to <B>{String(after)}</B>
+          </>
+        );
       const from = activityPriorityRank(before),
         to = activityPriorityRank(after);
       if (to === 0) return "removed priority";
-      if (from === 0) return `set priority to ${after}`;
-      return `${from < to ? "lowered" : "raised"} priority from ${before} to ${after}`;
+      if (from === 0)
+        return (
+          <>
+            set priority to <B>{String(after)}</B>
+          </>
+        );
+      return (
+        <>
+          {from < to ? "lowered" : "raised"} priority from <B>{String(before)}</B> to <B>{String(after)}</B>
+        </>
+      );
     }
     case "assignee": {
       // Linear's `Os` drops who had it ("re-assigned to X", "removed assignee"); Jira shows it, so it is named the way Linear
@@ -415,11 +443,11 @@ function FieldText({ text }: { text: string }) {
   );
 }
 
-/** One label behind its 4px dot (Linear's label chip in history). */
+/** One label behind its 4px dot (Linear's label chip in history: 4×4 dot + medium-weight label name). */
 const LabelName = ({ name }: { name: string }) => (
   <span>
-    <span className="mr-1 inline-block size-1 rounded-full align-middle" style={{ background: hue(name) }} />
-    {name}
+    <span className="mr-1 ml-[2px] mb-[2px] inline-block size-1 rounded-full align-middle" style={{ background: hue(name) }} />
+    <B>{name}</B>
   </span>
 );
 /** Linear's spelled-out list (`GOn`): the first `spell` names, then "N {more}" with the rest on hover, unless only one
@@ -666,14 +694,7 @@ export function ActivityIcon({ row, issue }: { row: ActivityRow; issue: Issue })
   if (row.field === "relation") return <RelationIcon kind={((last.after ?? last.before) as Relation).kind} />;
   if (row.field === "status") {
     const status = statusById(boardOf(issue.key), idOf(last.after));
-    if (status) {
-      if (row.chain.length) {
-        const from = statuses(boardOf(issue.key)).findIndex((s) => s.id === idOf(row.events[0]!.before));
-        const to = statuses(boardOf(issue.key)).findIndex((s) => s.id === idOf(last.after));
-        return <span className="relative inline-flex" data-grouped-status-direction={from > to ? "backward" : "forward"}><StatusIcon status={status} /><svg className="absolute top-0" style={from > to ? { right: -5 } : { left: -5, transform: "rotate(180deg)" }} width="8" height="14" viewBox="0 0 8 14" fill="currentColor" aria-hidden="true"><path d="M3.22598 11.4783C2.60746 12.4742 1.78878 13.3328 0.826172 13.9979C0.88385 13.9993 0.941698 14 0.999713 14C4.86571 14 7.99971 10.866 7.99971 7C7.99971 3.13401 4.86571 0 0.999713 0C0.941783 0 0.884016 0.000703812 0.826422 0.00210309C1.78901 0.66726 2.60765 1.5259 3.22615 2.52183C4.87022 3.3408 5.99971 5.0385 5.99971 7C5.99971 8.96157 4.87014 10.6593 3.22598 11.4783Z" /></svg></span>;
-      }
-      return <StatusIcon status={status} />;
-    }
+    if (status) return <StatusIcon status={status} />;
   }
   if (row.field === "priority") return <PriorityIcon name={(last.after as string | null) ?? undefined} />;
   if (row.field === "type" && last.after) return <TypeDot type={last.after as string} />;
@@ -712,33 +733,45 @@ export function ActivityRun({ events, place }: { events: ActivityItem[]; place: 
     at: (event) => event.at,
     nextDiscussion: place.nextThread,
   });
-  if (open || !hidden.length) return events.map((event) => event.node);
-  const label = collapseLabel(
-    hidden.length,
-    hidden.flatMap((event) => event.summary),
-  );
+  const collapsed = !open && hidden.length > 0;
+  const visibleCount = collapsed ? before.length + 1 + after.length : events.length;
+  const label = collapsed
+    ? collapseLabel(
+        hidden.length,
+        hidden.flatMap((event) => event.summary),
+      )
+    : null;
   return (
-    <>
-      {before.map((event) => event.node)}
-      <ActivityEntry
-        data-activity-collapsed
-        icon={
-          <button
-            type="button"
-            aria-label="Expand all activity"
-            onClick={() => setOpen(true)}
-            className="grid size-[14px] place-items-center text-fg-3 hover:text-fg-2"
-          >
-            <ExpandActivityIcon />
-          </button>
-        }
-      >
-        <button type="button" onClick={() => setOpen(true)} className="text-left hover:text-fg-2">
-          {label}
-        </button>
-      </ActivityEntry>
-      {after.map((event) => event.node)}
-    </>
+    <li className="activity-run">
+      {visibleCount >= 2 && <div className="activity-run-rail" aria-hidden="true" />}
+      <ol className="activity-run-list">
+        {collapsed ? (
+          <>
+            {before.map((event) => event.node)}
+            <ActivityEntry
+              data-activity-collapsed
+              icon={
+                <button
+                  type="button"
+                  aria-label="Expand all activity"
+                  onClick={() => setOpen(true)}
+                  className="grid size-[14px] place-items-center text-fg-3 hover:text-fg-2"
+                >
+                  <ExpandActivityIcon />
+                </button>
+              }
+            >
+              <button type="button" onClick={() => setOpen(true)} className="text-left hover:text-fg-2">
+                {label}
+              </button>
+            </ActivityEntry>
+            {after.map((event) => event.node)}
+          </>
+        ) : (
+          events.map((event) => event.node)
+        )}
+      </ol>
+    </li>
   );
 }
 

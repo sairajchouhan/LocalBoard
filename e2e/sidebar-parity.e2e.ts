@@ -241,6 +241,7 @@ test("Help in the footer opens the Help menu; Keyboard shortcuts opens the short
   await help.click();
   const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: /Keyboard shortcuts/ }) });
   await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText([/Keyboard shortcuts/, /Settings/]);
   await menu.getByRole("menuitem", { name: /Keyboard shortcuts/ }).click();
   await expect(menu).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(1);
@@ -249,6 +250,10 @@ test("Help in the footer opens the Help menu; Keyboard shortcuts opens the short
   // Shift+? opens the same menu from the keyboard.
   await page.keyboard.press("Shift+?");
   await expect(menu).toBeVisible();
+  // One step past: Settings opens settings and closes the menu.
+  await menu.getByRole("menuitem", { name: /Settings/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
 });
 
 test("the resize handle drags the width within 192..330, keeps it after reload, and collapses below 48px", async ({ page, app }) => {

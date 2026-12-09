@@ -307,7 +307,11 @@ function usePageRows(page: PalettePage): Cmd[] {
       run: () => (close(), navigate(personAt(u.id))),
     }));
   if (page === "help")
-    return [{ name: "Keyboard shortcuts", keys: hotkeyOf("shortcuts"), icon: commandIcon("shortcuts"), run: () => ui.send({ type: "overlay.open", overlay: "shortcuts" }) }];
+    // Linear's Help menu, kept to the entries LocalBoard has: Keyboard shortcuts and Settings (G S).
+    return [
+      { name: "Keyboard shortcuts", keys: hotkeyOf("shortcuts"), icon: commandIcon("shortcuts"), run: () => ui.send({ type: "overlay.open", overlay: "shortcuts" }) },
+      { name: "Settings", keys: hotkeyOf("preferences"), icon: commandIcon("preferences"), run: () => runShortcut("preferences") },
+    ];
   if (page === "grouping" || page === "ordering") return viewChoiceRows(page, display);
   const icon = commandIcon(page === "boards" ? "team-open" : page === "views" ? "view-open" : "favorite-open");
   return navigationChoices(page, { board, boards, savedViews, favorites, issues }).map((choice) => ({

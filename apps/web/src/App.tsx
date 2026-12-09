@@ -1,4 +1,5 @@
 import "./index.css";
+import { useServerUpdates } from "./state/server-updates";
 import { Suspense, memo, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { router, ui } from "./features/navigation/app-navigation";
@@ -152,6 +153,7 @@ const overlayLabel = (overlay: string | null) => (overlay ? overlay[0]!.toUpperC
  *  `children` is the matched route: a side panel, an issue page or a document. It reads no selection: j/k re-renders the
  *  boards and the overlay host, never the sidebar or the chrome. */
 function Shell({ children }: { children: ReactNode }) {
+  useServerUpdates();
   countRender("Shell");
   const boards = useStore((s) => s.boards);
   const covered = useStore(boardsCovered);

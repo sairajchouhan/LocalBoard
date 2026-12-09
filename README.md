@@ -70,25 +70,30 @@ On first launch, `localboard` opens a local setup wizard at `http://127.0.0.1:47
   <img src="docs/screenshots/setup-wizard.png" alt="localboard two-step setup wizard" width="82%" />
 </p>
 
-Press <kbd>Ctrl+C</kbd> in your terminal to stop it anytime. Nothing runs in the background when you exit.
+The installer also sets up a background service (a macOS LaunchAgent) that starts the server at login and restarts it if it crashes, so LocalBoard is always at `http://127.0.0.1:4747`. You never start or stop it yourself. When a new release is out, LocalBoard offers it inside the app; accepting downloads it, verifies its checksum, and restarts the service on the new version. Open tabs reconnect on their own.
+
+### Desktop app
+
+The desktop app opens the same server in its own window, so the browser and the app always show the same data. There is no published DMG yet; build one from a checkout:
+
+```sh
+bun install
+bun run dist:desktop          # writes LocalBoard.app and a DMG to apps/desktop/release/
+```
+
+On first launch it sets up the same background service and adds a `localboard` command unless you already have one. Closing the window leaves the server running for your browser tabs.
 
 ### CLI commands
 
 ```sh
-localboard                    # start on http://127.0.0.1:4747 and open your browser
-localboard --port 4748        # run on another local port
-localboard --instance work    # keep a separate Jira account/site under another profile
-localboard --no-open          # start without opening a browser tab
-localboard status             # show running status and config/cache paths
-localboard open               # open the running instance in your browser
-localboard serve              # start without a browser (what the background service runs)
-localboard app                # open or focus the LocalBoard desktop app for this app home
-localboard update             # install the latest release (asks before restarting the service; --yes in scripts)
-localboard uninstall          # remove the CLI runtime, launcher and service; keeps your profiles
-localboard service install    # macOS: run LocalBoard in the background at login (also uninstall, restart, status)
+localboard                    # open LocalBoard in your browser (repairs the service if needed)
+localboard uninstall          # remove the service, runtime and command; keeps your boards and settings
+localboard --version
 ```
 
-`install.sh` unpacks each release into `<app home>/runtime/versions/<version>` and points `~/.local/bin/localboard` at it with a two-line launcher, so `update` switches versions atomically. Set `LOCALBOARD_VERSION`, `LOCALBOARD_INSTALL_DIR` or `LOCALBOARD_RELEASE_BASE_URL` (a mirror) to change what it installs and where. The desktop app adds its own `localboard` command on first launch unless one already exists; removing it is remembered.
+The desktop app's **Uninstall LocalBoard…** menu item does the same, with an option to also delete your data. If you delete the app and the command, the service removes itself the next time it starts, and your data stays.
+
+`install.sh` unpacks each release into `<app home>/runtime/versions/<version>` and the service runs `runtime/current`. Set `LOCALBOARD_VERSION`, `LOCALBOARD_INSTALL_DIR` or `LOCALBOARD_RELEASE_BASE_URL` (a mirror) to change what it installs and where.
 
 ---
 
@@ -163,10 +168,10 @@ LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
 | `~/Library/Caches/LocalBoard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
 | `~/Library/Caches/LocalBoard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
 
-On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses the same private `secrets/` record. Builds before the file store kept it in the macOS Keychain or `credentials.env`; setup imports either once, on request, and Settings → Jira connection can remove the old copy afterwards. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
+On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses the same private `secrets/` record. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
 
 - Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
-- Release archives include SHA-256 checksums (`SHA256SUMS`, also published as `checksums.txt` for older installers) verified by `install.sh` and `localboard update`.
+- Release archives include SHA-256 checksums (`SHA256SUMS`, also published as `checksums.txt` for older installers) verified by `install.sh` and the in-app updater.
 - See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting instructions.
 
 ---

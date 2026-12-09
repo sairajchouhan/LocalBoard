@@ -5,8 +5,10 @@
  * fallback or a sidecar restart; the renderer's origin, and so its storage, never does.
  */
 
+import { DESKTOP_LINK_SCHEME } from "@localboard/contracts/desktop-bridge";
+
 export const APP_HOST = "app";
-const PACKAGED_SCHEME = "localboard";
+const PACKAGED_SCHEME = DESKTOP_LINK_SCHEME;
 const UNPACKAGED_SCHEME = "localboard-dev";
 
 export const appScheme = (packaged: boolean) => (packaged ? PACKAGED_SCHEME : UNPACKAGED_SCHEME);

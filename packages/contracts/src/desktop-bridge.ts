@@ -47,6 +47,9 @@ export function externalWebUrl(value: unknown): string | undefined {
   return url.href;
 }
 
+/** The installed app's OS link scheme: `localboard://open/<app route>` brings its window to that route. */
+export const DESKTOP_LINK_SCHEME = "localboard";
+
 const PROFILE = /^\/p\/[a-z0-9][a-z0-9-]{0,59}(?=\/|$)/;
 const ROUTE_ROOTS = new Set(["", "board", "team", "view", "my-issues", "profiles", "inbox", "epics", "issue"]);
 
@@ -59,4 +62,13 @@ export function isAppRoutePath(path: unknown): path is string {
   const segments = url.pathname.replace(PROFILE, "").split("/").slice(1);
   if (segments.some((segment) => segment === "." || segment === "..")) return false;
   return ROUTE_ROOTS.has(segments[0] ?? "");
+}
+
+/** An OS link can't carry a hash, so a comment rides as `?comment=<id>` and opens as the issue's `#comment-<id>`. */
+export function commentRoute(path: string) {
+  const url = new URL(path, "http://route.invalid");
+  const comment = url.searchParams.get("comment");
+  if (!comment || !/^\d+$/.test(comment)) return path;
+  url.searchParams.delete("comment");
+  return `${url.pathname}${url.search}#comment-${comment}`;
 }

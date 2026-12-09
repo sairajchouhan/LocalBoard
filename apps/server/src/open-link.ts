@@ -1,3 +1,4 @@
+import { DESKTOP_LINK_SCHEME } from "@localboard/contracts/desktop-bridge";
 import {
   isAtlassianHost,
   parseHttpUrl,
@@ -43,14 +44,45 @@ function issueLocation(profileId: string, key: string, commentId?: string): stri
   return `${prefix}/issue/${encodeURIComponent(key)}${hash}`;
 }
 
+function issueRoute(profileId: string, key: string): string {
+  const prefix = profileId === "default" ? "" : `/p/${encodeURIComponent(profileId)}`;
+  return `${prefix}/issue/${encodeURIComponent(key)}`;
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The page a desktop hand-off shows: it opens the issue in the desktop app, and offers this browser tab instead. */
+function desktopHandoff(profileId: string, key: string, commentId?: string): Response {
+  const comment = commentId && COMMENT_ID_RE.test(commentId) ? commentId : undefined;
+  const app = `${DESKTOP_LINK_SCHEME}://open${issueRoute(profileId, key)}${comment ? `?comment=${comment}` : ""}`;
+  const here = issueLocation(profileId, key, comment);
+  return new Response(
+    `<!doctype html><meta charset="utf-8"><meta name="color-scheme" content="light dark"><title>${escapeHtml(key)} · LocalBoard</title>
+<meta http-equiv="refresh" content="0;url=${escapeHtml(app)}">
+<style>body{font:14px system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;color:#888}a{color:inherit}</style>
+<p data-localboard-handoff>Opened ${escapeHtml(key)} in LocalBoard. <a href="${escapeHtml(app)}">Open again</a> · <a href="${escapeHtml(here)}">Open in this tab</a></p>`,
+    { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" } },
+  );
+}
+
+/** The Jira URL in `?url=`. A redirect rule can't encode it, so when it arrives raw it is everything after `url=`, its
+ *  own `&` parameters (`selectedIssue`, `focusedCommentId`) included. */
+function openUrlParam(requestUrl: URL): string | null {
+  const raw = requestUrl.search.match(/[?&]url=(.*)$/)?.[1];
+  if (raw !== undefined && /^https?:\/\//i.test(raw)) return raw;
+  return requestUrl.searchParams.get("url");
+}
+
 /**
  * Resolves `GET /open?url=<jira-url>` or `GET /open?key=<KEY>&profile=<id>` to a local issue route,
- * or safely redirects unmatched/non-issue http(s) URLs back to the web with `localboard_web=1`.
+ * or safely redirects unmatched/non-issue http(s) URLs back to the web with `localboard_web=1`. With `to=desktop` before
+ * `url`, an issue opens in the desktop app instead (the LocalBoard browser extension's choice).
  */
 export function resolveOpenLink(req: Request, profiles: Iterable<OpenLinkProfile>): Response {
   const requestUrl = new URL(req.url);
   const profileList = [...profiles];
-  const rawUrl = requestUrl.searchParams.get("url");
+  const rawUrl = openUrlParam(requestUrl);
+  const desktop = requestUrl.searchParams.get("to") === "desktop";
 
   if (rawUrl !== null) {
     const safeUrl = parseHttpUrl(rawUrl);
@@ -62,6 +94,7 @@ export function resolveOpenLink(req: Request, profiles: Iterable<OpenLinkProfile
     if (parsed) {
       const matched = profileList.find((profile) => profileHost(profile.site) === parsed.host);
       if (matched) {
+        if (desktop) return desktopHandoff(matched.id, parsed.key, parsed.commentId);
         return redirect(issueLocation(matched.id, parsed.key, parsed.commentId));
       }
     }

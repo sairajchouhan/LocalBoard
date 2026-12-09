@@ -1,6 +1,6 @@
 /** What the desktop shell asks of the page: open an OS link's route here, finish local saves before it quits, and show
  *  the app's update offer. */
-import { isAppRoutePath } from "@localboard/contracts/desktop-bridge";
+import { commentRoute, isAppRoutePath } from "@localboard/contracts/desktop-bridge";
 import { desktopBridge, macTitleBar } from "../lib/desktop";
 import { defaultProfileId, profileId, profileOf } from "../lib/profile";
 import { router } from "../features/navigation/app-navigation";
@@ -20,9 +20,10 @@ export function startDesktopShell() {
   });
   bridge.onOpenRoute((path) => {
     if (!isAppRoutePath(path)) return;
+    const route = commentRoute(path);
     // One window serves one profile: a link for another profile opens that profile's app.
-    if ((profileOf(path) ?? defaultProfileId) !== (profileId ?? defaultProfileId)) return window.location.assign(path);
-    router.history.push(path);
+    if ((profileOf(path) ?? defaultProfileId) !== (profileId ?? defaultProfileId)) return window.location.assign(route);
+    router.history.push(route);
   });
   startDesktopUpdates(bridge);
 }

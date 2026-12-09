@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="color-scheme" content="light dark" />
+<title>LocalBoard Links</title>
+<style>
+  body { font: 13px system-ui, sans-serif; margin: 0; padding: 16px; width: 300px; }
+  h1 { font-size: 14px; margin: 0 0 12px; }
+  fieldset { border: 0; padding: 0; margin: 0 0 12px; }
+  legend { font-weight: 600; margin-bottom: 6px; }
+  label { display: flex; gap: 8px; align-items: center; margin: 4px 0; }
+  input[type="url"] { width: 100%; box-sizing: border-box; padding: 4px 6px; font: inherit; }
+  p { color: GrayText; margin: 4px 0 0; }
+  #error { color: #d33; }
+</style>
+<h1>LocalBoard Links</h1>
+<label><input type="checkbox" id="enabled" /> Open Jira issue links in LocalBoard</label>
+<fieldset id="where">
+  <legend>Open in</legend>
+  <label><input type="radio" name="open" value="desktop" /> The desktop app</label>
+  <label><input type="radio" name="open" value="browser" /> A browser tab</label>
+  <p>The first time, Chrome asks to open LocalBoard: tick "Always allow".</p>
+</fieldset>
+<fieldset>
+  <legend><label for="server">LocalBoard server</label></legend>
+  <input type="url" id="server" spellcheck="false" />
+  <p id="error" hidden>Use a LocalBoard address on this computer, like http://127.0.0.1:4747.</p>
+</fieldset>
+<script type="module" src="options.js"></script>

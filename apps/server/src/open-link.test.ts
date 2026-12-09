@@ -115,4 +115,26 @@ describe("GET /open resolver", () => {
     });
     expect(isLocalNavigationRequest(iframeReq)).toBe(false);
   });
+
+  test("an extension's raw Jira URL keeps its own parameters after url=", () => {
+    const res = open("url=https://work.atlassian.net/jira/software/c/projects/VB/boards/1?assignee=me&selectedIssue=VB-99");
+    expect(res.headers.get("location")).toBe("/issue/VB-99");
+    const comment = open("url=https://SANDBOX.atlassian.net/browse/PER-7?atlOrigin=x&focusedCommentId=10042");
+    expect(comment.headers.get("location")).toBe("/p/personal/issue/PER-7#comment-10042");
+  });
+
+  test("to=desktop hands an issue to the desktop app, with this tab as the fallback", async () => {
+    const res = open("to=desktop&url=https://sandbox.atlassian.net/browse/PER-7?focusedCommentId=10042");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/html");
+    const page = await res.text();
+    expect(page).toContain('content="0;url=localboard://open/p/personal/issue/PER-7?comment=10042"');
+    expect(page).toContain('href="/p/personal/issue/PER-7#comment-10042"');
+  });
+
+  test("to=desktop still sends a link no profile keeps back to Jira", () => {
+    const res = open("to=desktop&url=https://other.atlassian.net/browse/OT-1");
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe("https://other.atlassian.net/browse/OT-1?localboard_web=1");
+  });
 });

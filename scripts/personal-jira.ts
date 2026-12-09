@@ -2,20 +2,20 @@
  *    bun scripts/personal-jira.ts get <path>                    read-only GET on its REST API, prints JSON
  *    bun scripts/personal-jira.ts serve <port> <cache> <dist>   builds this checkout to <dist> and runs it in production on the
  *                                                               personal sandbox instance, on <port> with its own <cache>
- *  Configure via `instances/personal/` (or `REAL_JIRA_HOME` and optional `REAL_JIRA_SITE` pin).
+ *  Configure via the personal profile (or `REAL_JIRA_HOME` and optional `REAL_JIRA_SITE` pin).
  *  Credentials are read from the credential store into this process only: never printed, never exported.
  *  Runs under Node (Playwright) and Bun. */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { parseEnv } from "node:util";
+import { resolveInstancePaths } from "@localboard/server/cli/env";
 import { jiraAuth, siteURL, type JiraAuth } from "@localboard/server/config";
 import { credentialProfileKey, readCredentials } from "@localboard/server/credentials";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 export const PERSONAL = process.env.REAL_JIRA_HOME
   ? path.resolve(process.env.REAL_JIRA_HOME)
-  : path.join(REPO_ROOT, "instances", "personal");
+  : resolveInstancePaths({ instance: "personal" }).instanceDir;
 
 function readPersonalSettings(): Record<string, any> {
   const settingsPath = path.join(PERSONAL, "settings.json");
@@ -23,22 +23,11 @@ function readPersonalSettings(): Record<string, any> {
   return JSON.parse(readFileSync(settingsPath, "utf8")) as Record<string, any>;
 }
 
-/** The site lives in settings.json; a legacy credentials file may still carry JIRA_URL. */
-function readLegacySite(): string {
-  const credsPath = existsSync(path.join(PERSONAL, "credentials.env"))
-    ? path.join(PERSONAL, "credentials.env")
-    : path.join(PERSONAL, ".env");
-  if (!existsSync(credsPath)) return "";
-  return parseEnv(readFileSync(credsPath, "utf8")).JIRA_URL ?? "";
-}
-
 function resolveSandboxSite(): string {
   if (process.env.REAL_JIRA_SITE?.trim()) return siteURL(process.env.REAL_JIRA_SITE.trim());
   try {
     const settings = readPersonalSettings();
     if (settings.site) return siteURL(settings.site);
-    const url = readLegacySite();
-    if (url) return siteURL(url);
   } catch {}
   return "";
 }

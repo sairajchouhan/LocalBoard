@@ -3670,12 +3670,180 @@ pre.code-block .cb-ex-col button {
    full padding; `hanging-punctuation` is Safari's alone. */
 .sidebar-scroller {
   scrollbar-gutter: stable;
-  padding-right: max(0px, calc(8px - var(--scrollbar-width)));
+  padding-left: 12px;
+  padding-right: max(0px, calc(12px - var(--scrollbar-width)));
 }
 @supports (hanging-punctuation: first) {
   .sidebar-scroller {
     scrollbar-gutter: auto;
-    padding-right: 8px;
+    padding-right: 12px;
+  }
+}
+/* Linear's sidebar top bar (startup-root): a 44px row 8px down, the workspace button at 12px, then Search and Create. */
+.sidebar-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: 44px;
+  margin-top: 8px;
+  padding: 0 12px;
+}
+.sidebar-workspace.ui-button {
+  height: 28px;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 9px 0 5px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 550;
+  letter-spacing: -0.1px;
+  color: var(--sidebar-base);
+}
+.sidebar-workspace.ui-button:is(:hover, [aria-expanded="true"], [data-menu-open="true"]) {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-base);
+}
+.sidebar-workspace.ui-button > svg:first-child {
+  width: 20px;
+  height: 20px;
+}
+.sidebar-workspace-caret {
+  display: flex;
+  margin-left: -2px;
+  color: var(--sidebar-label);
+}
+.sidebar-top-button {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: var(--thin-pixel) solid transparent;
+  border-radius: 9999px;
+  color: var(--sidebar-base);
+  transition-property: border, background-color, color, opacity;
+  transition-duration: 0.15s;
+}
+.sidebar-top-button:hover {
+  background: var(--sidebar-create);
+  color: var(--sidebar-title);
+}
+.sidebar-top-button[aria-pressed="true"] {
+  background: var(--sidebar-pressed);
+  color: var(--sidebar-title);
+}
+.sidebar-top-button[data-create] {
+  margin-left: 4px;
+  background: var(--sidebar-create);
+}
+.sidebar-top-button[data-create]:hover {
+  background: var(--sidebar-create-hover);
+}
+/* The rows scroll under a fade over the first 26px of scroll (`--sidebar-content-scroll`, range 0 26px), with 26px of top
+   padding pulled up under the top bar so the first row still sits at y=61. */
+@property --sidebar-fade {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+.sidebar-content {
+  padding-top: 9px;
+}
+@supports (animation-timeline: scroll()) {
+  .sidebar-content {
+    margin-top: -17px;
+    padding-top: 26px;
+    scroll-timeline: --sidebar-content-scroll block;
+    mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--sidebar-fade)), #000 26px);
+    animation: sidebar-content-fade linear both;
+    animation-timeline: --sidebar-content-scroll;
+    animation-range: 0 26px;
+  }
+}
+@keyframes sidebar-content-fade {
+  to {
+    --sidebar-fade: 0;
+  }
+}
+.sidebar-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  color: var(--sidebar-label);
+}
+.sidebar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 8px;
+}
+.sidebar-section {
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
+}
+.sidebar-section-header {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 2px 0 5px;
+  border-radius: 8px;
+}
+.sidebar-section-header:is(:hover, :has([data-menu-open="true"])) {
+  background: var(--sidebar-hover);
+}
+.sidebar-section-header:has(:focus-visible) {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.sidebar-section-trigger {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--sidebar-label);
+  outline: none;
+}
+.sidebar-section-header:hover .sidebar-section-trigger {
+  color: var(--sidebar-title);
+}
+.sidebar-section-caret {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0 2px;
+  transform: rotate(0);
+  transition: transform 0.15s;
+}
+.sidebar-section-caret[data-expanded] {
+  transform: rotate(90deg);
+}
+.sidebar-section-action {
+  display: flex;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.sidebar-section-header:is(:hover, :focus-within, :has([data-menu-open="true"])) .sidebar-section-action {
+  opacity: 1;
+  transition-duration: 0s;
+}
+.sidebar-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding-bottom: 8px;
+}
+.sidebar-section:last-child > .sidebar-section-body {
+  padding-bottom: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-section-caret {
+    transition-duration: 0s;
   }
 }
 /* A board column's rows (IssueList `Bu.root`): a stable gutter, and no end padding where the scrollbar takes the room

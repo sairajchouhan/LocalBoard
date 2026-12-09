@@ -190,6 +190,10 @@ const PATHS = {
   comment: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z",
   external: "M9 2.5h4.5V7M13.5 2.5 7 9M11.5 9.5v3.5h-9v-9H6",
   pencil: "M10.5 2.5l3 3-8 8h-3v-3z",
+  // Linear's workspace button caret: a small open chevron pointing down.
+  "caret-down": "M5.75 7 8 9.25 10.25 7",
+  // Linear's sidebar Create new issue: a square opened at its corner by a pencil.
+  compose: "M13.5 8.5v3a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3M11.75 2.25l2 2L8.5 9.5h-2v-2z",
   undo: "M5.5 3.5 2.5 6.5l3 3M2.5 6.5h7a3.5 3.5 0 0 1 0 7H8",
   redo: "M10.5 3.5l3 3-3 3M13.5 6.5h-7a3.5 3.5 0 0 0 0 7H8",
   download: "M8 2.5v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11",

@@ -30,7 +30,7 @@ export function SectionDisclosure({
 
 /**
  * Linear's issue section header button (IssueSectionComponents `f`: `Rlt` borderless, size medium, a miniPlus labelMuted
- * text; used for Sub-issues, Customers and Resources and the sidebar's sections): a 24px pill with a muted caret. It takes the
+ * text; used for Sub-issues, Customers and Resources): a 24px pill with a muted caret. It takes the
  * borderless look but none of its pressed fill, so an expanded section never looks selected. Geometry measured on RAJ-53:
  * caret 7px and label 24px in. React Aria's `Button slot="trigger"` toggles the section and names its panel.
  */

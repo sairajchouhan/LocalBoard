@@ -11,7 +11,7 @@ import { boardURL, favoriteEntries } from "../navigation/sidebar-menus";
 import { placeURL } from "../navigation/app-navigation";
 import { favoriteName } from "../navigation/quick-navigation";
 import { ContextMenu } from "../../components/action-menu";
-import { SectionDisclosure } from "../../components/section-disclosure";
+import { SidebarSection } from "../navigation/sidebar-section";
 import { findIssueDocument } from "@localboard/shared/issue-resource";
 import { useSavedViews } from "./saved-views";
 import { type SavedView } from "@localboard/shared/saved-view-model";
@@ -28,7 +28,7 @@ import { boardFor } from "@localboard/shared/board-membership";
 import { FavoriteHoverCard, FavoriteIcon } from "../navigation/favorite-hover-card";
 import { SavedViewIcon } from "./saved-view-icon";
 export { SavedViewIcon };
-export function ViewFavorites({ expanded, onToggle }: { expanded: boolean; onToggle: () => void }) {
+export function ViewFavorites({ expanded, onToggle, onToggleAll }: { expanded: boolean; onToggle: () => void; onToggleAll: (expand: boolean) => void }) {
   countRender("ViewFavorites");
   const favorites = useStore(s => s.favorites), views = useSavedViews();
   const boards = useStore(s => s.boards), current = useStore(s => s.board);
@@ -76,16 +76,11 @@ export function ViewFavorites({ expanded, onToggle }: { expanded: boolean; onTog
   // Linear's favourites reorder as a dnd-kit sortable dragged by the whole row (startup-root `LN`): a drop takes the slot of
   // the row it lands on.
   return rows.length ? (
-    <div className="mt-5">
-      <SectionDisclosure expanded={expanded} onExpandedChange={onToggle}>
-        <div className="mb-1"><SectionDisclosure.Trigger label="Favorites" /></div>
-        <SectionDisclosure.Panel>
-          <Sortable ids={rows.map((r) => r.id)} onMove={moveFavorite}>
-            {rows.map(({ id, row }) => <Sortable.Item key={id} id={id}><Sortable.Surface>{row}</Sortable.Surface></Sortable.Item>)}
-          </Sortable>
-        </SectionDisclosure.Panel>
-      </SectionDisclosure>
-    </div>
+    <SidebarSection label="Favorites" expanded={expanded} onToggle={onToggle} onToggleAll={onToggleAll}>
+      <Sortable ids={rows.map((r) => r.id)} onMove={moveFavorite}>
+        {rows.map(({ id, row }) => <Sortable.Item key={id} id={id}><Sortable.Surface>{row}</Sortable.Surface></Sortable.Item>)}
+      </Sortable>
+    </SidebarSection>
   ) : null;
 }
 export function ViewDetails({ view, issues }: { view: SavedView; issues: Issue[] }) {

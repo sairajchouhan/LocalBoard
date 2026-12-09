@@ -42,14 +42,14 @@ import {
 import { BoardControls, ViewFilterBar } from "../views/view-controls";
 import { hotkeyOf, runShortcut } from "./shortcuts";
 import { Button, IconButton } from "../../components/button";
-import { Shortcut } from "../../components/keycap";
+import { shortcutTitle } from "../../components/keycap";
 import { Text } from "../../components/text";
 import { RESUME_EDITING, useHasLocalDraft } from "../issue/composer-local-draft";
 import { FindField } from "../../components/find-field";
 import { ConfirmDialog, Dialog } from "../../components/dialog";
 import { useCommand, focusNode } from "./commands";
 import { markAllRead, retryInboxWrites, useInboxBadge, usePendingInboxWrites } from "../inbox/inbox";
-import { SectionDisclosure } from "../../components/section-disclosure";
+import { SidebarSection } from "./sidebar-section";
 import { SelectRow } from "../../components/display-options";
 import { useStoredState } from "../../state/stored-state";
 import { SpaceIcon } from "../../components/space-icon";
@@ -60,22 +60,12 @@ const SIDEBAR_KEY = profileKey("localboard:sidebar:v1");
 
 // --- chrome ---
 
-/** A sidebar section's heading (Boards, Views), inside its `SectionDisclosure`: its caret collapses the section and a hover "+"
- *  adds to it. */
-function SectionHeading({ label, addLabel, onAdd }: { label: string; addLabel: string; onAdd: () => void }) {
+/** A sidebar section's action (Linear's section `+`): a 24px round button the header shows on hover or focus. */
+function SectionAction({ label, onPress }: { label: string; onPress: () => void }) {
   return (
-    <div className="group mt-5 mb-1 flex items-center">
-      <SectionDisclosure.Trigger label={label} />
-      <IconButton
-        label={addLabel}
-        variant="muted"
-        size="small"
-        onClick={onAdd}
-        className="-my-0.5 ml-auto opacity-60 transition-opacity hover:opacity-100 group-hover:opacity-100 focus-visible:opacity-100"
-      >
-        <Icon name="plus" />
-      </IconButton>
-    </div>
+    <IconButton label={label} variant="muted" size="small" onClick={onPress}>
+      <Icon name="plus" />
+    </IconButton>
   );
 }
 
@@ -102,13 +92,15 @@ export function PeekCloseZone() {
 }
 
 /** The top rows' tooltips by the one sidebar rule (`sidebarTip`): Linear's action names, `f_r` "Go to inbox", `h_r` "Go to my
- *  issues", and the sidebar Search's own title (`Q$n`: "Search" with its / cap). New issue's is `NewIssueItem`'s. */
+ *  issues". */
 export const SIDEBAR_TIPS = {
   inbox: sidebarTip("Go to inbox", hotkeyOf("inbox")),
   myIssues: sidebarTip("Go to my issues", hotkeyOf("mine")),
   epics: sidebarTip("Go to epics", hotkeyOf("epics")),
-  search: sidebarTip("Search", hotkeyOf("search")),
 };
+
+/** The sidebar's collapsible sections, which Alt+click on any header opens or closes together. */
+const SIDEBAR_SECTIONS = ["boards", "views", "favorites"];
 
 /** A space row's tooltip, as Linear's team Home row (`n0` with `r4`): the space's name, then Ctrl ⇧ N for the first nine
  *  (`keyboardShortcut` `{key: n + 1, ctrl, shift}` while n < 9; our `team-N`); past nine, the name alone. */
@@ -138,6 +130,8 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         ? [...prefs.collapsed, section]
         : prefs.collapsed.filter((c) => c !== section),
     });
+  const toggleAll = (expand: boolean) =>
+    setPrefs({ ...prefs, collapsed: expand ? [] : [...SIDEBAR_SECTIONS] });
   return (
     <>
       {peek && <PeekCloseZone />}
@@ -164,59 +158,64 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
           setBackgroundMenu({ x: e.clientX, y: e.clientY });
         }}
         data-sidebar-peek={peek || undefined}
-        className={`sidebar-scroller flex w-[244px] shrink-0 flex-col gap-px overflow-y-auto p-2 font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
+        className={`flex w-[244px] shrink-0 flex-col font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
       >
         {macTitleBar && !peek && <TitleBarRow />}
-        <div className="mb-1 flex h-11 items-center text-fg">
-          <ProfileSwitcher mark={<NotchMark />} className="max-w-full gap-2 px-2" />
-        </div>
-        {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
-          <ContextMenu
-            label="Inbox options"
-            entries={() => sidebarItemEntries("inbox", { prefs, setPrefs, unread: badge, markAllRead: () => void markAllRead() })}
-          >
-            <SidebarLink
-              row={{ place: { to: "inbox" } }}
-              to={{ inbox: true, selected: null, panel: false }}
-              {...SIDEBAR_TIPS.inbox}
-            >
-              <Icon name="inbox" /> Inbox
-              {badge > 0 && (
-                <Text data-inbox-badge variant="mini" color="base" className="ml-auto">
-                  {badge}
-                </Text>
-              )}
-            </SidebarLink>
-          </ContextMenu>
-        )}
-        <SideItem onClick={() => runShortcut("search")} {...SIDEBAR_TIPS.search}>
-          <Icon name="search" /> Search
-        </SideItem>
-        <NewIssueItem />
-        {/* Like Linear, My issues is a sidebar view rather than a tab beside Active/Backlog/All. */}
-        {prefs.myIssues === "Always" && (
-          <ContextMenu label="My issues options" entries={() => sidebarItemEntries("myIssues", { prefs, setPrefs })}>
-            <SidebarLink
-              row={{ place: { to: "my-issues" } }}
-              to={{ mine: true, selected: null, panel: false }}
-              {...SIDEBAR_TIPS.myIssues}
-            >
-              <Icon name="user" /> My issues
-            </SidebarLink>
-          </ContextMenu>
-        )}
-        <SidebarMore prefs={prefs} />
-        <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
-          <Icon name="layers" /> Epics
-        </SidebarLink>
-
-        <SectionDisclosure expanded={expanded("boards")} onExpandedChange={() => toggle("boards")}>
-          <SectionHeading
-            label="Your spaces"
-            addLabel="Add space"
-            onAdd={() => ui.send({ type: "overlay.open", overlay: "add-board" })}
+        <div className="sidebar-top">
+          <ProfileSwitcher
+            mark={<NotchMark />}
+            caret={<span className="sidebar-workspace-caret"><Icon name="caret-down" /></span>}
+            className="sidebar-workspace"
           />
-          <SectionDisclosure.Panel>
+          <span className="min-w-2 flex-1" />
+          <SearchButton />
+          <NewIssueButton />
+        </div>
+        <div className="sidebar-scroller sidebar-content flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="sidebar-group">
+            {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
+              <ContextMenu
+                label="Inbox options"
+                entries={() => sidebarItemEntries("inbox", { prefs, setPrefs, unread: badge, markAllRead: () => void markAllRead() })}
+              >
+                <SidebarLink
+                  row={{ place: { to: "inbox" } }}
+                  to={{ inbox: true, selected: null, panel: false }}
+                  {...SIDEBAR_TIPS.inbox}
+                >
+                  <Icon name="inbox" /> Inbox
+                  {badge > 0 && (
+                    <span data-inbox-badge className="sidebar-count">
+                      {badgeCount(badge)}
+                    </span>
+                  )}
+                </SidebarLink>
+              </ContextMenu>
+            )}
+            {/* Like Linear, My issues is a sidebar view rather than a tab beside Active/Backlog/All. */}
+            {prefs.myIssues === "Always" && (
+              <ContextMenu label="My issues options" entries={() => sidebarItemEntries("myIssues", { prefs, setPrefs })}>
+                <SidebarLink
+                  row={{ place: { to: "my-issues" } }}
+                  to={{ mine: true, selected: null, panel: false }}
+                  {...SIDEBAR_TIPS.myIssues}
+                >
+                  <Icon name="user" /> My issues
+                </SidebarLink>
+              </ContextMenu>
+            )}
+            <SidebarMore prefs={prefs} />
+            <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
+              <Icon name="layers" /> Epics
+            </SidebarLink>
+          </div>
+          <SidebarSection
+            label="Your spaces"
+            expanded={expanded("boards")}
+            onToggle={() => toggle("boards")}
+            onToggleAll={toggleAll}
+            action={<SectionAction label="Add space" onPress={() => ui.send({ type: "overlay.open", overlay: "add-board" })} />}
+          >
             <Sortable ids={spaces.ids} onMove={spaces.onMove}>
               {spaces.sorted.map((b, index) => (
                 <Sortable.Item key={b.id} id={String(b.id)}>
@@ -235,12 +234,15 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
                 </Sortable.Item>
               ))}
             </Sortable>
-          </SectionDisclosure.Panel>
-        </SectionDisclosure>
-        {/* Views is a section like Boards: every saved view inline, edited from its row's menu. */}
-        <SectionDisclosure expanded={expanded("views")} onExpandedChange={() => toggle("views")}>
-          <SectionHeading label="Views" addLabel="New view" onAdd={() => openViewEditor(createViewDraft("custom"))} />
-          <SectionDisclosure.Panel>
+          </SidebarSection>
+          {/* Views is a section like Boards: every saved view inline, edited from its row's menu. */}
+          <SidebarSection
+            label="Views"
+            expanded={expanded("views")}
+            onToggle={() => toggle("views")}
+            onToggleAll={toggleAll}
+            action={<SectionAction label="New view" onPress={() => openViewEditor(createViewDraft("custom"))} />}
+          >
             <Sortable ids={views.ids} onMove={views.onMove}>
               {views.sorted.map((v) => (
                 <Sortable.Item key={v.id} id={v.id}>
@@ -255,20 +257,12 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
                 </Sortable.Item>
               ))}
             </Sortable>
-          </SectionDisclosure.Panel>
-        </SectionDisclosure>
-        <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} />
-        <div className="mt-auto flex flex-col gap-1">
+          </SidebarSection>
+          <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} onToggleAll={toggleAll} />
+        </div>
+        <div className="flex shrink-0 flex-col gap-1 px-3 pt-1 pb-2">
           <SidebarUpdate />
-          <Button
-            variant="muted"
-            id="help-menu"
-            aria-label="Open Help menu"
-            onClick={() => runShortcut("help")}
-            className="justify-between"
-          >
-            Help <Shortcut keys={hotkeyOf("help")} size="small" />
-          </Button>
+          <HelpButton />
         </div>
       </nav>
       {backgroundMenu && (
@@ -607,35 +601,76 @@ export function StorageNotice() {
   );
 }
 
-/** A sidebar row that runs an action (Search, New issue, More) rather than opening a place, so it is never active. */
+/** A sidebar row that runs an action (More) rather than opening a place, so it is never active. */
 const SideItem = ({ children, ...props }: Omit<ComponentProps<"button">, "className">) => (
   <button {...props} className={sidebarRowClass(false)}>
     {children}
   </button>
 );
 
-/**
- * The sidebar's New issue. While C would bring a kept draft back, its icon carries Linear's draft dot and it says "Resume
- * editing", as Linear's sidebar create button (`K$n`: `hasLocalDraft` → aria-label "Resume editing" and the dot; BJ-273).
- */
-export function NewIssueItem() {
-  const resumes = useHasLocalDraft(useStore((s) => s.namespace));
+/** Linear's count badge: 99 at most, then 99+. */
+const badgeCount = (count: number) => (count > 99 ? "99+" : String(count));
+
+/** Linear's top-bar Search (`Q$n`): a round ghost button, pressed while search is open. Ours opens the search overlay, as / does. */
+function SearchButton() {
+  const searching = useStore((s) => s.overlay === "search");
   return (
-    // Linear's create button tooltip: "Resume editing" with a draft, else `DB`'s name less its "…" (`bDt`: "Create new issue"), with C.
-    <SideItem onClick={() => beginCreateInView()} {...sidebarTip(resumes ? RESUME_EDITING : "Create new issue", hotkeyOf("new"))}>
-      <span className="relative inline-flex">
-        <Icon name="plus" />
-        {/* Linear's dot: absolute at -1px/-1px, 8×8, controlPrimary, a 1px bgBase ring, radius 6px, no pointer events. */}
-        {resumes && (
-          <span
-            data-draft-dot
-            className="pointer-events-none absolute -top-px -right-px size-2 rounded-[6px] border border-[var(--app)] bg-[var(--accent)]"
-          />
-        )}
-      </span>
-      New issue
-      {resumes && <span className="sr-only">, {RESUME_EDITING}</span>}
-    </SideItem>
+    <button
+      type="button"
+      aria-label="Search"
+      aria-pressed={searching}
+      title={shortcutTitle("Search", hotkeyOf("search"))}
+      className="sidebar-top-button"
+      onClick={() => runShortcut("search")}
+    >
+      <Icon name="search" />
+    </button>
+  );
+}
+
+/**
+ * Linear's top-bar Create new issue (`K$n`): a round filled button. While C would bring a kept draft back it carries Linear's
+ * draft dot and says "Resume editing" (`hasLocalDraft`; BJ-273).
+ */
+export function NewIssueButton() {
+  const resumes = useHasLocalDraft(useStore((s) => s.namespace));
+  const name = resumes ? RESUME_EDITING : "Create new issue";
+  return (
+    <button
+      type="button"
+      data-create
+      aria-label={name}
+      title={shortcutTitle(name, hotkeyOf("new"))}
+      className="sidebar-top-button relative"
+      onClick={() => beginCreateInView()}
+    >
+      <Icon name="compose" />
+      {/* Linear's dot: absolute at -1px/-1px, 8×8, controlPrimary, a 1px bgBase ring, radius 6px, no pointer events. */}
+      {resumes && (
+        <span
+          data-draft-dot
+          className="pointer-events-none absolute -top-px -right-px size-2 rounded-[6px] border border-[var(--app)] bg-[var(--accent)]"
+        />
+      )}
+    </button>
+  );
+}
+
+/** Linear's Help (`Help` trigger in the sidebar footer): a 24px muted icon button that opens the Help menu. */
+function HelpButton() {
+  return (
+    <IconButton
+      id="help-menu"
+      label="Open Help menu"
+      tooltip="Help"
+      shortcut={hotkeyOf("help")}
+      variant="muted"
+      size="small"
+      className="sidebar-help"
+      onClick={() => runShortcut("help")}
+    >
+      <Icon name="help" />
+    </IconButton>
   );
 }
 

@@ -1,0 +1,297 @@
+/* LocalBoard's Linear tokens (apps/web/src/index.css, components/control-tokens.css), as a menu surface. */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/InterVariable.woff2") format("woff2");
+}
+
+:root {
+  --fg: lch(9.794% 0 282);
+  --fg-2: lch(19.588% 1.25 282);
+  --fg-3: lch(39.176% 1.25 282);
+  --fg-4: lch(64.64% 1.25 282);
+  --surface: lch(100% 0 282);
+  --line: lch(91.9% 0 282);
+  --accent: lch(53% 52.26 286.91);
+  --accent-hover: lch(47% 50.26 286.91);
+  --knob: lch(100% 5 286.91);
+  --track: color-mix(in srgb-linear, var(--fg-2) 40%, var(--surface));
+  --track-hover: color-mix(in srgb-linear, var(--fg-2) 50%, var(--surface));
+  --tab: lch(99.997% 0.5 282);
+  --tab-on: lch(93.483% 0.5 282);
+  --segment-ring: lch(91.9% 0 282);
+  --segment-shadow: lch(0 0 0 / 0.02) 0 3px 6px -2px, lch(0 0 0 / 0.04) 0 1px 1px 0;
+  --input-line: lch(84.44% 0 282);
+  --input-line-hover: lch(76.44% 0 282);
+  --green: lch(68% 64.37 141.95);
+  --red: lch(58% 73 29);
+  --red-text: lch(50% 80 29);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --fg: lch(100% 0 272);
+    --fg-2: lch(90.451% 1.2 272);
+    --fg-3: lch(61.803% 1.2 272);
+    --fg-4: lch(36.975% 1.2 272);
+    --surface: lch(9.232% 0.85 272);
+    --line: lch(17.04% 1.93 272);
+    --accent: lch(47.918% 59.303 288.421);
+    --accent-hover: lch(52.418% 61.103 288.421);
+    --knob: lch(100% 5 288.421);
+    --track: color-mix(in srgb-linear, var(--fg-2) 20%, var(--surface));
+    --track-hover: color-mix(in srgb-linear, var(--fg-2) 30%, var(--surface));
+    --tab: lch(10.149% 0.593 272);
+    --tab-on: lch(16.706% 0.979 272);
+    --segment-ring: lch(22.193% 1.93 272);
+    --segment-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
+    --input-line: lch(27.12% 1.48 272);
+    --input-line-hover: lch(34.32% 1.93 272);
+    --green: lch(60% 64.37 141.95);
+    --red-text: lch(80% 80 29);
+    color-scheme: dark;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--surface);
+}
+body {
+  width: 300px;
+  color: var(--fg);
+  font-family: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  font-feature-settings: "cv01", "ss03";
+  -webkit-font-smoothing: antialiased;
+}
+h1,
+p {
+  margin: 0;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 14px 12px;
+  border-bottom: 0.5px solid var(--line);
+}
+.logo {
+  flex-shrink: 0;
+}
+.head-text {
+  flex: 1;
+  min-width: 0;
+}
+h1 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.sub {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+
+main {
+  padding: 4px 0;
+  transition: opacity 0.15s;
+}
+main[data-off] {
+  opacity: 0.5;
+  pointer-events: none;
+}
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+}
+.divider {
+  height: 0.5px;
+  margin: 0 14px;
+  background: var(--line);
+}
+.label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-2);
+}
+.label-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hint {
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.hint.error {
+  color: var(--red-text);
+}
+
+/* Linear's toggle: a 30x20 pill whose knob stretches toward the side it is about to take. */
+.switch {
+  position: relative;
+  display: inline-flex;
+  cursor: default;
+}
+.switch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.switch-pill {
+  --left: 3px;
+  --right: 13px;
+  position: relative;
+  width: 30px;
+  height: 20px;
+  border-radius: 72px;
+  background: var(--track);
+  transition: background-color 0.15s ease-out;
+}
+.switch-pill::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: var(--left);
+  right: var(--right);
+  height: 14px;
+  border-radius: 7px;
+  background: var(--knob);
+  transition: left 0.1s ease-out, right 0.1s ease-out 50ms;
+}
+.switch:hover .switch-pill {
+  background: var(--track-hover);
+}
+.switch:hover input:not(:checked) + .switch-pill {
+  --right: 11px;
+}
+.switch input:checked + .switch-pill {
+  --left: 13px;
+  --right: 3px;
+  background: var(--accent);
+}
+.switch:hover input:checked + .switch-pill {
+  --left: 11px;
+  background: var(--accent-hover);
+}
+.switch input:focus-visible + .switch-pill {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Linear's segmented control: a pill track, the chosen segment raised with a thin ring. */
+.segmented {
+  display: flex;
+  padding: 0;
+  border-radius: 9999px;
+  background: var(--tab-on);
+}
+@media (prefers-color-scheme: dark) {
+  .segmented {
+    background: var(--tab);
+  }
+}
+.segment {
+  position: relative;
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  color: var(--fg-3);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: default;
+}
+.segment input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+.segment svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.segment:hover {
+  color: var(--fg-2);
+}
+.segment:has(input:checked) {
+  background: var(--tab);
+  box-shadow: 0 0 0 0.5px var(--segment-ring), var(--segment-shadow);
+  color: var(--fg-2);
+}
+@media (prefers-color-scheme: dark) {
+  .segment:has(input:checked) {
+    background: var(--tab-on);
+  }
+}
+.segment:has(input:focus-visible) {
+  outline: 1px solid var(--accent);
+}
+
+/* Linear's input, at its medium size. */
+.input {
+  width: 100%;
+  height: 28px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--input-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 12px;
+  outline-offset: -1px;
+  transition: border 0.15s;
+}
+.input:hover {
+  border-color: var(--input-line-hover);
+  transition-duration: 0s;
+}
+.input:focus-visible {
+  outline: 1px solid var(--accent);
+}
+.input[aria-invalid="true"] {
+  outline: 1px solid var(--red);
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--fg-3);
+}
+.dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--fg-4);
+}
+.status[data-state="up"] .dot {
+  background: var(--green);
+}
+.status[data-state="down"] .dot {
+  background: var(--red);
+}

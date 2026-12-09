@@ -478,7 +478,6 @@ function CustomizeSidebar({ prefs, setPrefs }: PrefsProps) {
               {prefs.defaultBadge === "Dot" ? <span className="sidebar-dot" aria-hidden /> : <span className="sidebar-count">1</span>}
               <Select
               label="Default badge style"
-              size="compact"
               align="end"
               value={prefs.defaultBadge}
               onValueChange={(v) => setPrefs({ ...prefs, defaultBadge: v as BadgeStyle })}
@@ -507,7 +506,6 @@ function CustomizeSidebar({ prefs, setPrefs }: PrefsProps) {
                   </span>
                   <Select
                     label={ITEM[item].name}
-                    size="compact"
                     align="end"
                     value={prefs[item]}
                     onValueChange={(v) => setPrefs({ ...prefs, [item]: v as Visibility })}

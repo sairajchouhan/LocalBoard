@@ -233,6 +233,7 @@
   --frame-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
   --card-shadow: lch(100 0 0 / 0.083) 0 0 0 0.5px, lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
   --card-hover: lch(13.058% 1.3 272);
+  --customize-select-hover: lch(17.718% 1.043 272); /* Linear's select hover on the raised Customize card */
   --card-fg-3: lch(63.304% 1.425 272);
   --card-fg-2: lch(90.826% 1.425 272);
   --card-line: lch(16.793% 1.93 272);
@@ -3943,12 +3944,12 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
 }
 /* Linear's Customize sidebar: rows on a raised card, a grip, the item and its select at the right; a hidden item dimmed. */
 .customize-card {
-  border-radius: 8px;
-  background: var(--col);
-  border: var(--thin-pixel) solid var(--bg-border);
+  border-radius: 6px;
+  background: var(--card-hover);
+  border: 1px solid var(--bg-border);
 }
 .customize-list {
-  padding: 4px 0;
+  padding: 6px 0;
 }
 .customize-row {
   position: relative;
@@ -3956,12 +3957,12 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   align-items: center;
   gap: 8px;
   min-height: 36px;
-  padding: 0 8px 0 13px;
+  padding: 0 13px;
   font-size: 13px;
   font-weight: 500;
 }
 .customize-card:not(.customize-list) > .customize-row {
-  min-height: 50px;
+  min-height: 48px;
 }
 .customize-list .customize-row {
   padding-left: 28px;
@@ -3993,7 +3994,7 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   display: none;
 }
 .ui-select.customize-select:is(:hover, [aria-expanded="true"]) {
-  background: var(--control-tertiary-hover);
+  background: var(--customize-select-hover, var(--control-tertiary-hover));
 }
 .sidebar-group {
   display: flex;

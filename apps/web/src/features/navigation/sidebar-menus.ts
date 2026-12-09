@@ -16,6 +16,7 @@ import { placeURL, ui } from "./app-navigation";
 import { toggleFavorite } from "./favorites";
 import { openTab } from "./jira-trips";
 import { copyText } from "../../lib/clipboard";
+import type { IconName } from "../../components/icons";
 
 /** Linear's sidebar visibility preferences (`$xe`) and their labels (`eSe`). */
 export const VISIBILITY = {
@@ -24,23 +25,56 @@ export const VISIBILITY = {
   MoreMenu: "Don't show",
 } as const;
 export type Visibility = keyof typeof VISIBILITY;
-export type SidebarItem = "inbox" | "myIssues";
-export type SidebarPrefs = { collapsed: string[]; inbox: Visibility; myIssues: Visibility };
-export const SIDEBAR_PREFS: SidebarPrefs = { collapsed: [], inbox: "Always", myIssues: "Always" };
+/** Linear's badge styles: an item's own (`Default` follows the sidebar's default) and the default itself. */
+export type BadgeStyle = "Count" | "Dot";
+export type Badge = "Default" | BadgeStyle | "None";
+export const BADGES: readonly Badge[] = ["Default", "Count", "Dot", "None"];
+/** The sidebar's top items, in their default order. Only Inbox has a badge (its unread count). */
+export const SIDEBAR_ITEMS = ["inbox", "myIssues", "epics"] as const;
+export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];
+export const badged = (item: SidebarItem) => item === "inbox";
+export type SidebarPrefs = {
+  collapsed: string[];
+  inbox: Visibility;
+  myIssues: Visibility;
+  epics: Visibility;
+  badge: Badge;
+  defaultBadge: BadgeStyle;
+  order: SidebarItem[];
+};
+export const SIDEBAR_PREFS: SidebarPrefs = {
+  collapsed: [],
+  inbox: "Always",
+  myIssues: "Always",
+  epics: "Always",
+  badge: "Default",
+  defaultBadge: "Count",
+  order: [...SIDEBAR_ITEMS],
+};
 
 /** Linear's `OPn`: Always for every item, Show when badged only for badged items (`JY`: Inbox), and Don't show for every
  *  item but Inbox (`DPn`), which can't move to More. The Customize sidebar dialog and the row's Visibility submenu share it. */
 export const visibilityOptions = (item: SidebarItem): Visibility[] =>
-  item === "inbox" ? ["Always", "WithNotifications"] : ["Always", "MoreMenu"];
+  badged(item) ? ["Always", "WithNotifications"] : ["Always", "MoreMenu"];
+
+/** The badge an item draws: its own style, or the sidebar's default. */
+export const badgeStyle = (prefs: SidebarPrefs): BadgeStyle | "None" =>
+  prefs.badge === "Default" ? prefs.defaultBadge : prefs.badge;
 
 const visibility = (item: SidebarItem, v: unknown): Visibility =>
   typeof v === "string" && (visibilityOptions(item) as string[]).includes(v) ? (v as Visibility) : "Always";
+/** Reads stored preferences; fields an older version didn't store take their defaults, so no migration is needed. */
 export const parseSidebarPrefs = (raw: unknown): SidebarPrefs => {
   const r = (raw ?? {}) as Partial<Record<keyof SidebarPrefs, unknown>>;
+  const order = Array.isArray(r.order) ? r.order.filter((k): k is SidebarItem => (SIDEBAR_ITEMS as readonly unknown[]).includes(k)) : [];
   return {
     collapsed: Array.isArray(r.collapsed) ? r.collapsed.filter((c) => typeof c === "string") : [],
     inbox: visibility("inbox", r.inbox),
     myIssues: visibility("myIssues", r.myIssues),
+    epics: visibility("epics", r.epics),
+    badge: (BADGES as readonly unknown[]).includes(r.badge) ? (r.badge as Badge) : "Default",
+    defaultBadge: r.defaultBadge === "Dot" ? "Dot" : "Count",
+    order: [...new Set([...order, ...SIDEBAR_ITEMS])],
   };
 };
 
@@ -64,11 +98,13 @@ const customizeSidebar: ActionEntry = {
   icon: "side",
   run: () => ui.send({ type: "overlay.open", overlay: "customize-sidebar" }),
 };
-const ITEM = {
-  inbox: { name: "Inbox", url: () => placeURL({ to: "inbox" }) },
+/** The registry of the sidebar's top items: name, icon and link. */
+export const ITEM: Record<SidebarItem, { name: string; icon: IconName; url: () => string }> = {
+  inbox: { name: "Inbox", icon: "inbox", url: () => placeURL({ to: "inbox" }) },
   // Linear's My issues row links to the tab last open (`myIssuesLastTab`), Assigned by default.
-  myIssues: { name: "My issues", url: () => placeURL({ to: "person", person: null, tab: get().personTab }) },
-} as const;
+  myIssues: { name: "My issues", icon: "user", url: () => placeURL({ to: "person", person: null, tab: get().personTab }) },
+  epics: { name: "Epics", icon: "layers", url: () => placeURL({ to: "epics" }) },
+};
 
 type Prefs = { prefs: SidebarPrefs; setPrefs: (prefs: SidebarPrefs) => void };
 /** Linear's Visibility submenu (`SPn`): the item's options (`xPn`), the current one checked. */
@@ -84,10 +120,25 @@ function visibilityEntry(item: SidebarItem, { prefs, setPrefs }: Prefs): ActionE
   };
 }
 
+/** Linear's Badge submenu: Default (the sidebar's default named), Count, Dot and None, the current one checked. */
+function badgeEntry({ prefs, setPrefs }: Prefs): ActionEntry {
+  const hint: Record<Badge, string | undefined> = { Default: undefined, Count: "1", Dot: "●", None: undefined };
+  return {
+    name: "Badge",
+    icon: "badge",
+    children: BADGES.map((b) => ({
+      name: b === "Default" ? `Default (${prefs.defaultBadge})` : b,
+      hint: hint[b],
+      selected: prefs.badge === b,
+      run: () => setPrefs({ ...prefs, badge: b }),
+    })),
+  };
+}
+
 /**
  * A personal sidebar row's right-click menu (chrome-54), Linear's `yPn(key)` plus the link group:
- * Inbox: Mark all notifications as read (`gEn`, while anything is unread, its ⌥U hint dropped), ┄ Visibility ▸, Customize sidebar,
- * ┄ Copy link, Open in new tab. My issues: the same without Mark all.
+ * Inbox: Mark all notifications as read (`gEn`, while anything is unread, its ⌥U hint dropped), ┄ Visibility ▸, Badge ▸,
+ * Customize sidebar, ┄ Copy link, Open in new tab. My issues and Epics: the same without Mark all and Badge.
  */
 export function sidebarItemEntries(
   item: SidebarItem,
@@ -97,19 +148,19 @@ export function sidebarItemEntries(
     item === "inbox" && options.unread && options.markAllRead
       ? [{ name: "Mark all notifications as read", icon: "check", run: options.markAllRead }]
       : [];
-  return joinGroups(mark, [visibilityEntry(item, options), customizeSidebar], linkEntries(ITEM[item].url));
+  const badge = badged(item) ? [badgeEntry(options)] : [];
+  return joinGroups(mark, [visibilityEntry(item, options), ...badge, customizeSidebar], linkEntries(ITEM[item].url));
 }
 
 /** Linear's More menu (`yPn(Jp.more_workspace)`, chrome-53): every item set to Don't show, then ┄ Customize sidebar. */
-export function moreEntries(prefs: SidebarPrefs, open: Record<SidebarItem, () => void>, shortcut: Record<SidebarItem, ActionEntry["shortcut"]>): ActionEntry[] {
-  const hidden = (["inbox", "myIssues"] as const)
+export function moreEntries(
+  prefs: SidebarPrefs,
+  open: Record<SidebarItem, () => void>,
+  shortcut: Record<SidebarItem, ActionEntry["shortcut"]>,
+): ActionEntry[] {
+  const hidden = prefs.order
     .filter((item) => prefs[item] === "MoreMenu")
-    .map((item): ActionEntry => ({
-      name: ITEM[item].name,
-      icon: item === "inbox" ? "inbox" : "user",
-      shortcut: shortcut[item],
-      run: open[item],
-    }));
+    .map((item): ActionEntry => ({ name: ITEM[item].name, icon: ITEM[item].icon, shortcut: shortcut[item], run: open[item] }));
   return joinGroups(hidden, [customizeSidebar]);
 }
 

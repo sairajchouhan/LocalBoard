@@ -190,6 +190,8 @@ const PATHS = {
   comment: "M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z",
   external: "M9 2.5h4.5V7M13.5 2.5 7 9M11.5 9.5v3.5h-9v-9H6",
   pencil: "M10.5 2.5l3 3-8 8h-3v-3z",
+  // Linear's Badge menu row: a square with a dot at its corner.
+  badge: "M13.5 8.5v3a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3M14 4a2 2 0 1 1-4 0 2 2 0 0 1 4 0",
   // Linear's workspace button caret: a small open chevron pointing down.
   "caret-down": "M5.75 7 8 9.25 10.25 7",
   // Linear's sidebar Create new issue: a square opened at its corner by a pencil.

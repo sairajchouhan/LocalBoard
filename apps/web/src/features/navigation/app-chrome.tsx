@@ -30,15 +30,22 @@ import { TitleBarRow } from "./title-bar";
 import { macTitleBar } from "../../lib/desktop";
 import { profileKey } from "../../lib/profile";
 import {
+  ITEM,
+  SIDEBAR_ITEMS,
   SIDEBAR_PREFS,
   VISIBILITY,
+  badgeStyle,
   boardEntries,
   moreEntries,
   parseSidebarPrefs,
   sidebarItemEntries,
   visibilityOptions,
+  type BadgeStyle,
+  type SidebarItem,
   type SidebarPrefs,
+  type Visibility,
 } from "./sidebar-menus";
+import { Select } from "../../components/select";
 import { BoardControls, ViewFilterBar } from "../views/view-controls";
 import { hotkeyOf, runShortcut } from "./shortcuts";
 import { Button, IconButton } from "../../components/button";
@@ -54,7 +61,6 @@ import { ConfirmDialog, Dialog } from "../../components/dialog";
 import { useCommand, focusNode } from "./commands";
 import { markAllRead, retryInboxWrites, useInboxBadge, usePendingInboxWrites } from "../inbox/inbox";
 import { SidebarSection } from "./sidebar-section";
-import { SelectRow } from "../../components/display-options";
 import { useStoredState } from "../../state/stored-state";
 import { SpaceIcon } from "../../components/space-icon";
 import { GridLoader } from "../../components/loader";
@@ -182,8 +188,6 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
   const open = useStore((s) => s.sidebarOpen);
   const peek = useStore((s) => s.sidebarPeek) && collapsed;
   const width = useStore((s) => s.sidebarWidth);
-  const inbox = useStore((s) => s.inbox);
-  const badge = useInboxBadge();
   const [prefs, setPrefs] = useStoredState(SIDEBAR_KEY, parseSidebarPrefs, SIDEBAR_PREFS);
   const customizing = useStore((s) => s.overlay === "customize-sidebar");
   const dialog = customizing && <CustomizeSidebar prefs={prefs} setPrefs={setPrefs} />;
@@ -273,41 +277,8 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         </div>
         <div className="sidebar-scroller sidebar-content flex min-h-0 flex-1 flex-col overflow-y-auto">
           <div className="sidebar-group">
-            {(prefs.inbox === "Always" || inbox || (prefs.inbox === "WithNotifications" && badge > 0)) && (
-              <ContextMenu
-                label="Inbox options"
-                entries={() => sidebarItemEntries("inbox", { prefs, setPrefs, unread: badge, markAllRead: () => void markAllRead() })}
-              >
-                <SidebarLink
-                  row={{ place: { to: "inbox" } }}
-                  to={{ inbox: true, selected: null, panel: false }}
-                  {...SIDEBAR_TIPS.inbox}
-                >
-                  <Icon name="inbox" /> Inbox
-                  {badge > 0 && (
-                    <span data-inbox-badge className="sidebar-count">
-                      {badgeCount(badge)}
-                    </span>
-                  )}
-                </SidebarLink>
-              </ContextMenu>
-            )}
-            {/* Like Linear, My issues is a sidebar view rather than a tab beside Active/Backlog/All. */}
-            {prefs.myIssues === "Always" && (
-              <ContextMenu label="My issues options" entries={() => sidebarItemEntries("myIssues", { prefs, setPrefs })}>
-                <SidebarLink
-                  row={{ place: { to: "my-issues" } }}
-                  to={{ mine: true, selected: null, panel: false }}
-                  {...SIDEBAR_TIPS.myIssues}
-                >
-                  <Icon name="user" /> My issues
-                </SidebarLink>
-              </ContextMenu>
-            )}
+            <TopItems prefs={prefs} setPrefs={setPrefs} />
             <SidebarMore prefs={prefs} />
-            <SidebarLink row={{ place: { to: "epics" } }} to={{ epics: true, selected: null, panel: false }} {...SIDEBAR_TIPS.epics}>
-              <Icon name="layers" /> Epics
-            </SidebarLink>
           </div>
           <SidebarSection
             label="Your spaces"
@@ -380,20 +351,82 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
 });
 
 const openMyIssues = () => timed("open my issues", () => navigate({ mine: true, selected: null, panel: false }));
+const openEpics = () => navigate({ epics: true, selected: null, panel: false });
+
+/** Where each top item goes, its active-row place and its tooltip (the registry's names and icons are sidebar-menus.ts's). */
+const TOP_ITEMS = {
+  inbox: { place: { to: "inbox" }, to: { inbox: true, selected: null, panel: false }, tip: SIDEBAR_TIPS.inbox },
+  // Like Linear, My issues is a sidebar view rather than a tab beside Active/Backlog/All.
+  myIssues: { place: { to: "my-issues" }, to: { mine: true, selected: null, panel: false }, tip: SIDEBAR_TIPS.myIssues },
+  epics: { place: { to: "epics" }, to: { epics: true, selected: null, panel: false }, tip: SIDEBAR_TIPS.epics },
+} as const;
+
+type PrefsProps = { prefs: SidebarPrefs; setPrefs: (prefs: SidebarPrefs) => void };
+/** A drop that moves `id` to `target`'s slot in the top items' order. */
+const moveTopItem = ({ prefs, setPrefs }: PrefsProps, id: string, target: string) => {
+  const order = prefs.order.filter((item) => item !== id);
+  order.splice(order.indexOf(target as SidebarItem) + (prefs.order.indexOf(id as SidebarItem) < prefs.order.indexOf(target as SidebarItem) ? 1 : 0), 0, id as SidebarItem);
+  setPrefs({ ...prefs, order });
+};
+
+/** Linear's badge: the unread count (11px, 99+) or an 8px dot, by the item's badge style; none at zero. */
+function SidebarBadge({ count, style }: { count: number; style: BadgeStyle | "None" }) {
+  if (count <= 0 || style === "None") return null;
+  return style === "Dot" ? (
+    <span data-inbox-badge className="sidebar-dot" aria-label={`${count} unread`} />
+  ) : (
+    <span data-inbox-badge className="sidebar-count">
+      {badgeCount(count)}
+    </span>
+  );
+}
+
+/** The sidebar's top items (Inbox, My issues, Epics) in the user's order, each by its visibility, dragged to reorder. */
+function TopItems({ prefs, setPrefs }: PrefsProps) {
+  const inboxOpen = useStore((s) => s.inbox);
+  const unread = useInboxBadge();
+  const shown = prefs.order.filter((item) =>
+    item === "inbox"
+      ? prefs.inbox === "Always" || inboxOpen || (prefs.inbox === "WithNotifications" && unread > 0)
+      : prefs[item] === "Always",
+  );
+  return (
+    <Sortable ids={shown} onMove={(id, target) => moveTopItem({ prefs, setPrefs }, id, target)}>
+      {shown.map((item) => {
+        const { place, to, tip } = TOP_ITEMS[item];
+        return (
+          <Sortable.Item key={item} id={item}>
+            <Sortable.Surface>
+              <ContextMenu
+                label={`${ITEM[item].name} options`}
+                entries={() => sidebarItemEntries(item, { prefs, setPrefs, unread, markAllRead: () => void markAllRead() })}
+              >
+                <SidebarLink row={{ place }} to={to} {...tip}>
+                  <Icon name={ITEM[item].icon} /> {ITEM[item].name}
+                  {item === "inbox" && <SidebarBadge count={unread} style={badgeStyle(prefs)} />}
+                </SidebarLink>
+              </ContextMenu>
+            </Sortable.Surface>
+          </Sortable.Item>
+        );
+      })}
+    </Sortable>
+  );
+}
 
 /** The More menu's rows, which a right-click on the sidebar's own background lists too (Linear's `yPn()` on its content). */
 const sidebarMoreEntries = (prefs: SidebarPrefs) =>
   moreEntries(
     prefs,
-    { inbox: () => runShortcut("inbox"), myIssues: openMyIssues },
-    { inbox: hotkeyOf("inbox"), myIssues: hotkeyOf("mine") },
+    { inbox: () => runShortcut("inbox"), myIssues: openMyIssues, epics: openEpics },
+    { inbox: hotkeyOf("inbox"), myIssues: hotkeyOf("mine"), epics: hotkeyOf("epics") },
   );
 
 /** Linear's sidebar "More" (`Jp.more_workspace`): shown while an item is set to "Don't show", it lists those items so they
  *  stay one click away, then ┄ Customize sidebar (`yPn`, chrome-53). */
 function SidebarMore({ prefs }: { prefs: SidebarPrefs }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  if (prefs.inbox !== "MoreMenu" && prefs.myIssues !== "MoreMenu") return null;
+  if (!SIDEBAR_ITEMS.some((item) => prefs[item] === "MoreMenu")) return null;
   const entries = sidebarMoreEntries(prefs);
   return (
     <>
@@ -406,39 +439,72 @@ function SidebarMore({ prefs }: { prefs: SidebarPrefs }) {
   );
 }
 
-/** Linear's Customize sidebar, for the items this app has: when Inbox and My issues show. Their shortcuts still work. */
-function CustomizeSidebar({
-  prefs,
-  setPrefs,
-}: {
-  prefs: SidebarPrefs;
-  setPrefs: (prefs: SidebarPrefs) => void;
-}) {
+/**
+ * Linear's Customize sidebar (`rX`): the default badge style with its sample, then the Personal items in their order, each
+ * with its grip, icon, name and visibility; a hidden item is dimmed. Changes apply at once; the shortcuts still work.
+ */
+function CustomizeSidebar({ prefs, setPrefs }: PrefsProps) {
   const close = () => ui.send({ type: "overlay.close" });
-  const options = (item: "inbox" | "myIssues") => visibilityOptions(item).map((v) => [v, VISIBILITY[v]] as const);
   return (
-    <Dialog label="Customize sidebar" close={close} width={440}>
-      {/* Linear's `rX`: the Modal header and content at 24px, sections 24px apart. */}
-      <Dialog.Header className="p-6">
+    <Dialog label="Customize sidebar" close={close} width={480}>
+      <Dialog.Header className="p-6 pb-4">
         <Dialog.Title>Customize sidebar</Dialog.Title>
         <Dialog.Close />
       </Dialog.Header>
-      <Dialog.Body className="flex flex-col gap-6 px-6 pt-0 pb-6">
-        <Text as="h3" variant="smallPlus" className="mb-2">
+      <Dialog.Body className="flex flex-col px-6 pt-0 pb-6">
+        <div className="customize-card">
+          <div className="customize-row">
+            <span>Default badge style</span>
+            <span className="customize-sample">
+              {prefs.defaultBadge === "Dot" ? <span className="sidebar-dot" aria-hidden /> : <span className="sidebar-count">1</span>}
+              <Select
+              label="Default badge style"
+              size="compact"
+              align="end"
+              value={prefs.defaultBadge}
+              onValueChange={(v) => setPrefs({ ...prefs, defaultBadge: v as BadgeStyle })}
+              className="customize-select"
+            >
+              <Select.Option value="Count">Count</Select.Option>
+              <Select.Option value="Dot">Dot</Select.Option>
+            </Select>
+            </span>
+          </div>
+        </div>
+        <Text as="h3" variant="smallPlus" className="mt-6 mb-2">
           Personal
         </Text>
-        <SelectRow
-          label="Inbox"
-          value={prefs.inbox}
-          options={options("inbox")}
-          onChange={(inbox) => setPrefs(parseSidebarPrefs({ ...prefs, inbox }))}
-        />
-        <SelectRow
-          label="My issues"
-          value={prefs.myIssues}
-          options={options("myIssues")}
-          onChange={(myIssues) => setPrefs(parseSidebarPrefs({ ...prefs, myIssues }))}
-        />
+        <div className="customize-card customize-list">
+          <Sortable ids={prefs.order} onMove={(id, target) => moveTopItem({ prefs, setPrefs }, id, target)}>
+            {prefs.order.map((item) => (
+              <Sortable.Item key={item} id={item}>
+                <div className="customize-row" data-hidden={prefs[item] === "MoreMenu" || undefined}>
+                  <Sortable.Handle label={`Reorder ${ITEM[item].name}`}>
+                    <Sortable.Grip />
+                  </Sortable.Handle>
+                  <span className="customize-item">
+                    <Icon name={ITEM[item].icon} />
+                    {ITEM[item].name}
+                  </span>
+                  <Select
+                    label={ITEM[item].name}
+                    size="compact"
+                    align="end"
+                    value={prefs[item]}
+                    onValueChange={(v) => setPrefs({ ...prefs, [item]: v as Visibility })}
+                    className="customize-select"
+                  >
+                    {visibilityOptions(item).map((v) => (
+                      <Select.Option key={v} value={v}>
+                        {VISIBILITY[v]}
+                      </Select.Option>
+                    ))}
+                  </Select>
+                </div>
+              </Sortable.Item>
+            ))}
+          </Sortable>
+        </div>
       </Dialog.Body>
     </Dialog>
   );

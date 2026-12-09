@@ -3887,6 +3887,100 @@ pre.code-block .cb-ex-col button {
   font-variant-numeric: tabular-nums;
   color: var(--sidebar-label);
 }
+/* Linear's dot badge: a 14px circle in labelFaint scaled to 8px; both badges fade in over .2s. */
+.sidebar-dot {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--sidebar-dot);
+  scale: 0.571429;
+  transition:
+    scale 0.25s ease-in-out,
+    opacity 0.2s ease-in-out;
+}
+.sidebar-count {
+  transition: opacity 0.2s ease-in-out;
+}
+@starting-style {
+  .sidebar-count,
+  .sidebar-dot {
+    opacity: 0;
+  }
+}
+/* Linear's sidebar drag (dnd-kit in startup-root): the row moves in place as a .7 clone with no fill, its rows slide aside
+   over 150ms ease, and the page shows the grabbing cursor. */
+.sidebar-panel .ui-sortable[data-dragging] .ui-sortable-item {
+  transition: transform 150ms ease;
+}
+.sidebar-panel .ui-sortable .ui-sortable-item[data-dragged] {
+  background: transparent;
+  opacity: 0.7;
+}
+.sidebar-panel .ui-sortable .ui-sortable-item[data-dragged] a {
+  color: var(--sidebar-title);
+}
+.sidebar-panel .ui-sortable .ui-sortable-item[data-dragged="pointer"] {
+  transition: none;
+}
+body:has(.sidebar-panel .ui-sortable[data-dragging]) {
+  cursor: grabbing !important;
+}
+/* Linear's Customize sidebar: rows on a raised card, a grip, the item and its select at the right; a hidden item dimmed. */
+.customize-card {
+  border-radius: 8px;
+  background: var(--col);
+  border: var(--thin-pixel) solid var(--bg-border);
+}
+.customize-list {
+  padding: 4px 0;
+}
+.customize-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 8px 0 13px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.customize-card:not(.customize-list) > .customize-row {
+  min-height: 50px;
+}
+.customize-list .customize-row {
+  padding-left: 28px;
+}
+.customize-item {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+}
+.customize-row[data-hidden] .customize-item {
+  color: var(--fg-3);
+}
+.customize-sample {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.customize-sample > :is(.sidebar-count, .sidebar-dot) {
+  margin-left: 0;
+}
+/* Linear's select here is a borderless text button: the value and its chevron, filled only under the pointer. */
+.ui-select.customize-select {
+  background: transparent;
+  box-shadow: none;
+}
+.ui-select.customize-select::after {
+  display: none;
+}
+.ui-select.customize-select:is(:hover, [aria-expanded="true"]) {
+  background: var(--control-tertiary-hover);
+}
 .sidebar-group {
   display: flex;
   flex-direction: column;

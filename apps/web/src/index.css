@@ -2330,7 +2330,13 @@ li[data-done="true"] > .todo-content {
 .issue-activity [data-thread] {
   margin-bottom: 18px;
 }
-/* Linear's contiguous activity run (`sx-78zum5` + vertical rail at left: 17.5px, top: 14px, bottom: 20px, 0.5px wide). */
+/* The activity icon column, Linear's (`IssueCommentsAndHistory` P: a 36px column, 11px each side of a 14px icon). The row's
+   inset, the icon's box and the line all read these, so the line always runs through every icon's center. */
+:root {
+  --activity-icon-inset: 11px;
+  --activity-icon-size: 14px;
+}
+/* Linear's contiguous activity run (`sx-78zum5`): a hairline from 14px below its top to 20px above its bottom. */
 .activity-run {
   position: relative;
   padding: 0 10px 8px 0;
@@ -2341,7 +2347,7 @@ li[data-done="true"] > .todo-content {
 }
 .activity-run-rail {
   position: absolute;
-  left: 16.5px;
+  left: calc(var(--activity-icon-inset) + var(--activity-icon-size) / 2 - var(--thin-pixel) / 2);
   top: 14px;
   bottom: 20px;
   width: var(--thin-pixel);
@@ -2361,7 +2367,7 @@ li[data-done="true"] > .todo-content {
   align-items: flex-start;
   gap: 6px;
   min-height: 29px;
-  padding: 6px 4px 6px 11px;
+  padding: 6px 4px 6px var(--activity-icon-inset);
   border-radius: 8px;
   font-size: 12px;
   line-height: 17px;
@@ -2389,7 +2395,7 @@ li[data-done="true"] > .todo-content {
   flex-shrink: 0;
   place-items: center;
   box-sizing: content-box;
-  width: 14px;
+  width: var(--activity-icon-size);
   height: 14px;
   padding: 1.5px 0;
   margin-top: 0;
@@ -2403,7 +2409,7 @@ li[data-done="true"] > .todo-content {
    inset, then 16, then its 11px icon gap (6px gap + 5px icon margin). */
 .activity-event-detail {
   min-width: 0;
-  padding-left: 38px;
+  padding-left: calc(var(--activity-icon-inset) + 16px + 11px);
 }
 .issue-activity > div:first-child > button {
   font-size: 12px;

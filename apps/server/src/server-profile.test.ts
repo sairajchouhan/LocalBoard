@@ -37,3 +37,31 @@ test("a named profile ignores the shell's Jira credentials", async () => {
     rmSync(home, { recursive: true, force: true });
   }
 });
+
+test("setup persists a fake credential across a fresh process with private permissions", async () => {
+  const home = mkdtempSync(join(tmpdir(), "localboard-setup-restart-"));
+  try {
+    const profile = await openServerProfile("default", home, home, {});
+    expect(profile.configured()).toBe(false);
+    await profile.saveSetup({ email: "fake@example.test", token: "fake-setup-token" }, {
+      site: "https://sandbox.atlassian.net", boards: [7], writes: false,
+    });
+    const child = Bun.spawn([process.execPath, "--no-env-file", "-e", `
+      import { openServerProfile } from ${JSON.stringify(join(import.meta.dir, "server-profile.ts"))};
+      import { statSync } from "node:fs";
+      const root = ${JSON.stringify(home)};
+      const profile = await openServerProfile("default", root, root, {});
+      if (!profile.configured() || profile.envToken() !== "fake-setup-token") throw Error("setup did not survive restart");
+      if ((statSync(root + "/secrets").mode & 0o777) !== 0o700) throw Error("directory mode");
+      if ((statSync(root + "/secrets/jira-credential.json").mode & 0o777) !== 0o600) throw Error("file mode");
+      console.log("PASS: setup survives fresh process; directory 0700; credential file 0600");
+    `], { env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
+    const output = await new Response(child.stdout).text();
+    const errors = await new Response(child.stderr).text();
+    expect(await child.exited, errors).toBe(0);
+    expect(output).toContain("PASS: setup survives fresh process; directory 0700; credential file 0600");
+    console.log(output.trim());
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

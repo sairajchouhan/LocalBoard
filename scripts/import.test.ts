@@ -156,7 +156,7 @@ describe("bun run import", () => {
       expect(token(root)).toBe("work-token");
       expect(token(profile)).toBe("personal-token");
       // A source that already has a private record (a newer layout) never has it copied as a plain file.
-      write(join(personal, "secrets", "jira-credential.bin"), '{"version":1}');
+      write(join(personal, "secrets", "jira-credential.json"), '{"version":1}');
       await runImport({ from: personal, name: "Personal", root, cacheRoot, homeDir: base, env: {}, log: () => {} });
       expect(existsSync(join(profile, "secrets"))).toBe(false);
       expect(statSync(join(profile, "credentials.env")).mode & 0o777).toBe(0o600);
@@ -177,7 +177,7 @@ describe("bun run import", () => {
     const old = oldLayout(base);
     const root = join(base, "new");
     try {
-      write(join(root, "secrets", "jira-credential.bin"), '{"version":1}');
+      write(join(root, "secrets", "jira-credential.json"), '{"version":1}');
       const result = await runImport({ from: old.config, root, cacheRoot: join(base, "new-cache"), homeDir: old.home, env: {}, log: () => {} });
       expect(result.credentials).toBe(0);
       expect(existsSync(join(root, "credentials.env"))).toBe(false);

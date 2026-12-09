@@ -16,7 +16,7 @@ export function credentialProfileKey(profileDir: string): string {
 
 /** Where this profile's record lives, for `localboard status` (never the secret itself). */
 export function credentialsLocation(profileKey: string): string {
-  return join(profileKey, SECRETS_DIR, `${RECORD}.bin`);
+  return join(profileKey, SECRETS_DIR, `${RECORD}.json`);
 }
 
 let storeHooks: SecretStoreHooks = {};

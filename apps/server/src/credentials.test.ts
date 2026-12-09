@@ -42,11 +42,11 @@ describe("private credential record", () => {
     expect(await readCredentials(key, {})).toBeNull();
     await saveCredentials(key, { email: "alex@team.example", token: "record-secret" });
     expect(await readCredentials(key, {})).toEqual({ email: "alex@team.example", token: "record-secret" });
-    expect(credentialsLocation(key)).toBe(join(key, "secrets", "jira-credential.bin"));
+    expect(credentialsLocation(key)).toBe(join(key, "secrets", "jira-credential.json"));
     expect(mode(join(key, "secrets"))).toBe(0o700);
     expect(mode(credentialsLocation(key))).toBe(0o600);
     expect(JSON.parse(readFileSync(credentialsLocation(key), "utf8"))).toMatchObject({ version: 1, email: "alex@team.example" });
-    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.bin"]);
+    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.json"]);
 
     await deleteCredentials(key);
     expect(await readCredentials(key, {})).toBeNull();
@@ -76,7 +76,7 @@ describe("private credential record", () => {
     const key = profile();
     await Promise.all(Array.from({ length: 20 }, (_, index) => saveCredentials(key, { email: "a@team.example", token: `token-${index}` })));
     expect(await readCredentials(key, {})).toEqual({ email: "a@team.example", token: "token-19" });
-    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.bin"]);
+    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.json"]);
   });
 
   test("an interrupted write before its rename leaves the previous credential usable", async () => {
@@ -85,7 +85,7 @@ describe("private credential record", () => {
     setCredentialStoreHooks({ beforeRename: () => { throw new Error("interrupted"); } });
     await expect(saveCredentials(key, { email: "a@team.example", token: "next" })).rejects.toThrow("Failed to persist secret jira-credential");
     expect(await readCredentials(key, {})).toEqual({ email: "a@team.example", token: "previous" });
-    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.bin"]);
+    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.json"]);
     setCredentialStoreHooks({});
     await saveCredentials(key, { email: "a@team.example", token: "next" });
     expect(await readCredentials(key, {})).toEqual({ email: "a@team.example", token: "next" });
@@ -109,7 +109,7 @@ describe("private credential record", () => {
     expect(readdirSync(join(key, "secrets")).filter((name) => name.endsWith(".tmp"))).toHaveLength(1);
     await saveCredentials(key, { email: "a@team.example", token: "after-crash" });
     expect(await readCredentials(key, {})).toEqual({ email: "a@team.example", token: "after-crash" });
-    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.bin"]);
+    expect(readdirSync(join(key, "secrets"))).toEqual(["jira-credential.json"]);
   });
 
   test("a secret name cannot leave its directory", async () => {

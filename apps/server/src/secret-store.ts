@@ -41,7 +41,7 @@ export type SecretStore = {
   remove(name: string): Promise<void>;
 };
 
-/** Bytes under `<directory>/<name>.bin`: a `0700` directory, `0600` files, and replacement by an atomic rename. */
+/** Bytes under `<directory>/<name>.json`: a `0700` directory, `0600` files, and replacement by an atomic rename. */
 export function createSecretStore(directory: string, hooks: SecretStoreHooks = {}): SecretStore {
   let secured: Promise<void> | undefined;
   const secure = () => secured ??= (async () => {
@@ -55,7 +55,7 @@ export function createSecretStore(directory: string, hooks: SecretStoreHooks = {
   // Some names carry text from outside the server; one with a separator would leave the directory.
   const resolveSecretPath = (name: string) => {
     if (!name || /[/\\\0]/.test(name) || name.startsWith(".")) throw new SecretStoreError("name", `secret ${JSON.stringify(name)}`);
-    return join(directory, `${name}.bin`);
+    return join(directory, `${name}.json`);
   };
 
   const get = async (name: string) => {
@@ -72,7 +72,7 @@ export function createSecretStore(directory: string, hooks: SecretStoreHooks = {
   const sweep = async (name: string, keep: string) => {
     const entries = await readdir(directory).catch(() => [] as string[]);
     await Promise.all(entries
-      .filter((entry) => entry.startsWith(`${name}.bin.`) && entry.endsWith(".tmp") && join(directory, entry) !== keep)
+      .filter((entry) => entry.startsWith(`${name}.json.`) && entry.endsWith(".tmp") && join(directory, entry) !== keep)
       .map((entry) => rm(join(directory, entry), { force: true }).catch(() => {})));
   };
 

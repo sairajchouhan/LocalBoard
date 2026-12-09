@@ -612,6 +612,8 @@ if (primary) {
 
   void app.whenReady().then(async () => {
     if (appSignal.signal.aborted) return;
+    // A development shell wears the amber icon so it never passes for the installed app.
+    if (!app.isPackaged) app.dock?.setIcon(join(shellDir(), "dev-icon.png"));
     session.defaultSession.webRequest.onBeforeRequest((details, callback) => {
       callback({ cancel: !allowSchemeRequest(details, window?.webContents.id, scheme) });
     });

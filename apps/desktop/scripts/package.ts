@@ -88,6 +88,7 @@ export async function packageDesktop(options: {
       electronDist: resolve(dirname(electron), "../../.."),
       electronVersion: (JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { devDependencies: { electron: string } }).devDependencies.electron,
       directories: { output: options.output },
+      mac: { ...base.mac, icon: join(desktop, "icons", "icon.icns") },
       // No spaces: GitHub renames assets with spaces, which would break the manifest's file names.
       artifactName: `${productName.replace(/ /g, "-")}-\${version}-\${arch}.\${ext}`,
       // Signed here, before electron-builder writes the DMG and ZIP; `identity: null` disables automatic signing identity discovery.

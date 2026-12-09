@@ -1,3 +1,4 @@
+import { copyFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 const desktop = resolve(import.meta.dir, "..");
@@ -22,6 +23,8 @@ export async function buildDesktopShell(outdir: string, flavor: DesktopFlavor = 
     },
   });
   if (!result.success) throw new Error(result.logs.map(String).join("\n"));
+  // The amber dock icon an unpacked (development) shell shows; packages carry icons/icon.icns instead.
+  copyFileSync(join(desktop, "icons", "dev-icon.png"), join(outdir, "dev-icon.png"));
 }
 
 if (import.meta.main) {

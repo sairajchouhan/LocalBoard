@@ -19,6 +19,7 @@ import { createSetupRoutes } from "./setup-routes";
 import { startRuntime } from "./runtime";
 import { acquireServerOwnership, serverIdentity } from "./server-ownership";
 import { createServerLifetime, type ServerLifetime } from "./server-lifetime";
+import { serverUpdates } from "./server-updates";
 import { SERVER_VERSION } from "./version";
 
 const validProfileId = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -95,6 +96,15 @@ async function serveProfiles(home: string, options: StartOptions, lifetime: Serv
       },
       [READINESS_PATH]: {
         GET: localOnly(() => Response.json(readiness(), { headers: { "Cache-Control": "no-store" } })),
+      },
+      "/api/updates": {
+        GET: localOnly(() => Response.json(serverUpdates()?.state ?? { status: "idle", currentVersion: SERVER_VERSION })),
+        POST: localOnly(async () => {
+          const updates = serverUpdates();
+          if (!updates) return Response.json({ error: "Updates are unavailable in this build." }, { status: 409 });
+          try { await updates.install(); return Response.json({ ok: true }); }
+          catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Update failed." }, { status: 422 }); }
+        }),
       },
       "/api/*": missingApi,
       "/api/profiles": {

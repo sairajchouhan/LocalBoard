@@ -90,42 +90,28 @@ describe("CLI env & instance paths", () => {
 });
 
 describe("CLI argument parsing", () => {
-  test("uses collision-free default port 4747 and parses flags and subcommands", () => {
+  test("the public surface is open, uninstall, help and version", () => {
     expect(DEFAULT_PORT).toBe(4747);
-    expect(parseCliArgs([])).toMatchObject({ command: "start", instance: "default", noOpen: false });
-    expect(parseCliArgs(["start", "--instance", "work", "--port", "3010", "--no-open"])).toMatchObject({
-      command: "start",
-      instance: "work",
-      port: 3010,
-      noOpen: true,
-    });
-    expect(parseCliArgs(["status"])).toMatchObject({ command: "status" });
-    expect(parseCliArgs(["open"])).toMatchObject({ command: "open" });
-    expect(parseCliArgs(["--port=1"]).port).toBe(1);
-    expect(parseCliArgs(["-p", "65535"]).port).toBe(65535);
-    expect(() => parseCliArgs(["--port", "99999"])).toThrow(/between 1 and 65535/);
-    expect(() => parseCliArgs(["--port=4.5"])).toThrow(/between 1 and 65535/);
-    expect(() => parseCliArgs(["-p"])).toThrow(/between 1 and 65535/);
-    expect(() => parseCliArgs(["bogus"])).toThrow(/Unknown command/);
-  });
-
-  test("install-parity commands take their positional argument and flags", () => {
-    expect(parseCliArgs(["app", "-i", "personal"])).toMatchObject({ command: "app", instance: "personal" });
-    expect(parseCliArgs(["serve"])).toMatchObject({ command: "serve" });
-    expect(parseCliArgs(["update", "0.2.0", "--yes"])).toMatchObject({ command: "update", args: ["0.2.0"], yes: true });
-    expect(parseCliArgs(["update", "--allow-downgrade", "0.1.0"])).toMatchObject({ args: ["0.1.0"], allowDowngrade: true });
-    expect(parseCliArgs(["uninstall", "-y"])).toMatchObject({ command: "uninstall", yes: true });
-    expect(parseCliArgs(["service", "status"])).toMatchObject({ command: "service", args: ["status"] });
-    expect(() => parseCliArgs(["update", "1.0.0", "2.0.0"])).toThrow(/Unexpected argument/);
-    expect(() => parseCliArgs(["status", "extra"])).toThrow(/Unexpected argument/);
+    expect(parseCliArgs([])).toEqual({ command: "launch" });
+    expect(parseCliArgs(["uninstall"])).toEqual({ command: "uninstall" });
+    expect(parseCliArgs(["--help"])).toEqual({ command: "help" });
+    expect(parseCliArgs(["--version"])).toEqual({ command: "version" });
+    for (const command of ["start", "serve", "status", "open", "app", "update", "service", "help", "version", "bogus"]) {
+      expect(() => parseCliArgs([command])).toThrow("Unknown command");
+    }
   });
 });
 
 async function runCliArgs(home: string, ...args: string[]) {
-  const child = Bun.spawn([
-    process.execPath, "--no-env-file", join(import.meta.dir, "index.ts"),
-    "--home", home, ...args,
-  ], { env: {}, stdout: "pipe", stderr: "pipe" });
+  const portIndex = args.indexOf("--port");
+  const instanceIndex = args.indexOf("--instance");
+  const child = Bun.spawn([process.execPath, "--no-env-file", "-e", `
+    import { startOrDiscover } from ${JSON.stringify(join(import.meta.dir, "../launcher.ts"))};
+    import { resolveInstancePaths, readSavedPort } from ${JSON.stringify(join(import.meta.dir, "env.ts"))};
+    const paths = resolveInstancePaths({ home: ${JSON.stringify(home)} });
+    const result = await startOrDiscover({ paths, port: ${portIndex >= 0 ? Number(args[portIndex + 1]) : 'readSavedPort(paths.appRoot) ?? 4747'}, fallback: false, profileId: ${JSON.stringify(instanceIndex >= 0 ? args[instanceIndex + 1] : 'default')} });
+    if (result.kind === "attached") console.log("localboard is already running on " + result.url);
+  `], { env: { PATH: process.env.PATH }, stdout: "pipe", stderr: "pipe" });
   const [exitCode, stdout, stderr] = await Promise.all([
     child.exited,
     new Response(child.stdout).text(),
@@ -177,10 +163,6 @@ describe("CLI listener discovery", () => {
       const started = await runCli(home, port, "start", "--no-open", "--instance", "personal");
       expect(started.exitCode).toBe(0);
       expect(started.stdout).toContain(`localboard is already running on ${server.url.origin}/p/personal`);
-
-      const status = await runCli(home, port, "status", "--instance", "personal");
-      expect(status.exitCode).toBe(0);
-      expect(status.stdout).toContain(`waiting for browser setup at ${server.url.origin}/p/personal`);
 
       const missing = await runCli(home, port, "start", "--no-open", "--instance", "missing");
       expect(missing.exitCode).toBe(1);
@@ -263,10 +245,6 @@ describe("CLI listener table", () => {
       expect(started.exitCode).toBe(0);
       expect(started.stdout).toContain(`localboard is already running on ${server.url.origin}/p/personal`);
 
-      const status = await runCliArgs(home, "status", "--instance", "personal");
-      expect(status.exitCode).toBe(0);
-      expect(status.stdout).toContain(`URL:         ${server.url.origin}/p/personal`);
-      expect(status.stdout).toContain(`waiting for browser setup at ${server.url.origin}/p/personal`);
     } finally {
       await server.stop(true);
       rmSync(home, { recursive: true, force: true });
@@ -282,7 +260,7 @@ test("source and installed launchers concurrently discover one existing owner wi
   await Bun.write(join(home, "settings.json"), JSON.stringify({ port: owner.port }));
   const children = [
     Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, NODE_ENV: "development", PORT: "" }, stdout: "pipe", stderr: "pipe" }),
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, PORT: "" }, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home, PORT: "" }, stdout: "pipe", stderr: "pipe" }),
   ];
   try {
     expect(await Promise.all(children.map(child => child.exited))).toEqual([0, 0]);
@@ -303,7 +281,7 @@ test("simultaneous fresh source and CLI launches bind one server for the same ho
   const env = { PATH: process.env.PATH, HOME: home, LOCALBOARD_HOME: home };
   const children = [
     Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { ...env, PORT: String(sourcePort), NODE_ENV: "development" }, stdout: "pipe", stderr: "pipe" }),
-    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/cli/index.ts", "start", "--no-open", "--home", home, "--port", String(cliPort)], { env, stdout: "pipe", stderr: "pipe" }),
+    Bun.spawn([process.execPath, "--no-env-file", "apps/server/src/index.ts"], { env: { ...env, PORT: String(cliPort) }, stdout: "pipe", stderr: "pipe" }),
   ];
   const output = ["", ""];
   const readers = children.map(async (child, index) => {

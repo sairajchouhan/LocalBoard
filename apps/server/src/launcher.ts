@@ -14,7 +14,7 @@ type RunningServer = { status: "running"; port: number; profiles: Profile[]; rea
 type ProbeResult = RunningServer | { status: "other" | "down"; port: number };
 
 export type LaunchResult =
-  | { kind: "owned"; url: string; readiness: ServerReadiness }
+  | { kind: "owned"; url: string; readiness: ServerReadiness; stop(): Promise<void> }
   | { kind: "attached"; url: string; readiness?: ServerReadiness };
 
 function isProfile(value: unknown): value is Profile {
@@ -154,7 +154,7 @@ export async function startOrDiscover({
     const url = profileURL(probe, profileId);
     recordListener(listener, root, probe.port);
     listener.exec("COMMIT");
-    return { kind: "owned", url, readiness: probe.readiness };
+    return { kind: "owned", url, readiness: probe.readiness, stop: () => server.stop(true) };
   } catch (error) {
     await server.stop(true);
     throw error;

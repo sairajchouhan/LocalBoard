@@ -1,182 +1,25 @@
 import { DESKTOP_BOOTSTRAP_FD } from "@localboard/contracts/desktop-bootstrap";
-import { migrateLegacyMacOsRoots, readSavedPort, resolveInstancePaths } from "./env";
+import { join } from "node:path";
+import { readSavedPort, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, portNumber } from "../config";
-import { credentialProfileKey, credentialsLocation } from "../credentials";
-import { isValidInstanceName } from "../instance-files";
-import { canonicalOrigin } from "../canonical-origin";
 import { discoverServer, profileURL, startOrDiscover } from "../launcher";
 import { SERVER_VERSION } from "../version";
-import { activateDesktopApp } from "./app";
-import { serviceCommand, uninstallCommand, updateCommand, type ManageContext } from "./manage";
+import { ensureService, installService, removeOrphanService, uninstallService } from "../service-install";
 
 export const CLI_VERSION = SERVER_VERSION;
-
-export type CliCommand = "start" | "serve" | "status" | "open" | "app" | "update" | "uninstall" | "service" | "help" | "version";
-
-export type ParsedCli = {
-  command: CliCommand;
-  instance: string;
-  port?: number;
-  home?: string;
-  noOpen: boolean;
-  /** Positional arguments after the command: `update [version]`, `service <action>`. */
-  args?: string[];
-  yes?: boolean;
-  allowDowngrade?: boolean;
-};
-
-const COMMANDS: readonly CliCommand[] = ["start", "serve", "status", "open", "app", "update", "uninstall", "service", "help", "version"];
-const MAX_ARGS: Partial<Record<CliCommand, number>> = { update: 1, service: 1 };
-
-/** Parses CLI arguments for the standalone `localboard` binary. */
+export type ParsedCli = { command: "launch" | "uninstall" | "help" | "version" };
 export function parseCliArgs(argv: readonly string[]): ParsedCli {
-  let command: CliCommand | null = null;
-  let instance = "default";
-  let port: number | undefined;
-  let home: string | undefined;
-  let noOpen = false;
-  let yes = false;
-  let allowDowngrade = false;
-  const args: string[] = [];
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    if (arg === "-h" || arg === "--help") return { command: "help", instance, noOpen };
-    if (arg === "-v" || arg === "--version") return { command: "version", instance, noOpen };
-    if (arg === "--no-open") {
-      noOpen = true;
-      continue;
-    }
-    if (arg === "-y" || arg === "--yes") {
-      yes = true;
-      continue;
-    }
-    if (arg === "--allow-downgrade") {
-      allowDowngrade = true;
-      continue;
-    }
-    if (arg === "-i" || arg === "--instance") {
-      const value = argv[++i];
-      if (!value) throw new Error("--instance requires a name.");
-      instance = value;
-      continue;
-    }
-    if (arg.startsWith("--instance=")) {
-      instance = arg.slice("--instance=".length);
-      continue;
-    }
-    if (arg === "-p" || arg === "--port" || arg.startsWith("--port=")) {
-      const raw = arg.startsWith("--port=") ? arg.slice("--port=".length) : argv[++i];
-      port = portNumber(Number(raw));
-      if (port === undefined) throw new Error("--port must be a number between 1 and 65535.");
-      continue;
-    }
-    if (arg === "--home") {
-      const value = argv[++i];
-      if (!value) throw new Error("--home requires a directory path.");
-      home = value;
-      continue;
-    }
-    if (arg.startsWith("--home=")) {
-      home = arg.slice("--home=".length);
-      continue;
-    }
-    if (!arg.startsWith("-") && !command) {
-      command = COMMANDS.find((name) => name === arg) ?? null;
-      if (!command) {
-        throw new Error(`Unknown command "${arg}". Run "localboard --help" for usage.`);
-      }
-      continue;
-    }
-    if (!arg.startsWith("-") && command && args.length < (MAX_ARGS[command] ?? 0)) {
-      args.push(arg);
-      continue;
-    }
-    if (!arg.startsWith("-")) throw new Error(`Unexpected argument "${arg}". Run "localboard --help" for usage.`);
-    throw new Error(`Unknown option "${arg}". Run "localboard --help" for usage.`);
+  if (!argv.length) return { command: "launch" };
+  if (argv.length === 1) {
+    if (argv[0] === "--help" || argv[0] === "-h") return { command: "help" };
+    if (argv[0] === "--version" || argv[0] === "-v") return { command: "version" };
+    if (argv[0] === "uninstall") return { command: "uninstall" };
   }
-
-  instance = instance.trim() || "default";
-  if (!isValidInstanceName(instance)) {
-    throw new Error(`Invalid profile ID "${instance}": use letters, digits, ".", "-" and "_".`);
-  }
-  const extras = { ...(args.length ? { args } : {}), ...(yes ? { yes } : {}), ...(allowDowngrade ? { allowDowngrade } : {}) };
-  return { command: command ?? "start", instance, port, home, noOpen, ...extras };
+  throw new Error("Unknown command or option. Run localboard --help for usage.");
 }
 
-function usage(): string {
-  return `localboard v${CLI_VERSION} — Linear-speed UI for Jira Cloud
-
-Usage:
-  localboard [command] [options]
-
-Commands:
-  start       Start localboard and open it in your browser (default)
-  serve       Start localboard without opening a browser
-  status      Show whether localboard is running and where its config lives
-  open        Open localboard in your default browser
-  app         Open or focus the LocalBoard desktop app for this app home
-  update [v]  Install the latest (or given) release of this CLI
-  uninstall   Remove this CLI's runtime, launcher and service; keeps your profiles
-  service     Manage the background service: install, uninstall, restart, status (macOS)
-
-Options:
-  -i, --instance <id>     Open an existing profile (default: default)
-  -p, --port <port>       Local port for a new listener (default: ${DEFAULT_PORT})
-  --home <dir>            Use an explicit app home
-  --no-open               Do not open the browser automatically
-  -y, --yes               Do not ask: restart the service on update, confirm uninstall
-  --allow-downgrade       Let update install an older version
-  -v, --version           Print version
-  -h, --help              Show this help
-`;
-}
-
-/** A port the user pinned: it wins exactly and never walks the fallback window. */
-function explicitPort(parsed: ParsedCli): number | undefined {
-  return parsed.port ?? portNumber(Number(process.env.PORT));
-}
-
-function resolvePort(parsed: ParsedCli, instanceDir: string): number {
-  return explicitPort(parsed) ?? readSavedPort(instanceDir) ?? DEFAULT_PORT;
-}
-
-async function describeProfile(port: number, id: string, url: string): Promise<string> {
-  const prefix = id === "default" ? "/api" : `/api/p/${encodeURIComponent(id)}`;
-  try {
-    const response = await fetch(`${canonicalOrigin(port)}${prefix}/client`, {
-      redirect: "manual",
-      signal: AbortSignal.timeout(1500),
-    });
-    if (response.ok) {
-      const data: unknown = await response.json();
-      if (typeof data === "object" && data !== null) {
-        if ("needsSetup" in data && data.needsSetup === true) {
-          return `running (waiting for browser setup at ${url})`;
-        }
-        const site = "site" in data && typeof data.site === "string" ? URL.parse(data.site) : null;
-        const user = "user" in data ? data.user : null;
-        const name = typeof user === "object" && user !== null && "name" in user && typeof user.name === "string"
-          ? user.name
-          : "";
-        return `running${site ? ` (${site.host})` : ""}${name ? ` as ${name}` : ""}`;
-      }
-    }
-  } catch {}
-  return "running (profile unavailable)";
-}
-
-function openBrowser(url: string) {
-  const cmd =
-    process.platform === "darwin"
-      ? ["open", url]
-      : process.platform === "linux"
-        ? ["xdg-open", url]
-        : null;
-  if (!cmd) return;
-  try {
-    Bun.spawn(cmd, { stdout: "ignore", stderr: "ignore" }).unref();
-  } catch {}
+export function usage() {
+  return `localboard v${CLI_VERSION} — Linear-speed UI for Jira Cloud\n\nUsage:\n  localboard             Open LocalBoard\n  localboard uninstall   Uninstall LocalBoard\n\nOptions:\n  -h, --help             Show help\n  -v, --version          Show version\n`;
 }
 
 async function main() {
@@ -186,91 +29,80 @@ async function main() {
     const { runDesktopSidecar } = await import("../desktop-sidecar");
     return runDesktopSidecar();
   }
+  const paths = resolveInstancePaths();
+  const explicitHome = process.env.LOCALBOARD_HOME?.trim() ? paths.appRoot : undefined;
+  const port = portNumber(Number(process.env.PORT)) ?? readSavedPort(paths.appRoot) ?? DEFAULT_PORT;
+  const removal = { appRoot: paths.appRoot, explicitHome, cacheRoot: paths.cacheRoot,
+    preferences: [] };
+  if (args.length === 1 && args[0] === "--install-entry") {
+    const source = process.env.LOCALBOARD_INSTALL_SOURCE;
+    const installer = process.env.LOCALBOARD_INSTALL_CLI;
+    if (!source || !installer) throw new Error("Missing installer context.");
+    const existing = await discoverServer(paths.appRoot, port);
+    await installService({ appRoot: paths.appRoot, explicitHome, source, version: SERVER_VERSION,
+      ...(existing.status === "running" && existing.readiness ? { runningPid: existing.readiness.owner.pid, runningVersion: existing.readiness.version } : {}), installer: { kind: "cli", path: installer } });
+    return;
+  }
+  if (args.length === 1 && args[0] === "--cleanup-entry") {
+    await new Promise((done) => setTimeout(done, 500));
+    await removeOrphanService(removal);
+    const cleanup = process.env.LOCALBOARD_CLEANUP_TEMP;
+    if (cleanup) {
+      const { rmSync } = await import("node:fs");
+      const { dirname, basename } = await import("node:path");
+      if (dirname(process.execPath) === cleanup && basename(cleanup).startsWith("localboard-cleanup-")) rmSync(cleanup, { recursive: true, force: true });
+    }
+    return;
+  }
+  if (args.length === 1 && args[0] === "--service-entry") {
+    const { hasInstaller } = await import("../service-runtime");
+    if (!hasInstaller(paths.appRoot)) {
+      const { spawn } = await import("node:child_process");
+      const { copyFileSync, mkdtempSync } = await import("node:fs");
+      const { tmpdir } = await import("node:os");
+      const helper = join(mkdtempSync(join(tmpdir(), "localboard-cleanup-")), "localboard");
+      copyFileSync(process.execPath, helper);
+      const child = spawn(helper, ["--cleanup-entry"], { detached: true, stdio: "ignore", env: { ...process.env, LOCALBOARD_CLEANUP_TEMP: (await import("node:path")).dirname(helper) } });
+      child.unref();
+      return;
+    }
+    const result = await startOrDiscover({ paths, port, fallback: false, profileId: "default" });
+    if (result.kind === "owned") {
+      const { createServerUpdates } = await import("../server-updates");
+      createServerUpdates({ appRoot: paths.appRoot, version: SERVER_VERSION, exit: () => { void result.stop().then(() => process.exit(75)); } }).start();
+    }
+    return;
+  }
   const parsed = parseCliArgs(args);
-  if (parsed.command === "help") {
-    console.log(usage());
-    return;
+  if (parsed.command === "help") return console.log(usage());
+  if (parsed.command === "version") return console.log(`localboard v${CLI_VERSION}`);
+  if (parsed.command === "uninstall") {
+    if (!process.stdin.isTTY) throw new Error("Run localboard uninstall in a terminal to confirm removal.");
+    if (!/^y(es)?$/i.test(prompt("Uninstall LocalBoard? [y/N]")?.trim() ?? "")) return;
+    const deleteData = /^y(es)?$/i.test(prompt("Also delete my data? [y/N]")?.trim() ?? "");
+    const { quitDesktopApp } = await import("./app");
+    await quitDesktopApp(paths.appRoot);
+    await uninstallService({ ...removal, deleteData });
+    return console.log("LocalBoard uninstalled.");
   }
-  if (parsed.command === "version") {
-    console.log(`localboard v${CLI_VERSION}`);
-    return;
-  }
-
-  if (!parsed.home && !process.env.LOCALBOARD_HOME) migrateLegacyMacOsRoots();
-  const paths = resolveInstancePaths({ instance: parsed.instance, home: parsed.home });
-  const port = resolvePort(parsed, paths.appRoot);
-
-  if (parsed.command === "app") {
-    const route = parsed.instance === "default" ? undefined : `/p/${encodeURIComponent(parsed.instance)}`;
-    await activateDesktopApp({ appRoot: paths.appRoot, route });
-    console.log("Opened LocalBoard.");
-    return;
-  }
-
-  if (parsed.command === "update" || parsed.command === "uninstall" || parsed.command === "service") {
-    const ctx: ManageContext = {
-      appRoot: paths.appRoot,
-      explicitHome: parsed.home?.trim() || process.env.LOCALBOARD_HOME?.trim() ? paths.appRoot : undefined,
-      currentVersion: CLI_VERSION,
-      executable: process.execPath,
-      assumeYes: parsed.yes === true,
-      allowDowngrade: parsed.allowDowngrade === true,
-      log: (line) => console.log(line),
-      confirm: (question) => {
-        if (!process.stdin.isTTY) return undefined;
-        return /^y(es)?$/i.test(prompt(`${question} [y/N]`)?.trim() ?? "");
-      },
-    };
-    if (parsed.command === "update") await updateCommand(ctx, parsed.args?.[0]);
-    else if (parsed.command === "uninstall") uninstallCommand(ctx);
-    else serviceCommand(ctx, parsed.args?.[0]);
-    return;
-  }
-
-  if (parsed.command === "start" || parsed.command === "serve") {
-    const fallback = explicitPort(parsed) === undefined;
-    const { url, kind } = await startOrDiscover({ paths, port, fallback, profileId: parsed.instance });
-    if (kind === "owned") {
-      console.log(`Config: ${paths.instanceDir}`);
-      console.log(`Cache:  ${paths.cacheDir}`);
-    } else {
-      console.log(`localboard is already running on ${url}`);
+  let existing = await discoverServer(paths.appRoot, port);
+  if (existing.status !== "running") {
+    const { installRuntime } = await import("../service-runtime");
+    await installRuntime({ appRoot: paths.appRoot, source: process.execPath, version: SERVER_VERSION });
+    ensureService({ appRoot: paths.appRoot, explicitHome });
+    for (let i = 0; i < 100; i++) {
+      existing = await discoverServer(paths.appRoot, port);
+      if (existing.status === "running") break;
+      await new Promise((done) => setTimeout(done, 100));
     }
-    if (!parsed.noOpen && parsed.command === "start") openBrowser(url);
-    return;
   }
-
-  const existing = await discoverServer(paths.appRoot, port);
-  const url = existing.status === "running" ? profileURL(existing, parsed.instance) : canonicalOrigin(port);
-
-  if (parsed.command === "open") {
-    if (existing.status === "other") {
-      throw new Error(`Port ${port} is already in use by another process.`);
-    }
-    if (existing.status === "down") {
-      throw new Error(`localboard is not running on ${url}. Start it with: localboard`);
-    }
-    openBrowser(url);
-    console.log(`Opened ${url}`);
-    return;
-  }
-
-  console.log(`Profile:     ${parsed.instance}`);
-  console.log(`URL:         ${url}`);
-  console.log(`App home:    ${paths.instanceDir}`);
-  if (parsed.instance === "default") {
-    console.log(`Cache dir:   ${paths.cacheDir}`);
-    console.log(`Credentials: ${credentialsLocation(credentialProfileKey(paths.instanceDir))}`);
-  }
-  const status = existing.status === "running"
-    ? await describeProfile(existing.port, parsed.instance, url)
-    : existing.status === "other" ? `port ${port} is held by another process` : "stopped";
-  console.log(`Status:      ${status}`);
+  if (existing.status !== "running") throw new Error("LocalBoard could not open. Run the installer again to repair it.");
+  const url = profileURL(existing, "default");
+  const command = process.platform === "darwin" ? "open" : "xdg-open";
+  Bun.spawn([command, url], { stdout: "ignore", stderr: "ignore" }).unref();
 }
 
-if (import.meta.main) {
-  main().catch((error) => {
-    console.error(error instanceof Error ? error.message : String(error));
-    process.exit(1);
-  });
-}
+if (import.meta.main) void main().catch((error: unknown) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exit(1);
+});

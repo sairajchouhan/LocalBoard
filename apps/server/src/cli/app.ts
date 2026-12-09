@@ -1,5 +1,5 @@
 // Adapted from pingdotgg/t3code@2306a1f2 apps/server/src/cli/app.ts
-import { lstatSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { appRootIdentity } from "@localboard/contracts/app-root";
@@ -89,4 +89,19 @@ export async function activateDesktopApp(input: { appRoot: string; route?: strin
     throw new Error(`${APP_UNREACHABLE} (${error instanceof Error ? error.message : String(error)})`, { cause: error });
   }
   if (!response.ok) throw new Error(`LocalBoard could not open its window: ${response.message}`);
+}
+
+
+export async function quitDesktopApp(appRoot: string): Promise<void> {
+  const userId = process.getuid!();
+  const address = resolveDesktopActivationAddress({ appRoot, tempDir: tmpdir(), userId, platform: process.platform });
+  if (!existsSync(address.address)) return;
+  const response = await sendRequest(address, userId, { version: DESKTOP_ACTIVATION_PROTOCOL_VERSION,
+    requestId: crypto.randomUUID(), type: "quit", appRootId: appRootIdentity(appRoot) });
+  if (!response.ok) throw new Error(response.message);
+  for (let i = 0; i < 200; i++) {
+    if (!existsSync(address.address)) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error("Close the LocalBoard desktop app before uninstalling.");
 }

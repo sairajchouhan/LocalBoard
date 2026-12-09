@@ -9,7 +9,7 @@ export const DESKTOP_ACTIVATION_MAX_BYTES = 64 * 1024;
 export type DesktopActivationRequest = {
   version: typeof DESKTOP_ACTIVATION_PROTOCOL_VERSION;
   requestId: string;
-  type: "activate";
+  type: "activate" | "quit";
   /** {@link appRootIdentity} of the root the caller means; a desktop app serving another root refuses. */
   appRootId: string;
   /** An app route to open, e.g. `/p/personal`; omitted to just bring the window forward. */
@@ -53,7 +53,7 @@ export function resolveDesktopActivationAddress(input: {
 export function parseDesktopActivationRequest(value: unknown): DesktopActivationRequest | undefined {
   if (!value || typeof value !== "object") return undefined;
   const { version, requestId, type, appRootId, route } = value as Record<string, unknown>;
-  if (version !== DESKTOP_ACTIVATION_PROTOCOL_VERSION || type !== "activate") return undefined;
+  if (version !== DESKTOP_ACTIVATION_PROTOCOL_VERSION || (type !== "activate" && type !== "quit")) return undefined;
   if (typeof requestId !== "string" || !requestId.trim() || requestId.length > 128) return undefined;
   if (typeof appRootId !== "string" || !/^[0-9a-f]{64}$/.test(appRootId)) return undefined;
   if (route !== undefined && (typeof route !== "string" || route.length > 2048 || !ROUTE.test(route) || route.startsWith("//"))) {

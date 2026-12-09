@@ -17,6 +17,7 @@ const LINEAR = {
     hover: "lch(91.64 0.5 282)",
     active: "lch(89.54 0.5 282)",
     focus: "lch(53 52.26 286.91)",
+    pressed: "lch(89.44 0.5 282)",
   },
 } as const;
 
@@ -138,6 +139,18 @@ test("top bar: Search opens search pressed and Escape gives focus back; Create o
   await expect(page.getByRole("dialog", { name: /issue/i })).toBeVisible();
 });
 
+test("light: Search stays pressed in Linear's light fill while search is open", async ({ page, app }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await app.seed();
+  const search = nav(page).getByRole("button", { name: "Search" });
+  await search.click();
+  await expect(search).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(900, 600);
+  await expect.poll(async () => (await style(search, "background-color"))[0]).toBe(LINEAR.light.pressed);
+  await page.keyboard.press("Escape");
+  await expect(search).toHaveAttribute("aria-pressed", "false");
+});
+
 test("a space row shows its … on hover, which opens the space menu with Favorite ⌥F", async ({ page, app, browserName }) => {
   await app.seed();
   const row = nav(page).locator(".sidebar-row").filter({ has: page.getByRole("link", { name: "Browser audit" }) });
@@ -236,7 +249,22 @@ test("the resize handle drags the width within 192..330, keeps it after reload, 
   await page.mouse.move(x, y);
   await page.mouse.down();
   await page.mouse.move(x + 200, y, { steps: 8 });
+  const samples = page.evaluate(
+    () =>
+      new Promise<number[]>((done) => {
+        const slot = document.querySelector(".sidebar-slot")!;
+        const out: number[] = [];
+        const tick = () => {
+          out.push(slot.getBoundingClientRect().width);
+          if (out.length < 20) requestAnimationFrame(tick);
+          else done(out);
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
   await page.mouse.up();
+  // Released, it stays where it was dropped: no snap back to the old width and spring out again.
+  expect(Math.min(...(await samples).slice(2))).toBeGreaterThan(325);
   await expect.poll(width).toBe(330);
   await page.reload();
   await expect.poll(width).toBe(330);

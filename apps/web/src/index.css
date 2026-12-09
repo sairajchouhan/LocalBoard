@@ -100,7 +100,7 @@
   --sidebar-create: lch(97.94% 0.5 282);
   --sidebar-create-hover: lch(94.44% 0.5 282);
   /* Linear's pressed Search: only the dark value is recorded (lch(10.695 0.85 272)); light reuses sidebarLinkBg until checked live. */
-  --sidebar-pressed: var(--sidebar-hover);
+  --sidebar-pressed: lch(89.44% 0.5 282);
   --sidebar-line: lch(80.94% 0 282);
   --card-pressed: var(--card-hover); /* --color-bg-tertiary (bgShadeHover) */
   --sel: lch(
@@ -116,6 +116,9 @@
   --card-shadow:
     lch(0 0 0 / 0.088) 0 0 0 0.5px, lch(0 0 0 / 0.02) 0 3px 6px -2px, lch(0 0 0 / 0.04) 0 1px 1px 0;
   --card-hover: lch(96.5% 0 282); /* card bg when hovered / active */
+  /* Linear's Customize sidebar card: border and its selects' hover */
+  --customize-line: lch(90.55% 0 282);
+  --customize-select-hover: lch(96.914% 0 282);
   --card-fg-3: lch(40% 1 282); /* ID, chip text, footer inside a card */
   /* The rest of the elevated theme a board column's items paint in (generateTheme's elevatedTheme()):
      labelBase, bgBorderFaintThin, and bgBase at .5 (the column's "Add new issue" pill, IssueList `sl`). */
@@ -233,7 +236,8 @@
   --frame-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
   --card-shadow: lch(100 0 0 / 0.083) 0 0 0 0.5px, lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
   --card-hover: lch(13.058% 1.3 272);
-  --customize-select-hover: lch(17.718% 1.043 272); /* Linear's select hover on the raised Customize card */
+  --customize-line: lch(17.873% 1.93 272);
+  --customize-select-hover: lch(17.718% 1.043 272);
   --card-fg-3: lch(63.304% 1.425 272);
   --card-fg-2: lch(90.826% 1.425 272);
   --card-line: lch(16.793% 1.93 272);
@@ -3725,11 +3729,7 @@ pre.code-block .cb-ex-col button {
     background: var(--panel);
     box-shadow:
       0 0 0 var(--thin-pixel) var(--bg-border),
-      lch(0 0 0 / 0.1) 0 4px 40px,
-      lch(0 0 0 / 0.125) 0 3px 20px,
-      lch(0 0 0 / 0.125) 0 3px 12px,
-      lch(0 0 0 / 0.125) 0 2px 8px,
-      lch(0 0 0 / 0.125) 0 1px 1px;
+      var(--shadow-high); /* Linear's floating sidebar: shadowHigh */
   }
   .sidebar-slot[data-floating] > .sidebar-panel {
     transform: none;
@@ -3946,7 +3946,7 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
 .customize-card {
   border-radius: 6px;
   background: var(--card-hover);
-  border: 1px solid var(--bg-border);
+  border: 1px solid var(--customize-line);
 }
 .customize-list {
   padding: 6px 0;
@@ -3994,7 +3994,7 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   display: none;
 }
 .ui-select.customize-select:is(:hover, [aria-expanded="true"]) {
-  background: var(--customize-select-hover, var(--control-tertiary-hover));
+  background: var(--customize-select-hover);
 }
 .sidebar-group {
   display: flex;

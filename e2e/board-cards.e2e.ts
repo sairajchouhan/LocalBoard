@@ -46,6 +46,25 @@ test("7. reordering a card within its column saves the new order to Jira and kee
   await expect.poll(() => order(page, "Todo")).toEqual(moved);
 });
 
+test("a dragged card keeps its size until the drag is live, so Electron on macOS does not cancel it", async ({ page, app }) => {
+  await app.seed();
+  const card = column(page, "Todo").getByRole("row", { name: "TEST-2 Browser fixture 2", exact: true });
+  await expect(card).toBeVisible();
+  // React Aria marks the row `data-dragging` a frame after `dragstart`; the OS drag session may begin later than that.
+  const heights = await card.evaluate((row) => {
+    document.dispatchEvent(new DragEvent("dragstart"));
+    row.setAttribute("data-dragging", "true");
+    const starting = row.getBoundingClientRect().height;
+    document.dispatchEvent(new DragEvent("dragover"));
+    const live = row.getBoundingClientRect().height;
+    document.dispatchEvent(new DragEvent("dragend"));
+    row.removeAttribute("data-dragging");
+    return { starting, live };
+  });
+  expect(heights.starting).toBeGreaterThan(0);
+  expect(heights.live).toBe(0);
+});
+
 test("8. a selected card moves between columns with ⌥←/→ and within its column with ⌥↑/↓", async ({ page, app }) => {
   await app.seed({ writable: true });
   const todo = column(page, "Todo");

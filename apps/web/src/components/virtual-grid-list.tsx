@@ -344,6 +344,15 @@ const WINDOWED: CollectionRenderer = { ...DefaultCollectionRenderer, CollectionR
 /** Card heights while a drag is under way: the dragged row's, the size of the gap a list opens where it will land. */
 const GAP_VAR = "--drag-gap";
 
+/** Marks a mouse drag from its `dragstart` until its first `dragover`, when the OS drag session is live; the dragged row
+ *  stays its full size until then (virtual-grid-list.css). A keyboard drag fires no `dragstart`, so it collapses at once. */
+if (typeof document !== "undefined") {
+  const root = document.documentElement;
+  document.addEventListener("dragstart", () => root.setAttribute("data-drag-starting", ""), true);
+  for (const type of ["dragover", "dragend", "drop", "pointerdown"])
+    document.addEventListener(type, () => root.removeAttribute("data-drag-starting"), true);
+}
+
 /** Memoised: a list whose items, selection and callbacks are unchanged renders nothing as the selection moves elsewhere. Keep
  *  `drop`, `footer`, `children` and the key/text functions stable for it to hold. */
 export const VirtualGridList = memo(GridListWindow) as typeof GridListWindow;

@@ -22,8 +22,10 @@
   /* Collapsed in place, never `display: none`: React Aria's keyboard drag reads each row's top to tell which way the list
      runs (ListKeyboardDelegate `isReversed`), and a hidden row's top of 0 made ↓ step back up past it; and Escape gives
      focus back to the dragged row (DragManager `cancel`), which a hidden row can't take, so it fell to the page. The row's
-     own padding (the card's gap) is a utility, so it is overridden here. */
-  .ui-virtual-row[data-dragging] {
+     own padding (the card's gap) is a utility, so it is overridden here. A mouse drag collapses it only once the drag is
+     live (`data-drag-starting` gone, virtual-grid-list.tsx): Electron on macOS cancels a drag whose source row has already
+     collapsed when the OS drag session begins. */
+  :where(:root:not([data-drag-starting])) .ui-virtual-row[data-dragging] {
     height: 0;
     min-height: 0;
     padding: 0 !important;

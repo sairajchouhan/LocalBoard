@@ -2,7 +2,6 @@
  *  request to an issue when its branch name or title names the issue's identifier, or its description names it after a magic word;
  *  this does the same with Jira keys. One GraphQL search per poll covers every configured organisation and repository: the first
  *  poll reads the backfill window, each later one only what changed since the poll before. */
-import { $ } from "bun";
 import type { Database } from "bun:sqlite";
 import { sortPullRequests, withGitHubAuthorAvatar, type PullRequest } from "@localboard/shared/pull-requests";
 
@@ -198,17 +197,33 @@ export function ownersOf(nodes: { repository?: { owner?: { login?: string; __typ
   return [...owners].sort();
 }
 
+type Run = (command: string[]) => Promise<{ exitCode: number; stdout: string }>;
+const run: Run = async (command) => {
+  try {
+    const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
+    const [stdout, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+    return { exitCode, stdout };
+  } catch {
+    return { exitCode: 127, stdout: "" };
+  }
+};
+const lastLine = (text: string) => text.trim().split("\n").at(-1)?.trim() || undefined;
+
 /** The GitHub token: `GITHUB_TOKEN`, else the GitHub CLI's own login (`gh auth token`, its active account), read when needed and
- *  kept in memory only. Never logged, printed or saved. */
-export async function gitHubToken(env: Environment = process.env): Promise<string | undefined> {
+ *  kept in memory only. Never logged, printed or saved. The background service runs with launchd's bare PATH, which misses a `gh`
+ *  installed by Homebrew, mise or asdf; there the user's interactive login shell says where `gh` is. */
+export async function gitHubToken(env: Environment = process.env, exec: Run = run): Promise<string | undefined> {
   const own = env.GITHUB_TOKEN?.trim();
   if (own) return own;
-  try {
-    const out = await $`gh auth token --hostname github.com`.quiet().nothrow();
-    return out.exitCode === 0 ? out.stdout.toString().trim() || undefined : undefined;
-  } catch {
-    return undefined;
-  }
+  const token = async (gh: string) => {
+    const out = await exec([gh, "auth", "token", "--hostname", "github.com"]);
+    return out.exitCode === 0 ? lastLine(out.stdout) : undefined;
+  };
+  const onPath = await exec(["gh", "--version"]);
+  if (onPath.exitCode === 0) return token("gh");
+  const found = await exec([env.SHELL || "/bin/zsh", "-ilc", "command -v gh"]);
+  const gh = found.exitCode === 0 ? lastLine(found.stdout) : undefined;
+  return gh?.startsWith("/") ? token(gh) : undefined;
 }
 
 // ——— Client ———

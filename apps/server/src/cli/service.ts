@@ -1,4 +1,5 @@
 // Adapted from pingdotgg/t3code@2306a1f2 apps/server/src/cli/service.ts and apps/server/src/serviceLauncher.ts (macOS launchd only)
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -39,6 +40,12 @@ export function renderServicePlist(definition: ServiceDefinition): string {
   const string = (value: string) => `<string>${xml(value)}</string>`;
   const environment: Array<[string, string]> = [["PATH", "/usr/bin:/bin:/usr/sbin:/sbin"]];
   if (definition.appHome) environment.push(["LOCALBOARD_HOME", definition.appHome]);
+  if (testSeamAllowed) {
+    for (const key of [TEST_LAUNCHCTL_ENV, "LOCALBOARD_RELEASE_BASE_URL", "PORT", "HOME"]) {
+      const value = process.env[key];
+      if (value) environment.push([key, value]);
+    }
+  }
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
@@ -48,7 +55,7 @@ export function renderServicePlist(definition: ServiceDefinition): string {
     "  <key>ProgramArguments</key>",
     "  <array>",
     `    ${string(definition.executable)}`,
-    `    ${string("serve")}`,
+    `    ${string("--service-entry")}`,
     "  </array>",
     "  <key>EnvironmentVariables</key>",
     "  <dict>",
@@ -92,14 +99,15 @@ function launchctlPath(env: Record<string, string | undefined>): string {
 }
 
 export function launchdController(options: { homeDir?: string; env?: Record<string, string | undefined> } = {}): ServiceController {
-  if (process.platform !== "darwin") throw new Error("`localboard service` supports macOS only for now.");
+  if (process.platform === "linux") return systemdController(options);
+  if (process.platform !== "darwin") throw new Error("This platform does not support the LocalBoard background service.");
   const env = options.env ?? process.env;
   const homeDir = options.homeDir ?? homedir();
   const uid = process.getuid?.() ?? 0;
   const domain = `gui/${uid}`;
   const launchctl = (...args: string[]) => {
-    const child = Bun.spawnSync([launchctlPath(env), ...args], { stdin: "ignore", stdout: "pipe", stderr: "pipe" });
-    return { code: child.exitCode ?? 1, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+    const child = spawnSync(launchctlPath(env), args, { encoding: "utf8" });
+    return { code: child.status ?? 1, stdout: child.stdout ?? "", stderr: child.stderr ?? "" };
   };
   const plistFor = (label: string) => servicePlistPath(label, homeDir);
   const bootstrap = (label: string) => {
@@ -110,7 +118,7 @@ export function launchdController(options: { homeDir?: string; env?: Record<stri
   // attach to it and exit cleanly, which KeepAlive never restarts. Wait until the job is gone.
   const bootout = (label: string) => {
     if (launchctl("bootout", `${domain}/${label}`).code !== 0) return;
-    for (let i = 0; i < 100 && launchctl("print", `${domain}/${label}`).code === 0; i++) Bun.sleepSync(100);
+    for (let i = 0; i < 100 && launchctl("print", `${domain}/${label}`).code === 0; i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
   };
 
   return {
@@ -128,8 +136,15 @@ export function launchdController(options: { homeDir?: string; env?: Record<stri
       const plistPath = plistFor(definition.label);
       mkdirSync(dirname(plistPath), { recursive: true });
       mkdirSync(dirname(definition.logFile), { recursive: true });
+      const content = renderServicePlist(definition);
+      const same = existsSync(plistPath) && readFileSync(plistPath, "utf8") === content;
+      if (same) {
+        if (start && launchctl("print", `${domain}/${definition.label}`).code !== 0) bootstrap(definition.label);
+        else if (start) launchctl("kickstart", `${domain}/${definition.label}`);
+        return;
+      }
       const staging = `${plistPath}.${randomBytes(4).toString("hex")}.tmp`;
-      writeFileSync(staging, renderServicePlist(definition), { mode: 0o644 });
+      writeFileSync(staging, content, { mode: 0o644 });
       renameSync(staging, plistPath);
       if (!start) return;
       bootout(definition.label);
@@ -143,5 +158,39 @@ export function launchdController(options: { homeDir?: string; env?: Record<stri
       bootout(label);
       rmSync(plistFor(label), { force: true });
     },
+  };
+}
+
+
+function systemdController(options: { homeDir?: string; env?: Record<string, string | undefined> }): ServiceController {
+  const home = options.homeDir ?? homedir();
+  const env = options.env ?? process.env;
+  const directory = join(home, ".config", "systemd", "user");
+  const unit = (label: string) => `${label}.service`;
+  const path = (label: string) => join(directory, unit(label));
+  const run = (...args: string[]) => {
+    const result = spawnSync("systemctl", ["--user", ...args], { env, encoding: "utf8" });
+    return { code: result.status ?? 1, out: result.stdout ?? "", error: result.stderr ?? "" };
+  };
+  return {
+    status(label) {
+      const result = run("show", unit(label), "--property=MainPID", "--value");
+      const pid = Number(result.out.trim());
+      return { installed: existsSync(path(label)), running: result.code === 0 && pid > 0, ...(pid > 0 ? { pid } : {}) };
+    },
+    install(definition, { start }) {
+      const quote = (value: string) => '"' + value.replaceAll("\\", "\\\\").replaceAll('"', '\\"').replaceAll("%", "%%") + '"';
+      const content = ["[Unit]", "Description=LocalBoard", "[Service]", `ExecStart=${quote(definition.executable)} --service-entry`,
+        ...(definition.appHome ? [`Environment=${quote("LOCALBOARD_HOME=" + definition.appHome)}`] : []),
+        "Restart=on-failure", "RestartSec=1", "[Install]", "WantedBy=default.target", ""].join("\n");
+      mkdirSync(directory, { recursive: true });
+      if (!existsSync(path(definition.label)) || readFileSync(path(definition.label), "utf8") !== content) {
+        writeFileSync(path(definition.label), content);
+        if (run("daemon-reload").code !== 0) throw new Error("Could not register LocalBoard with the user service manager.");
+      }
+      if (start && run("enable", "--now", unit(definition.label)).code !== 0) throw new Error("Could not start LocalBoard's user service.");
+    },
+    restart(label) { if (run("restart", unit(label)).code !== 0) throw new Error("Could not reopen LocalBoard."); },
+    uninstall(label) { run("disable", "--now", unit(label)); rmSync(path(label), { force: true }); run("daemon-reload"); },
   };
 }

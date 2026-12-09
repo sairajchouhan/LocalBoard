@@ -110,7 +110,7 @@ describe("launchd service", () => {
     const plist = renderServicePlist({ label: serviceLabel(), executable, logFile: "/tmp/<log>.txt" });
     expect(plist).toContain("<key>Label</key><string>com.localboard.service</string>");
     expect(plist).toContain("<string>/Users/a&amp;b/Library/Application Support/LocalBoard/runtime/versions/0.2.0/localboard</string>");
-    expect(plist).toContain("<string>serve</string>");
+    expect(plist).toContain("<string>--service-entry</string>");
     expect(plist).toContain("<dict><key>SuccessfulExit</key><false/></dict>");
     expect(plist).toContain("<string>/tmp/&lt;log&gt;.txt</string>");
     expect(plist).not.toContain("LOCALBOARD_HOME");

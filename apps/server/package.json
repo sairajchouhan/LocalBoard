@@ -24,7 +24,11 @@
     "./trip-log": "./src/trip-log.ts",
     "./user-state": "./src/user-state.ts",
     "./write-journal": "./src/write-journal.ts",
-    "./write-ledger": "./src/write-ledger.ts"
+    "./write-ledger": "./src/write-ledger.ts",
+    "./service-runtime": "./src/service-runtime.ts",
+    "./cli/service": "./src/cli/service.ts",
+    "./cli/runtime": "./src/cli/runtime.ts",
+    "./service-install": "./src/service-install.ts"
   },
   "dependencies": {
     "@localboard/contracts": "workspace:*",

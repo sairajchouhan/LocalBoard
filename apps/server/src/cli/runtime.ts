@@ -1,4 +1,6 @@
 // Adapted from pingdotgg/t3code@2306a1f2 apps/server/src/cloud/pinnedRuntime.ts and apps/server/src/cli/update.ts
+import { spawnSync } from "node:child_process";
+import { installRuntime } from "../service-runtime";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -108,22 +110,7 @@ export function installedVersion(layout: RuntimeLayout, version: string): string
   }
 }
 
-export function compareVersions(left: string, right: string): number {
-  const parse = (value: string) => {
-    const [core = "", pre] = value.replace(/^v/, "").split("-", 2);
-    return { parts: core.split(".").map((part) => Number(part) || 0), pre };
-  };
-  const a = parse(left);
-  const b = parse(right);
-  for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) {
-    const diff = (a.parts[i] ?? 0) - (b.parts[i] ?? 0);
-    if (diff) return Math.sign(diff);
-  }
-  if (a.pre === b.pre) return 0;
-  if (a.pre === undefined) return 1;
-  if (b.pre === undefined) return -1;
-  return a.pre < b.pre ? -1 : 1;
-}
+export { compareVersions } from "../release-version";
 
 // --- Release feed ---
 
@@ -169,8 +156,8 @@ async function expectedChecksum(feed: ReleaseFeed, version: string | undefined, 
 }
 
 function run(argv: string[], cwd?: string): { code: number; stdout: string; stderr: string } {
-  const child = Bun.spawnSync(argv, { cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" } });
-  return { code: child.exitCode ?? 1, stdout: child.stdout.toString(), stderr: child.stderr.toString() };
+  const child = spawnSync(argv[0]!, argv.slice(1), { cwd, encoding: "utf8", env: { PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? "" } });
+  return { code: child.status ?? 1, stdout: child.stdout ?? "", stderr: child.stderr ?? "" };
 }
 
 /**
@@ -188,7 +175,10 @@ export async function stageRelease(input: {
   const requested = input.version?.replace(/^v/, "");
   if (requested) {
     const existing = installedVersion(layout, requested);
-    if (existing) return { version: requested, executable: existing, reused: true };
+    if (existing) {
+      await installRuntime({ appRoot: dirname(layout.runtimeDir), source: existing, version: requested });
+      return { version: requested, executable: existing, reused: true };
+    }
   }
   const asset = releaseAsset();
   step(`Finding ${requested ? `v${requested}` : "the latest release"}...`);
@@ -213,12 +203,12 @@ export async function stageRelease(input: {
     if (probe.code !== 0 || !version) throw new Error("The downloaded localboard does not run.");
     if (requested && version !== requested) throw new Error(`The release for v${requested} contains localboard v${version}.`);
     const existing = installedVersion(layout, version);
-    if (existing) return { version, executable: existing, reused: true };
-    writeFileSync(join(staging, INSTALL_COMPLETE), `${version}\n`);
-    const target = join(layout.versionsDir, version);
-    rmSync(target, { recursive: true, force: true });
-    renameSync(staging, target);
-    return { version, executable: join(target, COMMAND), reused: false };
+    if (existing) {
+      await installRuntime({ appRoot: dirname(layout.runtimeDir), source: existing, version });
+      return { version, executable: existing, reused: true };
+    }
+    await installRuntime({ appRoot: dirname(layout.runtimeDir), source: executable, version });
+    return { version, executable: join(layout.versionsDir, version, COMMAND), reused: false };
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }

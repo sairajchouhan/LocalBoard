@@ -434,6 +434,11 @@ body.loaded #loading {
   :where(a[href]):focus-visible {
     outline-offset: 1px;
   }
+  /* A focus target the app moves focus to (the page, a pane, a dialog) is no control: Linear draws it no ring, and a key
+     pressed after a click there must not wake the browser's own :focus-visible outline around the whole area. */
+  :where([tabindex="-1"]):focus {
+    outline: none;
+  }
   [contenteditable="true"] {
     cursor: text;
   }

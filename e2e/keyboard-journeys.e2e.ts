@@ -279,3 +279,31 @@ test("Clicking a column Add new issue button and closing the modal does not focu
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
 });
+
+test("Escape after clicking the inbox's empty pane draws no ring around the page, and J still starts at the top", async ({
+  page,
+  app,
+}) => {
+  await app.seed();
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("i");
+  await expect(page).toHaveURL(/\/inbox/);
+
+  // Click the empty right pane (nothing selected), then Escape: the page's focus target takes the key, as Linear's does.
+  const main = page.locator("main");
+  const box = (await main.boundingBox())!;
+  await page.mouse.click(box.x + box.width - 120, box.y + box.height / 2);
+  await page.keyboard.press("Escape");
+  // Nothing draws a ring: not the page (the browser's own :focus-visible outline), not any row.
+  const ringed = await page.evaluate(() =>
+    [...document.querySelectorAll("*")].filter((el) => el.matches(":focus-visible") && getComputedStyle(el).outlineStyle !== "none").length,
+  );
+  expect(ringed).toBe(0);
+  await expect(page.locator("[data-focus-visible='true']")).toHaveCount(0);
+
+  // One step past: J opens the first notification, with one selection.
+  await page.keyboard.press("j");
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toBeVisible();
+  await expect(page.locator("[data-selected='true']")).toHaveCount(1);
+});

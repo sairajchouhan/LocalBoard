@@ -76,6 +76,9 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
           rm "$RUNNER_TEMP/signing.p12"
+          # codesign on the runner resolves identities through the search list, even with --keychain.
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+          security find-identity -p codesigning "$keychain"
           identity=$(security find-identity -p codesigning "$keychain" | grep -oE '[0-9A-F]{40}' | head -1)
           [ -n "$identity" ] || { echo "No signing identity in the keychain"; exit 1; }
           echo "LOCALBOARD_MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"

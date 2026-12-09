@@ -90,7 +90,7 @@ export async function packageDesktop(options: {
       directories: { output: options.output },
       // No spaces: GitHub renames assets with spaces, which would break the manifest's file names.
       artifactName: `${productName.replace(/ /g, "-")}-\${version}-\${arch}.\${ext}`,
-      // Signed here, before electron-builder writes the DMG and ZIP; `identity: null` keeps electron-builder off the Keychain.
+      // Signed here, before electron-builder writes the DMG and ZIP; `identity: null` disables automatic signing identity discovery.
       afterPack: join(desktop, "scripts", "sign.ts"),
       // The GitHub feed for app-update.yml and latest-mac.yml; `publish: "never"` below means nothing is uploaded. A test
       // package carries it too, so its manifests exist, but updates only from the local mock (apps/desktop/src/main.ts).

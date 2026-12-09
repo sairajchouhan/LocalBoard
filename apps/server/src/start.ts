@@ -128,8 +128,6 @@ async function serveProfiles(home: string, options: StartOptions, lifetime: Serv
       searchBoards: searchSetupBoards,
       verifyBoards: verifySetupBoards,
       saveSetup: profile.saveSetup,
-      importLegacy: profile.importLegacy,
-      configured: profile.configured,
       reloadRuntime: async () => {
         profileRoutes.set(profile.id, await startRuntime(profile, () => server, lifetime));
         server.reload({ routes: routes() });

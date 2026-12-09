@@ -2,7 +2,6 @@ import type { Database } from "bun:sqlite";
 import { isWriteOps } from "./write-request";
 import { createWriteJournal, WriteIdentityConflict } from "./write-journal";
 import type { BunRequest } from "bun";
-import type { CredentialMigration } from "./credentials";
 import type { AvailableBoardsResult } from "@localboard/shared/available-board";
 import type { InboxFeed, InboxGroupPage, InboxItem, InboxNote } from "@localboard/shared/inbox-model";
 import type { InboxContext } from "@localboard/shared/inbox-context";
@@ -146,8 +145,6 @@ export type RuntimeRoutesDeps<Index> = {
   authToken?: {
     info: () => { site: string; email: string; tokenUpdatedAt?: string; tokenPage: string };
     rotate: (token: string) => Promise<{ user: { id: string; name: string }; tokenUpdatedAt: string }>;
-    migration?: () => Promise<CredentialMigration | null>;
-    cleanupLegacy?: () => Promise<{ status: "removed" | "kept" | "nothing"; detail: string }>;
   };
   searchMentionPeople: (query: string, issue?: string) => Promise<User[]>;
   fetchPreview: (url: string) => Promise<unknown>;
@@ -637,9 +634,8 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     "/api/auth/token": {
       GET: localOnly(async () => {
         if (!deps.authToken) return Response.json({ error: "Token rotation unavailable" }, { status: 404 });
-        const migration = (await deps.authToken.migration?.()) ?? null;
         return Response.json(
-          { ...deps.authToken.info(), migration },
+          deps.authToken.info(),
           { headers: { "Cache-Control": "private, no-store" } },
         );
       }),
@@ -656,16 +652,6 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
             { error: error instanceof Error ? error.message : "Could not verify the Jira API token." },
             { status: 400 },
           );
-        }
-      }),
-    },
-    "/api/auth/token/legacy": {
-      DELETE: localOnly(async () => {
-        if (!deps.authToken?.cleanupLegacy) return Response.json({ error: "Cleanup unavailable" }, { status: 404 });
-        try {
-          return Response.json(await deps.authToken.cleanupLegacy(), { headers: { "Cache-Control": "no-store" } });
-        } catch {
-          return Response.json({ error: "Could not update this profile's credential record." }, { status: 500 });
         }
       }),
     },

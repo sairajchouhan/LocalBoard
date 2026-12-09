@@ -76,7 +76,7 @@ if (development) app.commandLine.appendSwitch("remote-debugging-address", "127.0
 if (isolated && (!home || !userDataOverride)) {
   throw new Error("This LocalBoard build needs an explicit app home and Electron user-data directory.");
 }
-// Chromium's cookie encryption would otherwise create a "Safe Storage" item in the real login Keychain.
+// Keep Chromium cookie encryption local without requesting OS credential storage.
 if (isolated || userDataOverride) app.commandLine.appendSwitch("use-mock-keychain");
 if (userDataOverride && !isAbsolute(userDataOverride)) throw new Error("LOCALBOARD_DESKTOP_USER_DATA must be an absolute path.");
 // Chromium's profile stays out of the LocalBoard app root, which shares the "LocalBoard" Application Support name; T3

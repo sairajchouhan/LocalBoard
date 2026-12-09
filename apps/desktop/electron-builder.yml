@@ -27,7 +27,7 @@ mac:
     - target: dir
       arch: arm64
   category: public.app-category.productivity
-  # No Developer ID yet: scripts/sign.ts (afterPack) signs ad hoc (`codesign -s -`) without touching the Keychain.
+  # No Developer ID yet: scripts/sign.ts (afterPack) signs ad hoc (`codesign -s -`) without a signing identity.
   identity: null
   hardenedRuntime: false
   gatekeeperAssess: false

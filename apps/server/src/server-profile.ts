@@ -1,15 +1,10 @@
 import { join } from "node:path";
 import { configuration, withAddedBoard } from "./config";
 import {
-  cleanupLegacyCredentials,
-  credentialMigration,
   credentialProfileKey,
-  importLegacyCredentials,
   readCredentials,
   saveCredentials,
-  type Credentials,
 } from "./credentials";
-import { keychainImportAvailable, legacyFilePresent, type LegacySource } from "./legacy-credentials";
 import { canWrite } from "./jira";
 import { readSettingsSync } from "./server-config";
 import { saveInstanceSetup } from "./setup-service";
@@ -64,23 +59,7 @@ export async function openServerProfile(
       hasToken: Boolean(credentials.JIRA_TOKEN?.trim()),
       boards: settings.boards ?? [],
       writes: settings.writes !== false,
-      credentialImport: {
-        keychain: keychainImportAvailable(),
-        file: legacyFilePresent(profileKey),
-      },
     }),
-    /** Explicit one-time import; on success the profile uses the pair at once. `verify` is the read-only check. */
-    async importLegacy<T>(source: LegacySource, verify: (credentials: Credentials) => Promise<T>) {
-      const result = await importLegacyCredentials(profileKey, source, verify);
-      // The injected environment still wins over the record, as at launch.
-      if ((result.status === "imported" || result.status === "current") && !(env.JIRA_EMAIL?.trim() && env.JIRA_TOKEN?.trim())) {
-        credentials.JIRA_EMAIL = result.credentials.email;
-        credentials.JIRA_TOKEN = result.credentials.token;
-      }
-      return result;
-    },
-    credentialMigration: () => credentialMigration(profileKey),
-    cleanupLegacy: () => cleanupLegacyCredentials(profileKey),
     async saveSetup(account: { email: string; token: string }, next: typeof settings) {
       await saveInstanceSetup(account, next, home);
       settings = next;

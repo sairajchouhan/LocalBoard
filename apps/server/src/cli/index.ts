@@ -2,7 +2,6 @@ import { DESKTOP_BOOTSTRAP_FD } from "@localboard/contracts/desktop-bootstrap";
 import { migrateLegacyMacOsRoots, readSavedPort, resolveInstancePaths } from "./env";
 import { DEFAULT_PORT, portNumber } from "../config";
 import { credentialProfileKey, credentialsLocation } from "../credentials";
-import { legacyKeyStoreLabel } from "../legacy-credentials";
 import { isValidInstanceName } from "../instance-files";
 import { canonicalOrigin } from "../canonical-origin";
 import { discoverServer, profileURL, startOrDiscover } from "../launcher";
@@ -262,7 +261,6 @@ async function main() {
   if (parsed.instance === "default") {
     console.log(`Cache dir:   ${paths.cacheDir}`);
     console.log(`Credentials: ${credentialsLocation(credentialProfileKey(paths.instanceDir))}`);
-    console.log(`Old tokens:  ${legacyKeyStoreLabel()}`);
   }
   const status = existing.status === "running"
     ? await describeProfile(existing.port, parsed.instance, url)

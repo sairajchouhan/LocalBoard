@@ -93,8 +93,6 @@ export async function startRuntime(
           tokenPage: TOKEN_PAGE,
         };
       },
-      migration: profile.credentialMigration,
-      cleanupLegacy: profile.cleanupLegacy,
       rotate: async (token: string) => {
         const current = profile.configuration();
         const connected = await connectJiraAccount({ site: current.site, email: current.email, token });

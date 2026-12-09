@@ -4,12 +4,12 @@
 # When a role lists multiple models, distribute parallel workers across all available listed models (round-robin) rather than pinning every worker to one model.
 # defaults: 3
 # budget: medium (high)
-feature, refactoring: codex gpt-6.2-sol high, claudeAgent claude-opus-5-5 high, claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high, codex gpt-6.2-astra high
+feature, refactoring: codex gpt-6.2-sol high, claudeAgent claude-opus-5-5 high, antigravity gemini-4-neon high, codex gpt-6.2-astra high
 bug-fix: codex gpt-6.2-sol high, claudeAgent claude-opus-5-5 high, antigravity gemini-4-neon high
 perf-issue: codex gpt-6.2-sol high
 hillclimb: codex gpt-6.2-sol high
 judgment and prose: claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high
-arena runners: codex gpt-6.2-sol high, claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high
-arena cross-judge pool: codex gpt-6.2-sol high, claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high
-swarm workers: codex gpt-6.2-sol high, claudeAgent claude-opus-5-5 high, claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high, codex gpt-6.2-astra high
-interrogate reviewers: codex gpt-6.2-sol high, claudeAgent claude-fable-5-2 high, antigravity gemini-4-neon high
+arena runners: codex gpt-6.2-sol high, antigravity gemini-4-neon high
+arena cross-judge pool: codex gpt-6.2-sol high, antigravity gemini-4-neon high
+swarm workers: codex gpt-6.2-sol high, claudeAgent claude-opus-5-5 high, antigravity gemini-4-neon high, codex gpt-6.2-astra high
+interrogate reviewers: codex gpt-6.2-sol high, antigravity gemini-4-neon high

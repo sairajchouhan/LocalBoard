@@ -120,6 +120,8 @@ export type InboxPush = {
   actor?: string;
   comment?: string;
   commentId?: string;
+  /** A Confluence page notification (no work item key) instead of an issue's. */
+  page?: boolean;
 };
 
 /** `POST /__fixture/pull-request`: updates a pull request's status (e.g. merged on GitHub) and tells open tabs ("changed"). */

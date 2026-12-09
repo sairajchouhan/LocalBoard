@@ -217,13 +217,11 @@ function openPush(item: InboxItem | PushTarget) {
 
 async function show(push: Push) {
   const { title, body } = pushContent(push);
-  const target = push.note.link || push.item.link;
-  const external = !get().issues.has(push.item.key) && /^https?:\/\//i.test(target);
+  // A click always opens here: a row whose issue isn't mirrored (a Confluence page) shows its notification and diff in the Inbox.
   await postDesktopNotification(title, {
     body,
     tag: `${get().namespace}:${push.note.kind === "reminder" ? push.item.id : push.note.id}`,
     item: { ...push.item, link: push.note.link || push.item.link, commentId: push.note.commentId },
-    ...(external ? { target } : {}),
   });
   if (push.note.kind !== "reminder") {
     void fetchApi("/api/inbox/activity", {

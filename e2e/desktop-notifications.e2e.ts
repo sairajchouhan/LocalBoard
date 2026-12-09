@@ -18,6 +18,7 @@ type ShownNotification = {
   body: string;
   tag: string;
   key?: string;
+  data?: { item?: { id: string; key: string; link?: string }; target?: string };
   scriptURL?: string | null;
   swState?: string | null;
   error?: string | null;
@@ -44,6 +45,7 @@ async function installSwNotificationSpy(page: Page) {
         body: options?.body ?? "",
         tag: options?.tag ?? "",
         key: (options?.data as { item?: { key?: string } } | undefined)?.item?.key,
+        data: options?.data as ShownNotification["data"],
         scriptURL: this.active?.scriptURL ?? null,
         swState: this.active?.state ?? null,
         error: null,
@@ -321,4 +323,44 @@ test("reopening shows one summary for activity received while Localboard was awa
   await inboxLink(reopened).click();
   await expect(inboxRow(reopened, "Unread", "TEST-10")).toBeVisible();
   expect(await swNotifications(reopened)).toEqual([]);
+});
+
+test("clicking a Confluence page's desktop notification opens it in the Inbox, never on Confluence", async ({
+  page,
+  app,
+  fixtureUrl,
+}) => {
+  await setupDesktopNotifications(page, app, fixtureUrl);
+  await boardLink(page).click();
+  await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
+
+  await app.pushInbox({
+    n: 9001,
+    key: "",
+    title: "",
+    message: "Rin updated your page",
+    page: true,
+  });
+
+  // The worker's click handler opens `data.target` in the browser when it is set: a page notification carries none.
+  const shown = async () => (await swNotifications(page)).find((n) => n.body.includes("updated your page"))?.data;
+  await expect.poll(async () => (await shown())?.item?.link, { timeout: 30_000 }).toContain("/wiki/spaces/FX/pages/9001");
+  const data = (await shown())!;
+  expect(data.target).toBeUndefined();
+
+  // The worker posts the click to this window (sw.js "open-push"), which opens the row here.
+  const pages = page.context().pages().length;
+  await page.evaluate((item) => {
+    navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { type: "open-push", item } }));
+  }, data.item);
+  await expect(page).toHaveURL(new RegExp(`^${fixtureUrl}/inbox`));
+  const selected = page.locator("[data-inbox-row][aria-current='true']");
+  await expect(selected).toHaveCount(1);
+  await expect(selected).toContainText("Made-up design notes");
+  expect(page.context().pages()).toHaveLength(pages);
+
+  // One step past the click: J moves on to the next row, and one row stays selected.
+  await page.keyboard.press("j");
+  await expect(selected).toHaveCount(1);
+  await expect(selected).not.toContainText("Made-up design notes");
 });

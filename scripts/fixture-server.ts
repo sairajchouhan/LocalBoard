@@ -1727,6 +1727,7 @@ async function handle(req: Request) {
     const n: InboxPush = await req.json();
     let node = notification(n.n, n.key, n.title, n.type ?? "updated", n.message, n.category ?? "direct", n.read ?? false, 0, n.comment);
     if (n.commentId) node = onComment(node, n.commentId);
+    if (n.page) node = onPage(node, n.commentId);
     if (n.actor) node.headNotification.content.actor.displayName = n.actor;
     inbox.nodes = [node, ...inbox.nodes.filter((g) => g.groupId !== node.groupId)];
     if (!n.read) inbox.unseen += 1;

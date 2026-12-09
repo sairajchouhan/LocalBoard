@@ -1,5 +1,8 @@
 // Adapted from pingdotgg/t3code@2306a1f2 apps/desktop/src/backend/DesktopBackendManager.ts
 import { spawn } from "node:child_process";
+import { recordDesktopPreferences } from "@localboard/server/service-runtime";
+import { readSavedPort } from "@localboard/server/cli/env";
+import { ensureService, installService } from "@localboard/server/service-install";
 import { isAbsolute } from "node:path";
 import { Duplex } from "node:stream";
 import { appRootIdentity } from "@localboard/contracts/app-root";
@@ -27,10 +30,35 @@ export async function startBackend(options: {
   appRoot: string;
   version: string;
   signal: AbortSignal;
+  packaged?: { bundle: string; explicitHome?: string; preferences: string[] };
 }): Promise<DesktopBackend> {
   const { executable, args, bootstrap, appRoot, version, signal } = options;
   signal.throwIfAborted();
   if (!isAbsolute(executable)) throw new Error("The LocalBoard server executable must have an absolute path.");
+
+  if (options.packaged) {
+    const port = bootstrap.port ?? readSavedPort(appRoot) ?? 4747;
+    const probe = async () => {
+      const response = await fetch(`http://127.0.0.1:${port}${READINESS_PATH}`, { redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(1500)]) }).catch(() => undefined);
+      if (!response?.ok) return undefined;
+      const ready = parseServerReadiness(await response.json());
+      if (!ready || ready.appRootId !== appRootIdentity(appRoot)) throw new Error("The running LocalBoard bridge is incompatible with this app.");
+      return ready;
+    };
+    const previous = await probe();
+    const installed = await installService({ appRoot, runningPid: previous?.owner.pid, runningVersion: previous?.version, source: executable, version,
+      explicitHome: options.packaged.explicitHome, installer: { kind: "app", path: options.packaged.bundle } });
+    recordDesktopPreferences(appRoot, options.packaged.preferences);
+    if (previous && !installed.restarted) return { readiness: previous, owned: false, exited: new Promise<void>(() => {}), close: async () => {} };
+    ensureService({ appRoot, explicitHome: options.packaged.explicitHome });
+    for (let i = 0; i < 300; i++) {
+      signal.throwIfAborted();
+      const ready = await probe();
+      if (ready) return { readiness: ready, owned: false, exited: new Promise<void>(() => {}), close: async () => {} };
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    throw new Error("LocalBoard could not open. Reopen the app to repair the installation.");
+  }
 
   const child = spawn(executable, [...args, "--bootstrap-fd", String(DESKTOP_BOOTSTRAP_FD)], {
     stdio: ["ignore", "inherit", "inherit", "pipe"],
@@ -62,21 +90,13 @@ export async function startBackend(options: {
     pipe.write(JSON.stringify(bootstrap) + "\n");
     const reply = parseDesktopBootstrapReply(await response);
     if (reply.kind === "legacy") {
-      throw new Error("An older LocalBoard server is running for this app home. Open it in your browser or stop it and relaunch.");
+      throw new Error("The running LocalBoard bridge is incompatible with this desktop app.");
     }
 
     const expected = reply.readiness;
-    // An independent server (`localboard`) on another version is left alone; after an app update it needs its own.
-    if (reply.kind === "attached" && expected.appRootId === appRootIdentity(appRoot) && expected.version !== version) {
-      throw new Error(
-        `LocalBoard ${expected.version} is already running for this app home` +
-        `${expected.owner.kind === "cli" ? " (started with the localboard command)" : ""}, and this app is ${version}. ` +
-        "Run `localboard update` and restart that server, or stop it, then open LocalBoard again.",
-      );
-    }
-    if (expected.appRootId !== appRootIdentity(appRoot) || expected.version !== version ||
+    if (expected.appRootId !== appRootIdentity(appRoot) ||
       (reply.kind === "owned" && (expected.owner.pid !== child.pid || expected.owner.kind !== "desktop"))) {
-      throw new Error("The running LocalBoard server is incompatible with this desktop app.");
+      throw new Error("The running LocalBoard bridge is incompatible with this desktop app.");
     }
     const probe = await fetch(expected.url + READINESS_PATH, {
       redirect: "error",

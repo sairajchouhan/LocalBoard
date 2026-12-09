@@ -17,6 +17,7 @@ export async function buildDesktopShell(outdir: string, flavor: DesktopFlavor = 
     external: ["electron"],
     define: {
       "process.env.LOCALBOARD_DESKTOP_FLAVOR": JSON.stringify(flavor),
+      "process.env.LOCALBOARD_BUILD_FLAVOR": JSON.stringify(flavor),
       ...(version ? { "process.env.LOCALBOARD_DESKTOP_VERSION": JSON.stringify(version) } : {}),
     },
   });

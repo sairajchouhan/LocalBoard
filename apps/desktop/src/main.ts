@@ -38,12 +38,13 @@ import {
   DESKTOP_UPDATE_STATE,
   type DesktopUpdateState,
 } from "@localboard/contracts/desktop-update";
+import { defaultCacheRoot } from "@localboard/server/cli/env";
+import { installService, uninstallService } from "@localboard/server/service-install";
 import { defaultAppRoot, readSavedPort } from "@localboard/server/cli/env";
 import { DEFAULT_PORT, PORT_FALLBACKS } from "@localboard/server/config";
 import manifest from "../../../package.json";
 import { startActivationServer, type ActivationServer } from "./activation";
 import { startBackend, type DesktopBackend } from "./backend";
-import { createCliCommand, mergePath, readLoginShellPath } from "./cli-command";
 import { isTrustedSender } from "./ipc";
 import { argvRoute, linkRoute } from "./links";
 import { applicationMenu } from "./menu";
@@ -74,7 +75,8 @@ const shellDir = () => app.isPackaged ? join(app.getAppPath(), "dist") : app.get
 app.setName("LocalBoard");
 if (development) app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
 if (isolated && (!home || !userDataOverride)) {
-  throw new Error("This LocalBoard build needs an explicit app home and Electron user-data directory.");
+  process.stderr.write("This LocalBoard test build requires its disposable app home and Electron user-data directory.\n");
+  app.exit(1);
 }
 // Keep Chromium cookie encryption local without requesting OS credential storage.
 if (isolated || userDataOverride) app.commandLine.appendSwitch("use-mock-keychain");
@@ -143,7 +145,7 @@ function backendOptions() {
   }
   const resources = app.isPackaged ? process.resourcesPath : join(shellDir(), "resources");
   const sidecar = process.platform === "win32" ? "localboard.exe" : "localboard";
-  return { ...common, executable: join(resources, sidecar), args: [] };
+  return { ...common, executable: join(resources, sidecar), args: [], packaged: { bundle: app.isPackaged ? resolve(process.resourcesPath, "../..") : shellDir(), explicitHome: home ? root : undefined, preferences: [app.getPath("userData"), join(homedir(), "Library", "Caches", "LocalBoard Desktop"), join(homedir(), "Library", "Preferences", `com.localboard.app${flavor === "test" ? ".test" : ""}.plist`), join(homedir(), "Library", "Saved Application State", `com.localboard.app${flavor === "test" ? ".test" : ""}.savedState`)] } };
 }
 
 /** Extra Bun flags the dev runner passes to the source sidecar (`bun run profile:startup` adds `--cpu-prof`). Dev only. */
@@ -372,6 +374,10 @@ function activationRequest(request: DesktopActivationRequest): DesktopActivation
     return { ...reply, ok: false, code: "wrong-root", message: "This LocalBoard app serves another app home." };
   }
   if (quitting || !backend) return { ...reply, ok: false, code: "unavailable", message: "LocalBoard is starting or quitting." };
+  if (request.type === "quit") {
+    setTimeout(() => app.quit(), 25);
+    return { ...reply, ok: true };
+  }
   if (request.route) openRoute(request.route);
   else activate();
   return { ...reply, ok: true };
@@ -406,39 +412,15 @@ function cliInstallEnabled() {
   return flavor === "test" || home || userDataOverride ? setting === "1" : setting !== "0";
 }
 
-/** Built before the first window, whose state file would make this launch look like an existing install. */
-function prepareCliCommand() {
-  if (!cliInstallEnabled()) return undefined;
-  return createCliCommand({
-    // os.homedir() follows HOME, as the app root does, so a disposable HOME keeps the command out of the real bin folders.
-    homeDir: homedir(),
-    appRoot: root,
-    stateDir: app.getPath("userData"),
-    executable: join(process.resourcesPath, "localboard"),
-    explicitHome: home ? root : undefined,
-    path: () => process.env.PATH,
-    log: (message) => console.log(message),
-  });
-}
-
-async function setUpCliCommand(command: ReturnType<typeof prepareCliCommand>) {
-  if (!command) return;
+async function setUpCliCommand() {
+  if (!cliInstallEnabled()) return;
+  const options = backendOptions();
   try {
-    if (command.state().launcherPath) command.ensureLauncher();
+    await installService({ appRoot: root, explicitHome: home ? root : undefined,
+      source: options.executable, version: appVersion, runningPid: backend?.readiness.owner.pid, runningVersion: backend?.readiness.version,
+      installer: { kind: "cli", path: join(homedir(), ".local", "bin", "localboard") } });
   } catch (error) {
-    console.error(error instanceof Error ? error.message : error);
-  }
-  // A Finder or Dock launch has launchd's minimal PATH; only the login shell's shows which command a new terminal runs.
-  const loginPath = await readLoginShellPath({ shell: process.env.SHELL });
-  if (!loginPath) {
-    console.log("Skipped installing the localboard command: the login shell's PATH could not be read.");
-    return;
-  }
-  process.env.PATH = mergePath(loginPath, process.env.PATH);
-  try {
-    console.log(`localboard command: ${command.installOnFirstLaunch()}.`);
-  } catch (error) {
-    console.error(`Did not install the localboard command: ${error instanceof Error ? error.message : error}`);
+    console.error("Could not install the localboard command:", error instanceof Error ? error.message : error);
   }
 }
 
@@ -654,6 +636,18 @@ if (primary) {
         target.setZoomLevel(direction === "reset" ? 0 : target.getZoomLevel() + (direction === "in" ? 0.5 : -0.5));
       },
       help: () => void shell.openExternal(manifest.homepage),
+      uninstall: () => {
+        void (async () => {
+          const result = await dialog.showMessageBox({ type: "warning", buttons: ["Cancel", "Uninstall"], defaultId: 0, cancelId: 0,
+            message: "Uninstall LocalBoard?", detail: "Your Jira connections and local data will be kept.", checkboxLabel: "Also delete my data", checkboxChecked: false });
+          if (result.response !== 1) return;
+          await flushRenderer();
+          for (const open of BrowserWindow.getAllWindows()) open.destroy();
+          await uninstallService({ appRoot: root, explicitHome: home ? root : undefined, deleteData: result.checkboxChecked,
+            cacheRoot: home ? root : defaultCacheRoot(), preferences: [app.getPath("userData"), join(homedir(), "Library", "Caches", "LocalBoard Desktop")] });
+          app.exit(0);
+        })().catch(fail);
+      },
       checkForUpdates: () => {
         activate();
         void updates?.check("menu", true);
@@ -661,10 +655,9 @@ if (primary) {
     })));
     await launchBackend();
     if (appSignal.signal.aborted) return;
-    const cliCommand = prepareCliCommand();
     createWindow();
     startUpdates();
     await startActivation();
-    void setUpCliCommand(cliCommand);
+    void setUpCliCommand();
   }).catch(fail);
 }

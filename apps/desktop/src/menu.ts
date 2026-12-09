@@ -12,6 +12,7 @@ export type MenuCommands = {
   help(): void;
   /** Looks for a new version now; absent when this build has no updater. */
   checkForUpdates?(): void;
+  uninstall?(): void;
 };
 
 /**
@@ -31,6 +32,7 @@ export function applicationMenu(commands: MenuCommands): MenuItemConstructorOpti
       submenu: [
         { role: "about" },
         ...updates,
+        ...(commands.uninstall ? [{ label: "Uninstall LocalBoard…", click: () => commands.uninstall?.() }] : []),
         { type: "separator" },
         { role: "services" },
         { type: "separator" },

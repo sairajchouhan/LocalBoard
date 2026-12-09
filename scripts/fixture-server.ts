@@ -354,6 +354,17 @@ const writes: { key: string; ops: any[] }[] = [],
   /** The server's ledger (apps/server/src/jira-writes.ts `once`): what each `client` id made, so a resend after a lost answer gets
    *  the same issue, comment or file. */
   made = new Map<string, string>();
+/** The fixture's own version, and the newest release its update feed offers (`POST /__fixture/release`). */
+const FIXTURE_VERSION = "1.0.0";
+let releasedVersion = FIXTURE_VERSION;
+let updateChecked = false;
+let updateInstalling = false;
+const updateState = () => ({
+  status: updateInstalling ? "installing" : updateChecked && releasedVersion !== FIXTURE_VERSION ? "available" : "idle",
+  currentVersion: FIXTURE_VERSION,
+  ...(updateChecked && releasedVersion !== FIXTURE_VERSION ? { availableVersion: releasedVersion } : {}),
+});
+
 /** `/__fixture/retry`: how many op sends (and, apart, uploads) still answer 503, and whether Jira applies them anyway (a lost answer). */
 let unanswered = { count: 0, applied: false },
   unansweredUploads = { count: 0, applied: false },
@@ -1555,6 +1566,8 @@ async function handle(req: Request) {
     viewDb.run("DELETE FROM notification_activity");
     writeFileSync(tripsFile, "");
     inboxVersion = 0;
+    releasedVersion = FIXTURE_VERSION;
+    updateChecked = updateInstalling = false;
     await journal.stop();
     userData.db.run("DELETE FROM write_jobs; DELETE FROM write_aliases");
     journal = makeJournal();
@@ -1642,6 +1655,21 @@ async function handle(req: Request) {
     const settings: Refusal = await req.json();
     refuse = settings.refuse ?? [];
     refuseText = settings.refuseText ?? "Jira refused the change.";
+    return Response.json({ ok: true });
+  }
+  if (path === "/__fixture/release" && req.method === "POST") {
+    releasedVersion = ((await req.json()) as { version: string }).version;
+    return Response.json({ ok: true });
+  }
+  // The server updater, as the real server routes it (apps/server/src/start.ts).
+  if (path === "/api/updates" && req.method === "GET") return Response.json(updateState());
+  if (path === "/api/updates/check" && req.method === "POST") {
+    updateChecked = true;
+    return Response.json(updateState());
+  }
+  if (path === "/api/updates" && req.method === "POST") {
+    if (updateState().status !== "available") return Response.json({ error: "No update is ready to install." }, { status: 422 });
+    updateInstalling = true;
     return Response.json({ ok: true });
   }
   if (path === "/__fixture/retry" && req.method === "POST") {

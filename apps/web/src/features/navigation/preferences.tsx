@@ -4,9 +4,11 @@ import { Icon } from "../../components/icons";
 import { Select } from "../../components/select";
 import { Switch } from "../../components/switch";
 import { Text } from "../../components/text";
+import { desktopBridge } from "../../lib/desktop";
 import { fetchApi } from "../../lib/profile";
 import { useThemePreference } from "../../lib/theme";
 import { automationsKey, homeViewKey, sendCommentKey } from "../../state/browser-preferences";
+import { useDesktopUpdate } from "../../state/desktop-updates";
 import { refetchProperties } from "../../state/server-data";
 import { useStoredState } from "../../state/stored-state";
 import {
@@ -33,7 +35,7 @@ import {
 import { ui } from "./app-navigation";
 import "./preferences.css";
 
-export type SettingsSection = "preferences" | "connection";
+export type SettingsSection = "preferences" | "connection" | "about";
 
 let pendingSection: SettingsSection = "preferences";
 
@@ -124,6 +126,104 @@ function PreferenceSelect<T extends string>({
       </Select>
     </div>
   );
+}
+
+/** One About row: a name with its version, a status line, and the one action that moves it on. */
+function UpdateRow({ name, version, status, action }: {
+  name: string;
+  version: string;
+  status?: string;
+  action?: { label: string; run?: () => void };
+}) {
+  return (
+    <div className="settings-row">
+      <span className="flex min-w-0 flex-col gap-[3px]">
+        <Text variant="smallPlus">
+          {name} <span className="text-fg-3 tabular-nums">{version}</span>
+        </Text>
+        {status && <Text variant="mini" color="muted">{status}</Text>}
+      </span>
+      {action && (
+        <Button type="button" variant="secondary" size="small" disabled={!action.run} onClick={action.run} className="shrink-0">
+          {action.label}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+type ServerUpdate = { status: "idle" | "available" | "installing" | "error"; currentVersion: string; availableVersion?: string; message?: string };
+const errorOf = async (response: Response, fallback: string) => {
+  const body: unknown = await response.json().catch(() => null);
+  return body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : fallback;
+};
+
+/** The server LocalBoard runs on: the hourly check run now, then the same install the update toast offers. */
+function ServerUpdateRow() {
+  const [update, setUpdate] = useState<ServerUpdate>();
+  const [busy, setBusy] = useState<"checking" | "installing">();
+  const [note, setNote] = useState<string>();
+  useEffect(() => {
+    void fetch("/api/updates", { cache: "no-store" })
+      .then((response) => (response.ok ? (response.json() as Promise<ServerUpdate>) : undefined))
+      .then(setUpdate, () => {});
+  }, []);
+  const check = async () => {
+    setBusy("checking");
+    setNote(undefined);
+    try {
+      const response = await fetch("/api/updates/check", { method: "POST" });
+      if (!response.ok) return setNote(await errorOf(response, "Could not check for updates."));
+      const next = (await response.json()) as ServerUpdate;
+      setUpdate(next);
+      if (next.status === "idle") setNote("Up to date.");
+    } catch {
+      setNote("Could not reach LocalBoard.");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const install = async () => {
+    setBusy("installing");
+    setNote(undefined);
+    const response = await fetch("/api/updates", { method: "POST" }).catch(() => undefined);
+    if (response?.ok) return setNote("Installing. LocalBoard reconnects on its own.");
+    setBusy(undefined);
+    setNote(response ? await errorOf(response, "Could not install the update.") : "Could not reach LocalBoard.");
+  };
+  if (!update) return null;
+  const available = update.status === "available" && update.availableVersion;
+  return (
+    <UpdateRow
+      name="LocalBoard"
+      version={update.currentVersion}
+      status={note ?? (available ? `Version ${update.availableVersion} is available.` : update.message)}
+      action={
+        busy === "checking" ? { label: "Checking…" }
+          : busy === "installing" || update.status === "installing" ? { label: "Updating…" }
+          : available ? { label: "Update", run: () => void install() }
+          : { label: "Check for updates", run: () => void check() }
+      }
+    />
+  );
+}
+
+/** The desktop app itself (electron-updater, apps/desktop/src/updates.ts): check, download, then restart to install. */
+function DesktopUpdateRow() {
+  const update = useDesktopUpdate();
+  if (!desktopBridge || !update) return null;
+  const desktop = desktopBridge;
+  const run = (action: () => Promise<unknown>) => () => void action().catch(() => {});
+  const version = update.downloadedVersion ?? update.availableVersion;
+  const [status, action]: [string | undefined, { label: string; run?: () => void } | undefined] =
+    update.status === "disabled" ? [update.message ?? "Updates are off in this build.", undefined]
+      : update.status === "checking" ? [undefined, { label: "Checking…" }]
+      : update.status === "available" ? [`Version ${version} is available.`, { label: "Download", run: run(desktop.downloadUpdate) }]
+      : update.status === "downloading" ? [`Downloading version ${version}.`, { label: `${update.downloadPercent ?? 0}%` }]
+      : update.status === "downloaded" ? [`Version ${version} is ready.`, { label: "Restart to update", run: run(desktop.installUpdate) }]
+      : [update.status === "up-to-date" ? "Up to date." : update.status === "error" ? (update.message ?? undefined) : undefined,
+        { label: "Check for updates", run: run(desktop.checkForUpdate) }];
+  return <UpdateRow name="Desktop app" version={update.currentVersion} status={status} action={action} />;
 }
 
 const PREFERENCE_IDS = Object.keys(AUTO_ASSIGN_LABELS) as (keyof AutoAssignPreferences)[];
@@ -357,7 +457,7 @@ export function Preferences() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const navItem = (id: SettingsSection, label: string, icon: "display" | "link") => {
+  const navItem = (id: SettingsSection, label: string, icon: "display" | "link" | "help") => {
     const active = section === id;
     return (
       <button
@@ -399,6 +499,7 @@ export function Preferences() {
           <div className="settings-nav-heading">Personal</div>
           {navItem("preferences", "Preferences", "display")}
           {navItem("connection", "Jira connection", "link")}
+          {navItem("about", "About", "help")}
         </nav>
       </aside>
 
@@ -445,6 +546,16 @@ export function Preferences() {
                 ))}
               </SettingsCard>
 
+            </div>
+          ) : section === "about" ? (
+            <div className="settings-sections">
+              <div>
+                <h1 className="settings-title">About</h1>
+              </div>
+              <SettingsCard title="Updates">
+                <ServerUpdateRow />
+                <DesktopUpdateRow />
+              </SettingsCard>
             </div>
           ) : (
             <JiraConnectionPage

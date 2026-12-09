@@ -37,6 +37,8 @@ export type App = {
   unanswered(count: number, options?: { applied?: boolean; uploads?: boolean }): Promise<void>;
   /** Someone changes an issue in Jira, and open tabs are told. Answers the id of a comment it added. */
   changeInJira(change: JiraChange): Promise<{ commentId?: string }>;
+  /** LocalBoard's update feed offers `version` from now on (the fixture runs 1.0.0). */
+  release(version: string): Promise<void>;
   /** Updates a pull request's status (e.g. merged on GitHub) and notifies open tabs via SSE. */
   updatePullRequest(change: PullRequestChange): Promise<void>;
   /** A new notification lands in Jira's bell, and open tabs are told. */
@@ -118,6 +120,7 @@ export const test = base.extend<{ app: App }, { fixtureUrl: string }>({
       unanswered: async (count, { applied, uploads } = {}) =>
         void (await call("/__fixture/retry", { count, applied, uploads })),
       changeInJira: (change) => call("/__fixture/jira", change),
+      release: async (version) => void (await call("/__fixture/release", { version })),
       updatePullRequest: async (change) => void (await call("/__fixture/pull-request", change)),
       pushInbox: async (notification) => void (await call("/__fixture/inbox", notification)),
       trips: async () => (await call<{ trips: Trip[] }>("/__fixture/trips")).trips,

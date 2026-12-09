@@ -30,6 +30,9 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+/** The desktop updater's state as main last sent it; undefined outside the desktop app. */
+export const useDesktopUpdate = () => useSyncExternalStore(subscribe, () => state);
+
 export function updatePhase(update: DesktopUpdateState | undefined): Phase | undefined {
   if (!update?.enabled && !update?.notAppliedVersion) return undefined;
   if (update.status === "downloading") return "downloading";

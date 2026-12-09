@@ -106,6 +106,15 @@ async function serveProfiles(home: string, options: StartOptions, lifetime: Serv
           catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Update failed." }, { status: 422 }); }
         }),
       },
+      // Settings › About's "Check for updates": the hourly check, run now.
+      "/api/updates/check": {
+        POST: localOnly(async () => {
+          const updates = serverUpdates();
+          if (!updates) return Response.json({ error: "Updates are unavailable in this build." }, { status: 409 });
+          try { await updates.check(); return Response.json(updates.state); }
+          catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Could not check for updates." }, { status: 502 }); }
+        }),
+      },
       "/api/*": missingApi,
       "/api/profiles": {
         GET: localOnly(() => Response.json({

@@ -180,7 +180,16 @@ export function boardFromInput(input: string, site: string): number {
 }
 
 /** A board configuration's `location` as the board's project (Jira names its fields `key`/`name`, or `projectKey`/`projectName`). */
-export function boardProject(location: any): { key: string; name: string } | null {
+export function boardProject(
+  location: any,
+  avatar?: unknown,
+): { key: string; name: string; avatar: string | null } | null {
   const key = location?.type === "project" ? (location.key ?? location.projectKey) : undefined;
-  return typeof key === "string" ? { key, name: String(location.name ?? location.projectName ?? key) } : null;
+  return typeof key === "string"
+    ? {
+        key,
+        name: String(location.name ?? location.projectName ?? key),
+        avatar: typeof avatar === "string" && (avatar.startsWith("https://") || avatar.startsWith("http://")) ? avatar : null,
+      }
+    : null;
 }

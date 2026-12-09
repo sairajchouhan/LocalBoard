@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  boardProject,
   configuration,
   DEFAULT_PORT,
   instancePort,
@@ -66,4 +67,19 @@ test("the default and fallback window are fixed, and the old 3000 default is sta
   expect(savedInstancePort(3000)).toBeUndefined();
   expect(savedInstancePort("3052")).toBeUndefined();
   expect(savedInstancePort(3052)).toBe(3052);
+});
+
+describe("boardProject", () => {
+  const location = { type: "project", key: "KAN", name: "Kanban" };
+  test("keeps the project's avatar from the board's avatarURI, as the space's icon", () => {
+    const avatar = "https://team.atlassian.net/rest/api/2/universal_avatar/view/type/project/avatar/10400?size=small";
+    expect(boardProject(location, avatar)).toEqual({ key: "KAN", name: "Kanban", avatar });
+  });
+  test("stores null when Jira gives no avatar or a non-URL, so the sync doesn't ask again", () => {
+    expect(boardProject(location)).toEqual({ key: "KAN", name: "Kanban", avatar: null });
+    expect(boardProject(location, "javascript:alert(1)")?.avatar).toBeNull();
+  });
+  test("a board kept in a user's space has no project", () => {
+    expect(boardProject({ type: "user", key: "me" }, "https://x.test/a.png")).toBeNull();
+  });
 });

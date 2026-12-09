@@ -183,6 +183,48 @@ test("collapse slides the sidebar out, the left edge floats it in, Escape and âŒ
   await expect.poll(async () => (await sidebar.boundingBox())?.x).toBe(0);
 });
 
+test("between 768 and 879px the sidebar is forced collapsed; [ floats it over the page and Escape closes it", async ({ page, app }) => {
+  await page.setViewportSize({ width: 820, height: 800 });
+  await app.seed();
+  const slot = page.locator(".sidebar-slot");
+  const sidebar = page.locator("nav.sidebar-panel");
+  await expect(slot).toHaveAttribute("data-collapsed");
+  await expect.poll(async () => (await page.locator("main").boundingBox())?.x).toBe(8);
+  await expect(sidebar).toHaveCSS("visibility", "hidden");
+  await page.mouse.move(600, 500);
+  await page.keyboard.press("[");
+  await expect(slot).toHaveAttribute("data-floating");
+  await expect.poll(async () => (await sidebar.boundingBox())?.x).toBe(0);
+  // Floating, it covers the page instead of pushing it.
+  expect((await page.locator("main").boundingBox())?.x).toBe(8);
+  await page.keyboard.press("Escape");
+  await expect(slot).not.toHaveAttribute("data-floating");
+  // One step past: widening the window docks it again, nothing left floating.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(slot).not.toHaveAttribute("data-collapsed");
+  await expect(slot).not.toHaveAttribute("data-floating");
+  await expect(nav(page).getByRole("link", { name: /^Inbox/ })).toBeVisible();
+});
+
+test("Help in the footer opens the Help menu; Keyboard shortcuts opens the shortcuts sheet", async ({ page, app }) => {
+  await app.seed();
+  const help = page.getByRole("button", { name: "Open Help menu" });
+  await expect(help).toBeVisible();
+  const at = await box(help);
+  expect(at.width).toBe(24);
+  await help.click();
+  const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: /Keyboard shortcuts/ }) });
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: /Keyboard shortcuts/ }).click();
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // Shift+? opens the same menu from the keyboard.
+  await page.keyboard.press("Shift+?");
+  await expect(menu).toBeVisible();
+});
+
 test("the resize handle drags the width within 192..330, keeps it after reload, and collapses below 48px", async ({ page, app }) => {
   await app.seed();
   const handle = page.locator(".sidebar-resize");

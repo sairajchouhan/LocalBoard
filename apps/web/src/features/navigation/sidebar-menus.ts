@@ -132,7 +132,7 @@ export function boardEntries(board: Board, shortcut?: ActionEntry["shortcut"]): 
   const id = `board:${board.id}`,
     favorite = get().favorites.includes(id);
   return joinGroups(
-    [{ name: favorite ? "Unfavorite" : "Favorite", icon: favorite ? "starred" : "star", run: () => toggleFavorite(id) }],
+    [{ name: favorite ? "Unfavorite" : "Favorite", icon: favorite ? "starred" : "star", shortcut: "Alt+F", run: () => toggleFavorite(id) }],
     [
       {
         name: "Board settings",

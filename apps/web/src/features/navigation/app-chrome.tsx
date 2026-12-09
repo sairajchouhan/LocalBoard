@@ -220,16 +220,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
               {spaces.sorted.map((b, index) => (
                 <Sortable.Item key={b.id} id={String(b.id)}>
                   <Sortable.Surface>
-                    <ContextMenu label="Space options" entries={() => boardEntries(b, hotkeyOf("copy-url"))}>
-                      <SidebarLink
-                        row={{ place: { to: "board", board: b.id } }}
-                        to={{ board: b.id, selected: null, panel: false }}
-                        {...spaceTip(b.name, index)}
-                      >
-                        <SpaceIcon name={b.name} />
-                        <span className="truncate">{b.name}</span>
-                      </SidebarLink>
-                    </ContextMenu>
+                    <SpaceRow board={b} index={index} />
                   </Sortable.Surface>
                 </Sortable.Item>
               ))}
@@ -597,6 +588,40 @@ export function StorageNotice() {
           <Icon name="close" />
         </IconButton>
       )}
+    </div>
+  );
+}
+
+/** A space row (Linear's team row): its menu opens from a right-click or from the `…` its hover shows at the right. */
+function SpaceRow({ board, index }: { board: Board; index: number }) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const entries = () => boardEntries(board, hotkeyOf("copy-url"));
+  return (
+    <div className="sidebar-row" data-menu-open={anchor ? "" : undefined}>
+      <ContextMenu label="Space options" entries={entries}>
+        <SidebarLink
+          row={{ place: { to: "board", board: board.id } }}
+          to={{ board: board.id, selected: null, panel: false }}
+          {...spaceTip(board.name, index)}
+        >
+          <SpaceIcon name={board.name} />
+          <span className="truncate">{board.name}</span>
+        </SidebarLink>
+      </ContextMenu>
+      <IconButton
+        label="Space menu"
+        tooltip="Space options"
+        variant="muted"
+        size="small"
+        className="sidebar-row-action"
+        onClick={(e) => {
+          e.stopPropagation();
+          setAnchor(e.currentTarget);
+        }}
+      >
+        <Icon name="dots" />
+      </IconButton>
+      {anchor && <ActionMenu label="Space options" anchor={anchor} entries={entries()} close={() => setAnchor(null)} />}
     </div>
   );
 }

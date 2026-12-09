@@ -3767,6 +3767,27 @@ pre.code-block .cb-ex-col button {
     --sidebar-fade: 0;
   }
 }
+/* A row with a hover action (Linear's team row `…`): the action sits over the row's right end, shown on hover, focus or
+   while its menu is open, and the row keeps its hover fill while the pointer is on the action. */
+.sidebar-row {
+  position: relative;
+}
+.sidebar-row:hover a:not([aria-current]) {
+  background: var(--sidebar-hover);
+  color: var(--sidebar-title);
+}
+.sidebar-row a {
+  padding-right: 32px;
+}
+.sidebar-row-action.ui-button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  opacity: 0;
+}
+.sidebar-row:is(:hover, :focus-within, [data-menu-open]) > .sidebar-row-action {
+  opacity: 1;
+}
 .sidebar-count {
   margin-left: auto;
   font-size: 11px;

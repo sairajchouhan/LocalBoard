@@ -2,7 +2,7 @@ import { adfToText } from "../../state/document-text";
 import { type Issue } from "@localboard/shared/issue-model";
 import { matchRank } from "@localboard/shared/search-rank";
 import type { IssueResource } from "@localboard/shared/issue-resource";
-import { indexedIssueText, type SearchTextLookup } from "@localboard/shared/issue-search-text";
+import { indexedIssueText, searchableIssueText, type SearchTextLookup } from "@localboard/shared/issue-search-text";
 
 import { valuesFor } from "@localboard/shared/view-model";
 import { epicOf, type IssueLookup } from "@localboard/shared/epics";
@@ -55,11 +55,16 @@ export function matchIssues(issues: ReadonlyMap<string, Issue>, q: string, order
   const exact = shorthandKey(q) ?? q.trim().toUpperCase();
   const rankQuery = terms.join(" ").trim();
   const rankWords = rankQuery ? rankQuery.split(/\s+/) : [];
+  // Try longer terms first to reject non-matches earlier. Rank titles with the original order.
+  terms.sort((a, b) => b.length - a.length);
+  const singleTerm = terms.length === 1 ? terms[0] : undefined;
+  const matchesText = singleTerm === undefined
+    ? (text: string) => includesAll(text, terms)
+    : (text: string) => text.includes(singleTerm);
   const byRelevance = ordering === "relevance";
   const byCreated = ordering === "createdAt";
   const hasPeople = people.length > 0;
   const hasTerms = terms.length > 0;
-  const singleTerm = terms.length === 1 ? terms[0]! : undefined;
   const matches: Match[] = [];
   for (const issue of issues.values()) {
     const issueDate = byCreated ? (issue.created ?? "") : issue.updated;
@@ -72,17 +77,15 @@ export function matchIssues(issues: ReadonlyMap<string, Issue>, q: string, order
     if (!byRelevance && worst && issueDate < worst.date) continue;
     let rank = 0;
     if (hasTerms) {
-      const { text, title } = indexedIssueText(issue, lookup);
-      if (byRelevance && worst && (worst.rank < 6 || (worst.rank === 6 && issueDate < worst.date))) {
-        // Once the top 50 cannot admit another rank-6 (body/comment-only) match, only a title match can enter.
-        if (!includesAll(title, rankWords)) continue;
-        if (singleTerm !== undefined ? !text.includes(singleTerm) : !includesAll(text, terms)) continue;
-        rank = matchRank(title, rankQuery);
-      } else {
-        if (singleTerm !== undefined ? !text.includes(singleTerm) : !includesAll(text, terms)) continue;
-        if (byRelevance)
-          rank = includesAll(title, rankWords) ? matchRank(title, rankQuery) : 6;
-      }
+      const text = indexedIssueText(issue, lookup);
+      const { title } = text;
+      // Once the top 50 cannot admit another body-only match, check the title before searching any body text.
+      const titleRequired = byRelevance && worst && (worst.rank < 6 || (worst.rank === 6 && issueDate < worst.date));
+      if (titleRequired && !includesAll(title, rankWords)) continue;
+      // A heading match needs no lowercased copy of the description or comments.
+      const headingMatches = text.fullText === undefined && matchesText(text.heading);
+      if (!headingMatches && !matchesText(searchableIssueText(text))) continue;
+      if (byRelevance) rank = titleRequired || includesAll(title, rankWords) ? matchRank(title, rankQuery) : 6;
     } else if (byRelevance) {
       rank = issue.summary ? 1 : 0;
     }

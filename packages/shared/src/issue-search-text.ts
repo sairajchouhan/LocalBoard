@@ -9,7 +9,13 @@ export const issueDescription = (issue: Issue, lookup?: SearchTextLookup) =>
 export const issueCommentText = (issue: Issue, lookup?: SearchTextLookup) =>
   issue.commentText ?? lookup?.get(issue.key)?.[1] ?? "";
 
-type IndexedText = { title: string; text: string; headingEnd: number; descriptionEnd: number };
+type IndexedText = {
+  title: string;
+  heading: string;
+  description: string;
+  comments: string;
+  fullText?: string;
+};
 let searchIndex = new WeakMap<Issue, IndexedText>();
 
 /** Drops cached lowercased search strings once search surfaces close so large workspaces don't retain a duplicate copy. */
@@ -29,20 +35,22 @@ export function indexedIssueText(issue: Issue, lookup?: SearchTextLookup): Index
 
 function normalizeIssueText(issue: Issue, lookup?: SearchTextLookup): IndexedText {
   const title = issue.summary.toLowerCase();
-  const heading = `${issue.key.toLowerCase()} ${title}`;
-  const description = issueDescription(issue, lookup).toLowerCase();
   return {
     title,
-    text: [heading, description, issueCommentText(issue, lookup).toLowerCase()].join("\n"),
-    headingEnd: heading.length,
-    descriptionEnd: heading.length + 1 + description.length,
+    heading: `${issue.key.toLowerCase()} ${title}`,
+    description: issueDescription(issue, lookup),
+    comments: issueCommentText(issue, lookup),
   };
 }
 
-/** Find in view searches for one substring within a field. The palette also allows phrases spanning fields. */
-export function includesIssueField({ text, headingEnd, descriptionEnd }: IndexedText, query: string) {
-  if (!query.includes("\n")) return text.includes(query);
-  return text.slice(0, headingEnd).includes(query) ||
-    text.slice(headingEnd + 1, descriptionEnd).includes(query) ||
-    text.slice(descriptionEnd + 1).includes(query);
+export function includesIssueField(text: IndexedText, query: string) {
+  if (!query.includes("\n")) return searchableIssueText(text).includes(query);
+  return text.heading.includes(query) ||
+    text.description.toLowerCase().includes(query) ||
+    text.comments.toLowerCase().includes(query);
+}
+
+/** Lowercase the full record on demand, preserving field separators for phrases that span fields. */
+export function searchableIssueText(text: IndexedText) {
+  return (text.fullText ??= `${text.heading}\n${text.description}\n${text.comments}`.toLowerCase());
 }

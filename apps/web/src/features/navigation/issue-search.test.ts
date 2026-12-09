@@ -48,17 +48,25 @@ test("50 realistic searches preserve the exact scan results and each stays withi
   const cases = queryCases(rows);
   expect(rows).toHaveLength(3100);
   expect(cases).toHaveLength(50);
-  for (const { q, ordering, issues } of cases) {
+  const searches = cases.map(({ q, ordering, issues }) => {
     const run = () => matchIssues(issues, q, ordering);
     expect(run(), q).toEqual(scanIssues(issues, q, ordering));
-    const samples = Array.from({ length: 7 }, () => {
+    const samples: number[] = [];
+    return { q, run, samples };
+  });
+  // Warm the matcher before timing. Sample across the workload so a burst of CPU contention hits fewer samples of any query.
+  for (const { run } of searches) run();
+  for (let round = 0; round < 11; round++) {
+    for (const { run, samples } of searches) {
       const start = performance.now();
       const results = run();
-      const elapsed = performance.now() - start;
+      samples.push(performance.now() - start);
       expect(results.length).toBeLessThanOrEqual(50);
-      return elapsed;
-    }).sort((a, b) => a - b);
-    expect(samples[3]!, JSON.stringify(q)).toBeLessThan(10);
+    }
+  }
+  for (const { q, samples } of searches) {
+    samples.sort((a, b) => a - b);
+    expect(samples[5]!, JSON.stringify(q)).toBeLessThan(10);
   }
 });
 

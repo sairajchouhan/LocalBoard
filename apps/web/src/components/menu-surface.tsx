@@ -56,7 +56,7 @@ export function ElevationScope({ level, children }: { level: number; children: R
 
 /** The shell every hand-built popup shares (Linear's menu surface). Spread `useElevation().props` beside it. */
 export const MENU_POPUP =
-  "view-popup rounded-xl border border-[var(--menu-line)] bg-[var(--menu)] text-fg-2 shadow-[var(--menu-shadow)] [--sel:var(--menu-sel)]";
+  "view-popup rounded-xl border-[length:var(--thin-pixel)] border-solid border-[var(--menu-ring)] bg-[var(--menu)] text-fg-2 shadow-[var(--menu-shadow)] [--sel:var(--menu-sel)]";
 
 /** An elevated box: radius 12, a thinPixel bgBorderThin border and bgBase, read inside its own theme scope. */
 const ELEVATED_BOX =

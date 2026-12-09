@@ -128,6 +128,7 @@
   /* Linear's menu theme (startup-root.CnUSfl4j.js: bgBase l+8, bgFocus, labelBase/Muted/Faint, medium shadow) */
   --menu: var(--card);
   --menu-line: lch(91.9% 0 282);
+  --menu-ring: lch(91.9% 0 282); /* every Linear menu and submenu: a thinPixel ring */
   --menu-divider: lch(91.9% 0 282); /* bgBorderFaintThin */
   --card-divider: lch(97.3% 0 282); /* a hover card's property line: the menu theme's bgBorderFaint (Linear `Vk`) */
   --menu-sel: lch(95% 0 282);
@@ -245,6 +246,7 @@
   /* Linear's menu surface (RAJ-52 document options) */
   --menu: lch(12.72% 0.85 272);
   --menu-line: lch(21.36% 1.93 272);
+  --menu-ring: lch(25.68% 1.93 272); /* measured live 2026-12-10 on Linear's sidebar, card, workspace and sub menus */
   --menu-divider: lch(20.28% 1.93 272);
   --card-divider: lch(17.04% 1.93 272);
   --menu-sel: lch(20.82% 1.3 272);

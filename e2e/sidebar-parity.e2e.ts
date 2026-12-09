@@ -139,6 +139,19 @@ test("top bar: Search opens search pressed and Escape gives focus back; Create o
   await expect(page.getByRole("dialog", { name: /issue/i })).toBeVisible();
 });
 
+test("menus from the sidebar draw Linear's thinPixel lch(25.68) ring, submenus too", async ({ page, app }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await app.seed();
+  await nav(page).getByRole("link", { name: /^Inbox/ }).click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Badge" }).hover();
+  const rings = page.locator(".view-popup");
+  await expect(rings).toHaveCount(2);
+  // thinPixel: 0.5px on a 2x screen, 1px at 1x.
+  const thin = await page.evaluate(() => (devicePixelRatio >= 2 ? "0.5px" : "1px"));
+  for (const ring of await rings.all())
+    expect(await style(ring, "border-top-width", "border-top-color", "background-color")).toEqual([thin, "lch(25.68 1.93 272)", "lch(12.72 0.85 272)"]);
+});
+
 test("light: Search stays pressed in Linear's light fill while search is open", async ({ page, app }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await app.seed();

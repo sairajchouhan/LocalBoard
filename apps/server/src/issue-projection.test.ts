@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { projectProperty } from "./issue-projection";
+import { issueProjection, projectProperty } from "./issue-projection";
+
+test("a Jira issue without a rank projects as an unranked issue", () => {
+  const projection = issueProjection(null);
+  const fields = { summary: "Unranked issue", status: { id: "todo" }, customfield_10022: null };
+  expect(projection.slim({ key: "TEST-2", fields }).rank).toBeUndefined();
+  expect(projection.slim({ key: "TEST-2", fields: { ...fields, customfield_10022: "0|i00001:" } }).rank).toBe("0|i00001:");
+});
 
 test("property polls expose only matching-revision enrichment", () => {
   const issue = (key: string) => ({

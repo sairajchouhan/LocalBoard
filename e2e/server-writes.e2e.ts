@@ -28,6 +28,36 @@ test("reload recovers a server receipt and settles the optimistic issue", async 
   expect((await app.jiraWrites()).filter(w => w.key === "TEST-2" && w.ops.length > 0)).toHaveLength(1);
 });
 
+test("an offline rename stays on the board through reload and Jira acknowledgement", async ({ page, app }) => {
+  await app.seed({ writable: true, jiraEdits: true, serverWrites: true, unrankedIssues: ["TEST-2"] });
+  // The app can boot from the local server's mirror while Jira is unreachable.
+  await app.unanswered(1000);
+  const original = "Browser fixture 2";
+  const renamed = "Renamed offline before reload";
+  const boardRow = (summary: string) => page.getByRole("row", { name: `TEST-2 ${summary}`, exact: true });
+  const recovery = page.getByText("Some local records needed recovery.", { exact: false });
+  await boardRow(original).getByText(original, { exact: true }).click();
+  await title(page).fill(renamed);
+  await title(page).press("Tab");
+  await expect.poll(async () => (await app.requests()).filter(r => r.path.endsWith("/ops")).map(r => r.status)).toContain(202);
+  await expect(page.getByRole("status", { name: "Local save status" })).toHaveText("Saved locally");
+  await expect(boardRow(renamed)).toBeVisible();
+  expect((await app.jiraIssue("TEST-2")).issue.summary).toBe(original);
+
+  await page.reload();
+  await expect(boardRow(renamed)).toBeVisible();
+  await expect(boardRow(original)).toHaveCount(0);
+  await expect(recovery).toHaveCount(0);
+
+  await app.unanswered(0);
+  await expect.poll(async () => (await app.jiraIssue("TEST-2")).issue.summary, { timeout: 15_000 }).toBe(renamed);
+  await expect(page.getByRole("status", { name: "Jira save status" })).toHaveText("Saved to Jira");
+  await expect(boardRow(renamed)).toBeVisible();
+  await expect(boardRow(original)).toHaveCount(0);
+  await expect(recovery).toHaveCount(0);
+  expect((await app.jiraWrites()).filter(w => w.key === "TEST-2" && w.ops.length > 0)).toHaveLength(1);
+});
+
 test("a second issue submits while the server is still retrying the first", async ({ page, app }) => {
   await app.seed({ writable: true, jiraEdits: true, serverWrites: true });
   await app.unanswered(12);

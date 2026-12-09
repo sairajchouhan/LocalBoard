@@ -93,7 +93,7 @@ export function issueProjection(siteFields: any[] | null) {
         parent: f.parent?.key,
         level: f.issuetype?.hierarchyLevel,
         parentLevel: f.parent?.fields?.issuetype?.hierarchyLevel,
-        rank: f[rank],
+        rank: f[rank] ?? undefined,
         comments: f.comment?.total ?? 0,
         updated: f.updated,
         // Workflows that set no resolution leave resolutiondate empty; entering Done is the completion time then.
@@ -124,7 +124,7 @@ export function issueProjection(siteFields: any[] | null) {
 }
 export type IssueProjection = ReturnType<typeof issueProjection>;
 /** Bump when `slim`'s output changes: the mirror re-projects every stored issue on its next start. */
-export const SLIM_VERSION = "15";
+export const SLIM_VERSION = "16";
 
 /** The optional fields persisted by the enrichment worker. */
 export type PropertyEnrichment = Partial<

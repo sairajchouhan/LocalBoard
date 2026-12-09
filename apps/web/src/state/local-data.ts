@@ -207,16 +207,19 @@ export const emptyLocalState = (): LocalState => ({
   redo: [],
   keys: {},
 });
-/** Changes saved before an issue could be on several boards name its one `board`: read them with `boards` (board-membership.ts). */
-function withBoardLists(raw: Record<string, any>): Record<string, any> {
-  const change = (v: unknown) =>
-    !object(v)
-      ? v
-      : {
-          ...v,
-          ...(object(v.issue) ? { issue: withMembership(v.issue) } : {}),
-          ...(strings(v.issueFields) ? { issueFields: v.issueFields.map((f) => (f === "board" ? "boards" : f)) } : {}),
-        };
+/** Upgrade issue snapshots written by older builds before checking them for corruption. */
+function migrateSavedIssues(raw: Record<string, any>): Record<string, any> {
+  const change = (v: unknown) => {
+    if (!object(v)) return v;
+    const issue = object(v.issue) ? withMembership(v.issue) : undefined;
+    // Older mirror projections could store Jira's null rank on an otherwise valid issue.
+    if (issue?.rank === null) delete issue.rank;
+    return {
+      ...v,
+      ...(issue ? { issue } : {}),
+      ...(strings(v.issueFields) ? { issueFields: v.issueFields.map((f) => (f === "board" ? "boards" : f)) } : {}),
+    };
+  };
   const edit = (v: unknown) =>
     object(v) && Array.isArray(v.before) && Array.isArray(v.after)
       ? { ...v, before: v.before.map(change), after: v.after.map(change) }
@@ -232,7 +235,7 @@ export function parseLocalState(saved: unknown): {
   if (saved === undefined) return { state: emptyLocalState(), recovered: false, readOnly: false };
   if (!object(saved) || saved.version !== 1)
     return { state: emptyLocalState(), recovered: true, readOnly: true };
-  const raw = withBoardLists(saved);
+  const raw = migrateSavedIssues(saved);
   const valid = (v: unknown): v is LocalChange =>
     object(v) &&
     typeof v.key === "string" &&

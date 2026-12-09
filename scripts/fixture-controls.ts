@@ -13,6 +13,8 @@ export type FixtureSettings = Partial<{
   writable: boolean;
   /** Jira keeps field edits (summary, priority, assignee, labels, due, milestones), so the mirror reads them back. */
   jiraEdits: boolean;
+  /** Issue keys whose Jira rank field is null in the mirror. */
+  unrankedIssues: string[];
   /** Jira keeps comments posted, edited and deleted from the app. */
   jiraComments: boolean;
   /** Jira accepts new issues. */

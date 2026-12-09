@@ -568,6 +568,7 @@ const vbIssues = () =>
         };
       })
     : [];
+let unrankedIssues = new Set<string>();
 const listed = () =>
   [
     ...(searchCorpus?.values() ?? (vbBoard > 0 ? vbIssues() : issues)),
@@ -590,6 +591,7 @@ const listed = () =>
       : {}),
     ...(types.has(issue.key) ? { type: types.get(issue.key) } : {}),
     ...(moved.has(issue.key) ? { status: moved.get(issue.key) } : {}),
+    ...(unrankedIssues.has(issue.key) ? { rank: null } : {}),
     ...(ranked.has(issue.key) ? { rank: ranked.get(issue.key) } : {}),
     ...(epics && (issue.key === "TEST-2" || issue.key === "TEST-3") ? { parent: "TEST-7", parentLevel: 1 } : {}),
     ...(parents.has(issue.key)
@@ -1580,6 +1582,7 @@ async function handle(req: Request) {
     crossLinks = settings.crossLinks ?? false;
     createSuccess = settings.createSuccess ?? false;
     jiraEdits = settings.jiraEdits ?? false;
+    unrankedIssues = new Set(settings.unrankedIssues);
     jiraComments = settings.jiraComments ?? false;
     posted.clear();
     refuse = settings.refuse ?? [];

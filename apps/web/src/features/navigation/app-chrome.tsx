@@ -187,7 +187,12 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
   const views = useSidebarOrder("views", useSavedViews());
   const collapsed = useSidebarCollapsed();
   const open = useStore((s) => s.sidebarOpen);
-  const peek = useStore((s) => s.sidebarPeek) && collapsed;
+  const floating = useStore((s) => s.sidebarPeek);
+  const peek = floating && collapsed;
+  // A docked sidebar (from another tab, or a window grown past 880px) can't float: drop the flag so Escape isn't spent on it.
+  useEffect(() => {
+    if (floating && !collapsed) set({ sidebarPeek: false });
+  }, [floating, collapsed]);
   const width = useStore((s) => s.sidebarWidth);
   const [prefs, setPrefs] = useStoredState(SIDEBAR_KEY, parseSidebarPrefs, SIDEBAR_PREFS);
   const customizing = useStore((s) => s.overlay === "customize-sidebar");
@@ -275,7 +280,14 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         <div className="sidebar-top">
           <ProfileSwitcher
             mark={<NotchMark />}
-            caret={<span className="sidebar-workspace-caret"><Icon name="caret-down" /></span>}
+            caret={
+              <svg aria-hidden viewBox="0 0 13 9" className="sidebar-workspace-caret">
+                <path
+                  transform="translate(0.77832 0.998535)"
+                  d="M10.1611 0.314094L5.99463 4.48054L1.82819 0.314094C1.4094 -0.104698 0.732886 -0.104698 0.314094 0.314094C-0.104698 0.732886 -0.104698 1.4094 0.314094 1.82819L5.24295 6.75705C5.66175 7.17584 6.33825 7.17584 6.75705 6.75705L11.6859 1.82819C12.1047 1.4094 12.1047 0.732886 11.6859 0.314094C11.2671 -0.0939598 10.5799 -0.104698 10.1611 0.314094Z"
+                />
+              </svg>
+            }
             className="sidebar-workspace"
           />
           <span className="min-w-2 flex-1" />
@@ -828,7 +840,7 @@ function SearchButton() {
       className="sidebar-top-button"
       onClick={() => runShortcut("search")}
     >
-      <Icon name="search" />
+      <Icon name="sidebar-search" />
     </button>
   );
 }

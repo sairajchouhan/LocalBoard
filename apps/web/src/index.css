@@ -3724,7 +3724,11 @@ pre.code-block .cb-ex-col button {
     background: var(--panel);
     box-shadow:
       0 0 0 var(--thin-pixel) var(--bg-border),
-      var(--menu-shadow);
+      lch(0 0 0 / 0.1) 0 4px 40px,
+      lch(0 0 0 / 0.125) 0 3px 20px,
+      lch(0 0 0 / 0.125) 0 3px 12px,
+      lch(0 0 0 / 0.125) 0 2px 8px,
+      lch(0 0 0 / 0.125) 0 1px 1px;
   }
   .sidebar-slot[data-floating] > .sidebar-panel {
     transform: none;
@@ -3802,9 +3806,10 @@ pre.code-block .cb-ex-col button {
   height: 20px;
 }
 .sidebar-workspace-caret {
-  display: flex;
-  margin-left: -2px;
-  color: var(--sidebar-label);
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  fill: var(--sidebar-label);
 }
 .sidebar-top-button {
   display: inline-grid;
@@ -3826,15 +3831,21 @@ pre.code-block .cb-ex-col button {
   background: var(--sidebar-pressed);
   color: var(--sidebar-title);
 }
+/* Linear's Search glyph rests in labelMuted; Create's is labelTitle. */
+.sidebar-top-button:not([data-create]) {
+  color: var(--sidebar-label);
+}
 .sidebar-top-button[data-create] {
   margin-left: 4px;
   background: var(--sidebar-create);
+  color: var(--sidebar-title);
 }
 .sidebar-top-button[data-create]:hover {
   background: var(--sidebar-create-hover);
 }
-/* The rows scroll under a fade over the first 26px of scroll (`--sidebar-content-scroll`, range 0 26px), with 26px of top
-   padding pulled up under the top bar so the first row still sits at y=61. */
+/* The rows scroll under a fade over the first 26px of scroll (`--sidebar-content-scroll`, range 0 26px). Linear pulls 26px of
+   top padding up under its top bar; here the scroller starts below the bar (first row still at y=61) so no row shows behind
+   the workspace, Search and Create buttons. */
 @property --sidebar-fade {
   syntax: "<number>";
   inherits: false;
@@ -3845,10 +3856,8 @@ pre.code-block .cb-ex-col button {
 }
 @supports (animation-timeline: scroll()) {
   .sidebar-content {
-    margin-top: -17px;
-    padding-top: 26px;
     scroll-timeline: --sidebar-content-scroll block;
-    mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--sidebar-fade)), #000 26px);
+    mask-image: linear-gradient(to bottom, rgb(0 0 0 / var(--sidebar-fade)), #000 18px);
     animation: sidebar-content-fade linear both;
     animation-timeline: --sidebar-content-scroll;
     animation-range: 0 26px;
@@ -3877,7 +3886,7 @@ pre.code-block .cb-ex-col button {
   right: 2px;
   opacity: 0;
 }
-.sidebar-row:is(:hover, :focus-within, [data-menu-open]) > .sidebar-row-action {
+.sidebar-row:is(:hover, :has(:focus-visible), [data-menu-open]) > .sidebar-row-action {
   opacity: 1;
 }
 .sidebar-count {
@@ -4025,6 +4034,7 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   color: var(--sidebar-title);
 }
 .sidebar-section-caret {
+  flex-shrink: 0;
   width: 16px;
   height: 16px;
   margin: 1px 0 0 2px;
@@ -4034,13 +4044,20 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
 .sidebar-section-caret[data-expanded] {
   transform: rotate(90deg);
 }
+/* The action's glyph goes labelFaint to labelBase under the pointer. */
+.sidebar-section-action .ui-button {
+  color: var(--sidebar-dot);
+}
+.sidebar-section-action .ui-button:hover {
+  color: var(--sidebar-base);
+}
 .sidebar-section-action {
   display: flex;
   margin-left: auto;
   opacity: 0;
   transition: opacity 0.15s;
 }
-.sidebar-section-header:is(:hover, :focus-within, :has([data-menu-open="true"])) .sidebar-section-action {
+.sidebar-section-header:is(:hover, :has(:focus-visible), :has([data-menu-open="true"])) .sidebar-section-action {
   opacity: 1;
   transition-duration: 0s;
 }

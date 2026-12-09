@@ -22,6 +22,7 @@ const webkitSpecs = [
   "keyboard-journeys.e2e.ts",
   "keyboard-state-machine.e2e.ts",
   "search-dialog-parity.e2e.ts",
+  "sidebar-parity.e2e.ts",
   "setup-wizard.e2e.ts",
   "profiles.e2e.ts",
   "server-writes.e2e.ts",

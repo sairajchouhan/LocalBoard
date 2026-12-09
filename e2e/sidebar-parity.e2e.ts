@@ -21,8 +21,13 @@ const LINEAR = {
 } as const;
 
 const nav = (page: Page) => page.getByRole("navigation", { name: "Main navigation" });
-const style = (locator: Locator, ...props: string[]) =>
-  locator.evaluate((el, props) => props.map((p) => getComputedStyle(el).getPropertyValue(p)), props);
+/** Computed values, numbers rounded to 3 places (WebKit prints lch(60.620998 …) for lch(60.621 …)). */
+const style = async (locator: Locator, ...props: string[]) =>
+  (await locator.evaluate((el, props) => props.map((p) => getComputedStyle(el).getPropertyValue(p)), props)).map((v) =>
+    v.replace(/\d+\.\d+/g, (n) => String(+(+n).toFixed(3))),
+  );
+/** WebKit, like Safari, doesn't Tab to buttons or focus them on click, so focus order and focus return are Chromium's. */
+const tabsToButtons = (browserName: string) => browserName !== "webkit";
 const box = async (locator: Locator) => {
   const b = await locator.boundingBox();
   if (!b) throw new Error("not laid out");
@@ -68,7 +73,8 @@ test("geometry: 12px inset, 28px rows 29px apart, first row at 61, header 16px b
   expect(await box(sidebar.getByRole("button", { name: "Workspace menu" }))).toMatchObject({ y: 16, height: 28 });
 });
 
-test("keyboard focus draws Linear's ring inside the row, one ring at a time", async ({ page, app }) => {
+test("keyboard focus draws Linear's ring inside the row, one ring at a time", async ({ page, app, browserName }) => {
+  test.skip(!tabsToButtons(browserName), "WebKit doesn't Tab to buttons");
   await page.emulateMedia({ colorScheme: "dark" });
   await app.seed();
   const sidebar = nav(page);
@@ -116,7 +122,7 @@ test("section header: hover fill, a caret that turns, a + shown on hover, Alt+cl
   await expect(sidebar.getByRole("button", { name: /^Collapse .* section$/ })).toHaveCount(0);
 });
 
-test("top bar: Search opens search pressed and Escape gives focus back; Create opens the composer", async ({ page, app }) => {
+test("top bar: Search opens search pressed and Escape gives focus back; Create opens the composer", async ({ page, app, browserName }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await app.seed();
   const search = nav(page).getByRole("button", { name: "Search" });
@@ -124,15 +130,15 @@ test("top bar: Search opens search pressed and Escape gives focus back; Create o
   await search.click();
   await expect(page.getByPlaceholder("Type a command or search…")).toBeFocused();
   await expect(search).toHaveAttribute("aria-pressed", "true");
-  await expect(search).toHaveCSS("background-color", LINEAR.dark.pressed);
+  await expect.poll(async () => (await style(search, "background-color"))[0]).toBe(LINEAR.dark.pressed);
   await page.keyboard.press("Escape");
-  await expect(search).toBeFocused();
+  if (tabsToButtons(browserName)) await expect(search).toBeFocused();
   await expect(search).toHaveAttribute("aria-pressed", "false");
   await nav(page).getByRole("button", { name: "Create new issue" }).click();
   await expect(page.getByRole("dialog", { name: /issue/i })).toBeVisible();
 });
 
-test("a space row shows its … on hover, which opens the space menu with Favorite ⌥F", async ({ page, app }) => {
+test("a space row shows its … on hover, which opens the space menu with Favorite ⌥F", async ({ page, app, browserName }) => {
   await app.seed();
   const row = nav(page).locator(".sidebar-row").filter({ has: page.getByRole("link", { name: "Browser audit" }) });
   const more = row.getByRole("button", { name: "Space menu" });
@@ -142,10 +148,10 @@ test("a space row shows its … on hover, which opens the space menu with Favori
   await expect(more).toHaveCSS("opacity", "1");
   await more.click();
   const menu = page.getByRole("menu");
-  await expect(menu.getByRole("menuitem", { name: "Favorite" })).toContainText("F");
+  await expect(menu.getByRole("menuitem", { name: "Favorite" }).locator("kbd")).toHaveText([/⌥|Alt/, "F"]);
   await page.keyboard.press("Escape");
   await expect(menu).toHaveCount(0);
-  await expect(more).toBeFocused();
+  if (tabsToButtons(browserName)) await expect(more).toBeFocused();
 });
 
 test("collapse slides the sidebar out, the left edge floats it in, Escape and ⌘\\ close it", async ({ page, app }) => {
@@ -189,7 +195,7 @@ test("the resize handle drags the width within 192..330, keeps it after reload, 
   await page.mouse.down();
   await page.mouse.move(x + 200, y, { steps: 8 });
   await page.mouse.up();
-  expect(await width()).toBe(330);
+  await expect.poll(width).toBe(330);
   await page.reload();
   await expect.poll(width).toBe(330);
   const again = await handle.boundingBox();

@@ -152,6 +152,23 @@ test("menus from the sidebar draw Linear's thinPixel lch(25.68) ring, submenus t
     expect(await style(ring, "border-top-width", "border-top-color", "background-color")).toEqual([thin, "lch(25.68 1.93 272)", "lch(12.72 0.85 272)"]);
 });
 
+test("a section header's right-click lists Members, Spaces and Customize sidebar…, as Linear's Members, Teams", async ({ page, app }) => {
+  await app.seed();
+  await nav(page).getByRole("button", { name: /your spaces section/i }).click({ button: "right" });
+  const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: /^Members/ }) });
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Members/, /^Spaces/, /^Customize sidebar…/]);
+  await menu.getByRole("menuitem", { name: /^Spaces/ }).click();
+  await expect(menu).toHaveCount(0);
+  // One step past: the space picker lists the fixture's space and opens it.
+  await page.getByRole("dialog", { name: "Open space" }).getByRole("menuitem", { name: "Browser audit" }).click();
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await nav(page).getByRole("button", { name: /your spaces section/i }).click({ button: "right" });
+  await menu.getByRole("menuitem", { name: /^Members/ }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("light: Search stays pressed in Linear's light fill while search is open", async ({ page, app }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await app.seed();

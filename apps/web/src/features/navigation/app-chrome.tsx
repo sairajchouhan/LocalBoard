@@ -439,6 +439,11 @@ const sidebarMoreEntries = (prefs: SidebarPrefs) =>
     prefs,
     { inbox: () => runShortcut("inbox"), myIssues: openMyIssues, epics: openEpics },
     { inbox: hotkeyOf("inbox"), myIssues: hotkeyOf("mine"), epics: hotkeyOf("epics") },
+    // Linear's Members and Teams (`Jp.more_workspace`); a Jira space is Linear's team.
+    [
+      { name: "Members", icon: "user", shortcut: hotkeyOf("open-user"), run: () => runShortcut("open-user") },
+      { name: "Spaces", icon: "board", shortcut: hotkeyOf("team-open"), run: () => runShortcut("team-open") },
+    ],
   );
 
 /** Linear's sidebar "More" (`Jp.more_workspace`): shown while an item is set to "Don't show", it lists those items so they

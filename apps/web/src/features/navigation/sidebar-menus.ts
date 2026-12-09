@@ -160,11 +160,13 @@ export function moreEntries(
   prefs: SidebarPrefs,
   open: Record<SidebarItem, () => void>,
   shortcut: Record<SidebarItem, ActionEntry["shortcut"]>,
+  /** Linear's Members and Teams rows: ours open the people and space pickers. */
+  directory: ActionEntry[] = [],
 ): ActionEntry[] {
   const hidden = prefs.order
     .filter((item) => prefs[item] === "MoreMenu")
     .map((item): ActionEntry => ({ name: ITEM[item].name, icon: ITEM[item].icon, shortcut: shortcut[item], run: open[item] }));
-  return joinGroups(hidden, [customizeSidebar]);
+  return joinGroups([...hidden, ...directory], [customizeSidebar]);
 }
 
 export const boardURL = (board: Pick<Board, "id">) =>

@@ -25,6 +25,7 @@ import { navigate, ui, openSavedView } from "./app-navigation";
 import { openSettings } from "./preferences";
 import { ActionMenu, ContextMenu } from "../../components/action-menu";
 import { ProfileSwitcher } from "./profile-switcher";
+import { SidebarUpdate } from "./sidebar-update";
 import { profileKey } from "../../lib/profile";
 import {
   SIDEBAR_PREFS,
@@ -255,6 +256,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         </SectionDisclosure>
         <ViewFavorites expanded={expanded("favorites")} onToggle={() => toggle("favorites")} />
         <div className="mt-auto flex flex-col gap-1">
+          <SidebarUpdate />
           <Button
             variant="muted"
             id="help-menu"

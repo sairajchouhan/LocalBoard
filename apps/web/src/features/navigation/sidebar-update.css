@@ -1,0 +1,93 @@
+/* Tailwind's layer order, stated before this file's own layer: Bun's dev server may load this stylesheet first. */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* The sidebar's update pill: the Help row's height, a capsule like T3 Code's, the download filling it left to right. */
+  .sidebar-update {
+    --progress: 0%;
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    overflow: hidden;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--fg);
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 150ms;
+  }
+  .sidebar-update:hover:not(:disabled) {
+    background: var(--sidebar-hover);
+  }
+  .sidebar-update:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  .sidebar-update:disabled {
+    cursor: default;
+  }
+  .sidebar-update::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 0;
+    background: color-mix(in lch, var(--accent) 22%, transparent);
+    transition: width 300ms ease-out;
+  }
+  .sidebar-update[data-step="downloading"]::before {
+    width: var(--progress);
+  }
+  .sidebar-update[data-step="ready"],
+  .sidebar-update[data-step="available"] {
+    border-color: color-mix(in lch, var(--accent) 45%, var(--line));
+  }
+  .sidebar-update[data-step="ready"]::before {
+    width: 100%;
+  }
+  .sidebar-update[data-step="installing"]::before {
+    width: 40%;
+    animation: sidebar-update-sweep 1.2s ease-in-out infinite alternate;
+  }
+  .sidebar-update[data-step="failed"] {
+    border-color: color-mix(in lch, var(--red-base) 45%, var(--line));
+  }
+  .sidebar-update[data-step="failed"] > svg {
+    color: var(--red-base);
+  }
+  .sidebar-update > svg {
+    color: var(--fg-2);
+  }
+  .sidebar-update-label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-variant-numeric: tabular-nums;
+  }
+  .sidebar-update-detail {
+    flex-shrink: 0;
+    color: var(--fg-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .sidebar-update[data-step="failed"] .sidebar-update-detail {
+    color: var(--fg-2);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @keyframes sidebar-update-sweep {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(250%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sidebar-update::before { transition: none; }
+    .sidebar-update[data-step="installing"]::before { animation: none; width: 100%; opacity: 0.5; }
+  }
+}

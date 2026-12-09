@@ -7,12 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag to build and publish (e.g. v0.1.4)"
+        description: "Release tag to build and publish (e.g. v0.2.0)"
         required: true
         type: string
 
 permissions:
   contents: write
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
   build-cli:
@@ -21,9 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # localboard-darwin-arm64 comes from the desktop job: it is the signed sidecar inside LocalBoard.app.
         include:
-          - asset: localboard-darwin-arm64
-            target: bun-darwin-arm64
           - asset: localboard-darwin-x64
             target: bun-darwin-x64
           - asset: localboard-linux-x64
@@ -32,25 +34,71 @@ jobs:
             target: bun-linux-arm64
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
       - name: Compile standalone binary
         run: |
-          bun scripts/build-binary.ts --target "${{ matrix.target }}" --out "dist/release/localboard"
+          bun scripts/build-binary.ts --target "${{ matrix.target }}" --out "dist/release/localboard" --version "${TAG#v}"
           chmod +x dist/release/localboard
           tar -czf "dist/release/${{ matrix.asset }}.tar.gz" -C dist/release localboard
-          ls -lh "dist/release/localboard" "dist/release/${{ matrix.asset }}.tar.gz"
+          ls -lh "dist/release/${{ matrix.asset }}.tar.gz"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.asset }}
           path: dist/release/${{ matrix.asset }}.tar.gz
 
-  publish-cli:
-    name: Publish CLI release & checksums
-    needs: build-cli
-    runs-on: ubuntu-latest
+  build-desktop:
+    name: Build desktop (macOS arm64)
+    runs-on: macos-14
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Check the tag matches package.json
+        run: |
+          version=$(bun -e 'console.log(require("./package.json").version)')
+          [ "v$version" = "$TAG" ] || { echo "Tag $TAG does not match package.json version $version"; exit 1; }
+      - name: Import the self-signed signing identity into a temporary keychain
+        env:
+          CERT_P12: ${{ secrets.LOCALBOARD_MAC_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.LOCALBOARD_MAC_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/localboard-signing.keychain-db"
+          keychain_password=$(openssl rand -hex 16)
+          echo "$CERT_P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$keychain_password" "$keychain"
+          security set-keychain-settings "$keychain"
+          security unlock-keychain -p "$keychain_password" "$keychain"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_password" "$keychain"
+          rm "$RUNNER_TEMP/signing.p12"
+          identity=$(security find-identity -p codesigning "$keychain" | grep -oE '[0-9A-F]{40}' | head -1)
+          [ -n "$identity" ] || { echo "No signing identity in the keychain"; exit 1; }
+          echo "LOCALBOARD_MAC_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "LOCALBOARD_MAC_SIGN_KEYCHAIN=$keychain" >> "$GITHUB_ENV"
+      - name: Build, sign and stage the desktop release
+        run: bun run stage:release --version "${TAG#v}" --out dist/stage
+      - name: Verify the staged release
+        run: bun run stage:release --verify dist/stage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: |
+            dist/stage/*.dmg
+            dist/stage/*.zip
+            dist/stage/*.blockmap
+            dist/stage/*.yml
+            dist/stage/localboard-darwin-arm64.tar.gz
+
+  publish:
+    name: Publish release & checksums
+    needs: [build-cli, build-desktop]
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/download-artifact@v4
         with:
           path: release-assets
@@ -58,19 +106,19 @@ jobs:
       - name: Generate SHA-256 checksums
         working-directory: release-assets
         run: |
-          sha256sum localboard-*.tar.gz > SHA256SUMS
-          # install.sh and `localboard update` read SHA256SUMS; older installers read checksums.txt.
+          sha256sum *.tar.gz *.dmg *.zip | sort -k2 > SHA256SUMS
+          # The installer and the in-app updater read SHA256SUMS; older installers read checksums.txt.
           cp SHA256SUMS checksums.txt
           cat SHA256SUMS
-      - name: Create or update GitHub Release
+          ls -lh
+      - name: Create or update the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/* --clobber
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" release-assets/* \
+            gh release create "$TAG" release-assets/* -R "$GITHUB_REPOSITORY" \
               --title "LocalBoard $TAG" \
               --generate-notes
           fi

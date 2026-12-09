@@ -74,12 +74,9 @@ The installer also sets up a background service (a macOS LaunchAgent) that start
 
 ### Desktop app
 
-The desktop app opens the same server in its own window, so the browser and the app always show the same data. There is no published DMG yet; build one from a checkout:
+The desktop app opens the same server in its own window, so the browser and the app always show the same data. Download `LocalBoard-<version>-arm64.dmg` from the [latest release](https://github.com/sairajchouhan/LocalBoard/releases/latest) (Apple silicon) and drag LocalBoard into Applications. The app is self-signed, not notarized: the first time you open it, macOS blocks it; open **System Settings → Privacy & Security** and click **Open Anyway**. Later versions install themselves from inside the app.
 
-```sh
-bun install
-bun run dist:desktop          # writes LocalBoard.app and a DMG to apps/desktop/release/
-```
+To build it from a checkout instead: `bun install && bun run dist:desktop` (writes LocalBoard.app and a DMG to `apps/desktop/release/`).
 
 On first launch it sets up the same background service and adds a `localboard` command unless you already have one. Closing the window leaves the server running for your browser tabs.
 

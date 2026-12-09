@@ -74,11 +74,6 @@ type Context = {
   now: number;
 };
 
-function needsAttention(note: Push["note"]): boolean {
-  return note.kind === "mentioned" || note.kind === "assigned" ||
-    /\b(?:replied to (?:you|your (?:comment|thread))|shared .+ with you|requested your (?:access|approval)|SLA (?:breached|breach))\b/i.test(note.message);
-}
-
 /**
  * The notifications to push from a fresh feed: each one this tab hasn't seen before that is still unread (in Jira and
  * here), isn't hidden here (deleted or snoozed), isn't yours, and whose category is on. "Only deliver priority
@@ -101,8 +96,7 @@ export function newPushes(items: InboxItem[], ctx: Context): Push[] {
           !known.has(n.id) &&
           !!n.actor?.name &&
           n.actor.name !== ctx.me &&
-          pushCategoryOn(settings, PUSH_CATEGORY[n.kind]) &&
-          (settings.categories[PUSH_CATEGORY[n.kind]] === true || needsAttention(n)),
+          pushCategoryOn(settings, PUSH_CATEGORY[n.kind]),
       )
       .map((note) => ({ item, note }));
   });

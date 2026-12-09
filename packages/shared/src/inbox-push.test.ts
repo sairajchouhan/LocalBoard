@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { parsePushTarget, PUSH_TARGET_PARAM, pushTargetOf } from "./inbox-push";
+import type { InboxItem } from "./inbox-model";
+import { DEFAULT_PUSH, newPushes, parsePushTarget, PUSH_TARGET_PARAM, pushTargetOf } from "./inbox-push";
 
 test("a push target carries the exact issue, comment and page the click was shown for", () => {
   const target = pushTargetOf({
@@ -57,4 +58,24 @@ test("a malformed or incomplete target is refused rather than opening somewhere 
     id: "n-1",
     key: "TEST-1",
   });
+});
+
+test("a new comment or status change pushes under the default settings, as the settings show them on", () => {
+  const note = (id: string, kind: "comment" | "status" | "reaction", message: string) =>
+    ({ id, head: id, key: "TEST-1", kind, unread: true, actor: { name: "Ada Example" }, message }) as unknown as InboxItem;
+  const items = [
+    note("n-1", "comment", "Ada Example commented on TEST-1"),
+    note("n-2", "status", "Ada Example changed the status of TEST-1"),
+    note("n-3", "reaction", "Ada Example reacted to your comment"),
+  ];
+  const pushes = newPushes(items, {
+    settings: { ...DEFAULT_PUSH, enabled: true },
+    known: new Set(),
+    local: {},
+    priorityInbox: false,
+    me: "Me Example",
+    now: 0,
+  });
+  // Reactions are off by default, as in Linear.
+  expect(pushes.map((push) => push.note.id)).toEqual(["n-1", "n-2"]);
 });

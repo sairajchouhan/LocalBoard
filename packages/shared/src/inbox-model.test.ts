@@ -759,7 +759,7 @@ group("a delivered reminder's row", () => {
     expect(newPushes([row], ctx)).toEqual([]);
     expect(newPushes([item({ kind: "mentioned", actor: { name: "Ada" } })], ctx)).toHaveLength(1);
     expect(newPushes([item({ kind: "mentioned", actor: { name: "Me" } })], ctx)).toEqual([]);
-    expect(newPushes([item({ kind: "comment", actor: { name: "Ada" }, message: "Ada commented on an issue" })], ctx)).toEqual([]);
+    expect(newPushes([item({ kind: "comment", actor: { name: "Ada" }, message: "Ada commented on an issue" })], ctx)).toHaveLength(1);
     expect(pushCategoryOn(DEFAULT_PUSH, "reminders")).toBe(true);
   });
 });

@@ -171,6 +171,9 @@ const PATHS = {
   crop: "M5 1v10h10M1 5h10v10",
   link: "M6 10l4-4M5 7 3 9a3 3 0 0 0 4 4l2-2M7 5l2-2a3 3 0 0 1 4 4l-2 2",
   chevron: "m6 4 4 4-4 4",
+  // The macOS window's Go back / Go forward (title-bar.tsx).
+  back: "M13 8H3M7 4 3 8l4 4",
+  forward: "M3 8h10M9 4l4 4-4 4",
   inbox:
     "M2 9.5 3.6 3.6A1.5 1.5 0 0 1 5 2.5h6a1.5 1.5 0 0 1 1.4 1.1L14 9.5v3a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1zM2 9.5h3.5l1 1.5h3l1-1.5H14",
   at: "M10.5 8a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M10.5 8v1a2 2 0 0 0 4 0V8a6.5 6.5 0 1 0-2.5 5.1",

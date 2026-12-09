@@ -26,6 +26,8 @@ import { openSettings } from "./preferences";
 import { ActionMenu, ContextMenu } from "../../components/action-menu";
 import { ProfileSwitcher } from "./profile-switcher";
 import { SidebarUpdate } from "./sidebar-update";
+import { TitleBarRow } from "./title-bar";
+import { macTitleBar } from "../../lib/desktop";
 import { profileKey } from "../../lib/profile";
 import {
   SIDEBAR_PREFS,
@@ -164,6 +166,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         data-sidebar-peek={peek || undefined}
         className={`sidebar-scroller flex w-[244px] shrink-0 flex-col gap-px overflow-y-auto p-2 font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
       >
+        {macTitleBar && !peek && <TitleBarRow />}
         <div className="mb-1 flex h-11 items-center text-fg">
           <ProfileSwitcher mark={<NotchMark />} className="max-w-full gap-2 px-2" />
         </div>

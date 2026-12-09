@@ -244,6 +244,8 @@ function activate() {
   else if (backend) createWindow();
 }
 
+const TRAFFIC_LIGHTS = { x: 18, y: 23 };
+
 function createWindow(): BrowserWindow {
   const saved = windowState.read();
   const bounds = initialBounds(saved.bounds, displays());
@@ -253,6 +255,9 @@ function createWindow(): BrowserWindow {
     minHeight: MIN_WINDOW_SIZE.height,
     show: false,
     title: "LocalBoard",
+    // Linear's macOS window: no title bar; the traffic lights sit in the sidebar's first row, 8px down and 44px tall
+    // (apps/web/src/features/navigation/title-bar.css).
+    ...(process.platform === "darwin" ? { titleBarStyle: "hidden" as const, trafficLightPosition: TRAFFIC_LIGHTS } : {}),
     webPreferences: {
       preload: join(shellDir(), "preload.cjs"),
       contextIsolation: true,

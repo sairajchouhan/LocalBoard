@@ -1,0 +1,28 @@
+/* Tailwind's layer order, stated before this file's own layer: Bun's dev server may load this stylesheet first. */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* Linear's mac desktop navigation row (`Dcr`): 44px, level with the page header, buttons 4px apart, 4px from the right
+     (the sidebar's 8px padding makes Linear's 12px). The traffic lights are the window's own, placed by the shell. */
+  .title-bar-row {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px;
+    height: 44px;
+    padding-right: 4px;
+    -webkit-app-region: drag;
+  }
+  /* The rest of the window drags from the page header; anything clickable in either keeps its clicks. */
+  :root[data-title-bar="mac"] [data-page-header] {
+    -webkit-app-region: drag;
+  }
+  :root[data-title-bar="mac"] :is(.title-bar-row, [data-page-header]) :is(button, a, input, select, textarea, [role="button"], [role="link"], [tabindex]) {
+    -webkit-app-region: no-drag;
+  }
+  /* A hidden sidebar leaves the traffic lights over the page header: its first control starts past them. */
+  :root[data-title-bar="mac"] [data-sidebar-toggle] {
+    margin-left: 64px;
+  }
+}

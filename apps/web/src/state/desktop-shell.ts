@@ -1,7 +1,7 @@
 /** What the desktop shell asks of the page: open an OS link's route here, finish local saves before it quits, and show
  *  the app's update offer. */
 import { isAppRoutePath } from "@localboard/contracts/desktop-bridge";
-import { desktopBridge } from "../lib/desktop";
+import { desktopBridge, macTitleBar } from "../lib/desktop";
 import { defaultProfileId, profileId, profileOf } from "../lib/profile";
 import { router } from "../features/navigation/app-navigation";
 import { flushLocalChanges, queueSave } from "./local-database";
@@ -13,6 +13,7 @@ export function startDesktopShell() {
   const bridge = desktopBridge;
   if (!bridge || started) return;
   started = true;
+  if (macTitleBar) document.documentElement.dataset.titleBar = "mac";
   bridge.onFlush(async () => {
     queueSave();
     await flushLocalChanges();

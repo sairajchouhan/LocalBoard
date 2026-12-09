@@ -62,6 +62,7 @@ export function SidebarToggle() {
       size="small"
       onClick={() => runShortcut("sidebar")}
       onMouseEnter={hidden ? () => wide() && set({ sidebarPeek: true }) : undefined}
+      data-sidebar-toggle={hidden || undefined}
       className={`mr-1 ${hidden ? "" : "md:hidden"}`}
     >
       <Icon name="side" />

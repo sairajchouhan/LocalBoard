@@ -1,4 +1,5 @@
 import { expect, test } from "./app";
+import { fakeMacShell } from "./desktop-shell";
 
 test("Settings › About checks for updates on demand, then installs the one it finds", async ({ page, app }) => {
   await app.seed();
@@ -45,30 +46,11 @@ test("the sidebar's update pill installs the update the server found", async ({ 
 });
 
 test("the desktop pill downloads with a filling bar, then restarts to update", async ({ page, app }) => {
-  // A fake Electron shell: it records the pill's calls, and the test drives its updater state.
-  await page.addInitScript(() => {
-    const base = {
-      enabled: true, status: "available", currentVersion: "1.0.0", availableVersion: "1.1.0", downloadedVersion: null,
-      downloadPercent: null, checkedAt: null, message: null, errorContext: null, canRetry: false, notAppliedVersion: null, userCheck: 0,
-    };
-    const shell = window as unknown as { calls: string[]; pushUpdate: (change: object) => void; desktopBridge: object };
-    let listener = (_state: object) => {};
-    let state = base;
-    shell.calls = [];
-    shell.pushUpdate = (change) => listener((state = { ...state, ...change }));
-    const act = (name: string) => async () => (shell.calls.push(name), { accepted: true, completed: false, state });
-    shell.desktopBridge = {
-      serverInfo: async () => ({}), setBadgeCount: async () => {}, openExternal: async () => true, focusWindow: async () => {},
-      onOpenRoute: () => () => {}, onFlush: () => () => {},
-      updateState: async () => state,
-      onUpdateState: (next: (state: object) => void) => ((listener = next), () => {}),
-      checkForUpdate: act("check"), downloadUpdate: act("download"), installUpdate: act("install"),
-    };
-  });
+  const shell = await fakeMacShell(page);
   await app.seed();
   const pill = page.locator(".sidebar-update");
-  const push = (change: object) => page.evaluate((change) => (window as unknown as { pushUpdate: (c: object) => void }).pushUpdate(change), change);
-  const calls = () => page.evaluate(() => (window as unknown as { calls: string[] }).calls);
+  const push = shell.pushUpdate;
+  const calls = shell.calls;
 
   await expect(pill).toHaveText(/Update available\s*1\.1\.0/);
   await pill.click();

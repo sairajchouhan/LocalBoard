@@ -14,7 +14,7 @@ import { realpathSync, statSync } from "node:fs";
 import { relative, resolve, sep } from "node:path";
 
 /** The installed LocalBoard's port window, the user's 6000, and T3's default (often taken by other dev servers). */
-const RESERVED_PORTS = new Set([6000, 3000, ...Array.from({ length: 10 }, (_, i) => 4747 + i)]);
+const RESERVED_PORTS = new Set([6000, 3000, 4800, ...Array.from({ length: 10 }, (_, i) => 4747 + i)]);
 
 export type MockUpdateRequest = { path: string; status: number; range?: string };
 
@@ -55,7 +55,7 @@ function byteRange(header: string | null, size: number): { start: number; end: n
 export function startMockUpdateServer(options: { root: string; port?: number; log?: (request: MockUpdateRequest) => void }) {
   const rootRealPath = realpathSync(resolve(options.root));
   const port = options.port ?? 0;
-  if (RESERVED_PORTS.has(port)) throw new Error(`Port ${port} is reserved (4747–4756, 6000, 3000); pick another or 0.`);
+  if (RESERVED_PORTS.has(port)) throw new Error(`Port ${port} is reserved (4747–4756, 4800, 6000, 3000); pick another or 0.`);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,

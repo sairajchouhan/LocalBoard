@@ -13,7 +13,7 @@ We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match 
 This app is a Linear clone on Jira Cloud. Never guess Linear's layout, styling, focus, or keyboard behavior from code alone:
 
 1. **Check live Linear first (mandatory before UI, keyboard, focus, or interaction edits):** Use Browse MCP against the user's personal Linear workspace (`raj-chrome`, `https://linear.app/sairajchouhan`) to observe exact interactive behavior, focus chain, Escape rules, and transitions, and check `.raj/linear-bundle/` (when present locally) for exact CSS tokens, timings, and wording.
-2. **Drive `:4747` visually before finishing (mandatory after UI, keyboard, focus, or interaction edits):** Rebuild and restart `:4747`, then open it via Browse MCP (read-only on default Contentstack, or writable on `/p/personal` per `verify-better-jira`), run through the changed flow end-to-end, and verify both visual output and DOM/focus invariants. Always close any tab you opened when done.
+2. **Drive the dev server `:4800` visually before finishing (mandatory after UI, keyboard, focus, or interaction edits):** Rebuild and restart `:4800`, then open it via Browse MCP (read-only on default Contentstack, or writable on `/p/personal` per `verify-better-jira`), run through the changed flow end-to-end, and verify both visual output and DOM/focus invariants. Always close any tab you opened when done.
 3. **Test one step past every transition & assert negative invariants:** Never stop an E2E test right at the state transition you changed (e.g. `Escape` restoring focus). Exercise the *next* user action (`j` → `Enter`) and assert uniqueness invariants (e.g. `toHaveCount(1)` on `[data-selected='true']` and `[data-focus-visible='true']`, `0px` layout shift).
 
 ## Rule enforcement table
@@ -24,20 +24,21 @@ This app is a Linear clone on Jira Cloud. Never guess Linear's layout, styling, 
 | Single focus chain on Board & List (`j`/`k`/arrows, `Enter`, `Escape` never leave two focus rings) | `e2e/keyboard-journeys.e2e.ts` (CI Playwright suite) |
 | `⌘K` opens with 0px layout shift across Chromium & WebKit | `e2e/search-dialog-parity.e2e.ts` (CI Playwright suite) |
 | Sync & inbox protocol invariants (outbox, uploads, read/unread marks, offline recovery) | `bun run verify:models --prove-bugs` (TLA+/TLC in CI) |
-| Check live Linear (`raj-chrome`) before UI/keyboard/focus edits & verify visually on `:4747` before finishing | Mandatory workflow rule above (`AGENTS.md`, injected every turn) |
+| Check live Linear (`raj-chrome`) before UI/keyboard/focus edits & verify visually on `:4800` before finishing | Mandatory workflow rule above (`AGENTS.md`, injected every turn) |
 
 # Sites and servers
 
-- One app root holds the real data: settings, `user.db` and `workspaces` under `profiles/<id>/` in `~/Library/Application Support/LocalBoard`, and `cache.db` in `~/Library/Caches/LocalBoard` (XDG dirs on Linux). Jira tokens live in each profile's private `secrets/jira-credential.json` (0700 dir, 0600 file). `LOCALBOARD_HOME` is the only path override.
-- One server only: **127.0.0.1:4747**, started as `bun start "$HOME/Library/Application Support/LocalBoard"`. Its default workspace is "Contentstack", the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. Other workspaces (such as `personal`, the sandbox Jira, safe to write) live in the same server at `/p/<id>`, added from the workspace menu; never start another port for them.
-- `instances/<name>/` is the old dev layout, kept only as a backup and import source. `bun run import [--dry-run] [--from <dir>] [--name <label>]` copies it into the app root and never deletes the source.
-- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:4747` (e.g. via `.raj/restart-server.sh` when present). Never use port 6000.
-- After making code updates in the main session, automatically rebuild and restart `:4747` in Rex without asking the user to restart it.
+- **Prod is the user's installed LocalBoard: `127.0.0.1:4747`.** It is the released build, run by the background service (LaunchAgent `com.localboard.service`) and the desktop app, with the real app root (`~/Library/Application Support/LocalBoard` and `~/Library/Caches/LocalBoard`). The user does their real work there. Agents never open, drive, stop, restart, update or uninstall it, never touch its LaunchAgent, and never read its folders. New code reaches prod only through a published release.
+- **Dev is the source server: `127.0.0.1:4800`,** with its own data in `~/Library/Application Support/LocalBoard-dev` (`scripts/dev-home.ts`). The main session starts and restarts it with `.raj/restart-server.sh`, in the Rex window `localboard-dev`. Its default workspace is "Contentstack", the read-only work Jira: open and read it, but never edit, drag, create, or delete anything there. The `personal` workspace (the sandbox Jira, safe to write) lives at `/p/personal`; never start another port for it.
+- Jira tokens live in each profile's private `secrets/jira-credential.json` (0700 dir, 0600 file), in prod and dev alike. `LOCALBOARD_HOME` is the only path override.
+- `instances/<name>/` is the old dev layout, kept only as a backup and import source.
+- Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:4800`. Never use port 6000, and never bind 4747–4756 (prod and its fallbacks).
+- After making code updates in the main session, automatically rebuild and restart `:4800` in Rex without asking the user to restart it.
 - Never write to a work/production Jira site through any app instance, script, or tool. All write tests use a personal sandbox Jira or the disposable Playwright fixture (`scripts/fixture-server.ts`).
 
 # Safety
 
-- Never read, print, or commit `.env`, `.env.*`, `credentials.env`, `instances/`, the app root folders above, or Keychain values.
+- Never read, print, or commit `.env`, `.env.*`, `credentials.env`, `instances/`, the prod or dev app root folders above, or Keychain values.
 - Work Jira is strictly read-only for agents: never invoke any write or destructive Jira MCP tool against a work site.
 - Never commit real company or personal data. Fixtures copy only the shape, with made-up keys, names, and text.
 - Browser automation: use your own named session and close it when done; never touch the user's tabs.

@@ -2,7 +2,7 @@
  * Runs every issue description a running copy of the app holds through the editor, read-only, and lists what the editor gets
  * wrong: a node it supports shown as a preserved placeholder, and a description a save would change. Two documents Jira reads
  * the same (keys in another order, an empty `attrs`, plain text split across nodes) count as the same.
- *   bun scripts/scan-documents.ts [port]   (default 4747)
+ *   bun scripts/scan-documents.ts [port]   (default 4800, the dev server)
  * Prints issue keys and node types only, never their text.
  */
 import { fromEditorDocument, toEditorDocument } from "@localboard/web/features/editor/rich-document";
@@ -10,7 +10,7 @@ import { EDITOR_NODES } from "@localboard/web/features/editor/editor-shape";
 
 type Adf = { type: string; attrs?: Record<string, unknown>; content?: Adf[]; [key: string]: unknown };
 
-const port = process.argv[2] ?? "4747";
+const port = process.argv[2] ?? "4800";
 const keys: string[] = (await (await fetch(`http://127.0.0.1:${port}/api/issues`)).json()).map((i: { key: string }) => i.key);
 /** Each issue's Jira document, eight reads at a time; an issue the server can't read is counted, not scanned. */
 const descriptions = new Map<string, unknown>();

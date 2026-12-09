@@ -2,7 +2,7 @@
  *    bun scripts/personal-jira.ts get <path>                    read-only GET on its REST API, prints JSON
  *    bun scripts/personal-jira.ts serve <port> <cache> <dist>   builds this checkout to <dist> and runs it in production on the
  *                                                               personal sandbox instance, on <port> with its own <cache>
- *  Configure via the personal profile (or `REAL_JIRA_HOME` and optional `REAL_JIRA_SITE` pin).
+ *  Configure via the dev server's personal profile (or `REAL_JIRA_HOME` and optional `REAL_JIRA_SITE` pin).
  *  Credentials are read from the credential store into this process only: never printed, never exported.
  *  Runs under Node (Playwright) and Bun. */
 import { spawn } from "node:child_process";
@@ -11,11 +11,12 @@ import path from "node:path";
 import { resolveInstancePaths } from "@localboard/server/cli/env";
 import { jiraAuth, siteURL, type JiraAuth } from "@localboard/server/config";
 import { credentialProfileKey, readCredentials } from "@localboard/server/credentials";
+import { DEV_HOME } from "./dev-home";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
 export const PERSONAL = process.env.REAL_JIRA_HOME
   ? path.resolve(process.env.REAL_JIRA_HOME)
-  : resolveInstancePaths({ instance: "personal" }).instanceDir;
+  : resolveInstancePaths({ instance: "personal", home: DEV_HOME }).instanceDir;
 
 function readPersonalSettings(): Record<string, any> {
   const settingsPath = path.join(PERSONAL, "settings.json");
@@ -33,7 +34,7 @@ function resolveSandboxSite(): string {
 }
 
 export const SITE = resolveSandboxSite();
-const RESERVED_PORTS = new Set([4747, 3002, 3003, 6000]);
+const RESERVED_PORTS = new Set([4747, 4800, 3002, 3003, 6000]);
 
 /** The personal sandbox instance's site and credentials. Throws if `REAL_JIRA_SITE` is pinned and does not match. */
 export async function personalAuth(): Promise<JiraAuth> {

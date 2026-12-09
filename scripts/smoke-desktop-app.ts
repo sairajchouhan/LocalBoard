@@ -35,7 +35,7 @@ const { values } = parseArgs({
 const artifactsDir = resolve(values["artifacts-dir"] ?? join(repo, "apps", "desktop", "release", "launch-check"));
 
 /** The default port, its fallbacks and 6000 belong to the installed LocalBoard and the user. */
-const forbidden = (port: number) => port === 6000 || (port >= 4747 && port <= 4756);
+const forbidden = (port: number) => port === 6000 || port === 4800 || (port >= 4747 && port <= 4756);
 function isolatedPort(range: number): number {
   for (;;) {
     const probe = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });

@@ -55,6 +55,7 @@ export async function uninstallService(input: {
   if (input.deleteData) {
     const names = new Set(["profiles", "workspaces", "settings.json", "user.db", "cache.db", "secrets", "trips.jsonl", "listener.sqlite", "server-owner.sqlite"]);
     for (const root of new Set([input.appRoot, input.cacheRoot])) {
+      if (!existsSync(root)) continue;
       for (const name of readdirSync(root)) {
         if (names.has(name.replace(/-(?:wal|shm)$/, ""))) rmSync(join(root, name), { recursive: true, force: true });
       }

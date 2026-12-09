@@ -96,8 +96,14 @@ export async function quitDesktopApp(appRoot: string): Promise<void> {
   const userId = process.getuid!();
   const address = resolveDesktopActivationAddress({ appRoot, tempDir: tmpdir(), userId, platform: process.platform });
   if (!existsSync(address.address)) return;
-  const response = await sendRequest(address, userId, { version: DESKTOP_ACTIVATION_PROTOCOL_VERSION,
-    requestId: crypto.randomUUID(), type: "quit", appRootId: appRootIdentity(appRoot) });
+  let response: DesktopActivationResponse;
+  try {
+    response = await sendRequest(address, userId, { version: DESKTOP_ACTIVATION_PROTOCOL_VERSION,
+      requestId: crypto.randomUUID(), type: "quit", appRootId: appRootIdentity(appRoot) });
+  } catch (error) {
+    if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ECONNREFUSED")) return;
+    throw error;
+  }
   if (!response.ok) throw new Error(response.message);
   for (let i = 0; i < 200; i++) {
     if (!existsSync(address.address)) return;

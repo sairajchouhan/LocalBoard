@@ -48,5 +48,7 @@ test("both installers share an idempotent runtime, repairs preserve data, and un
     expect(existsSync(join(appRoot, "user.db"))).toBe(true);
     await uninstallService({ ...removal, deleteData: true });
     expect(existsSync(appRoot)).toBe(false);
+    await uninstallService({ ...removal, cacheRoot: join(root, "missing-cache"), deleteData: true });
+    expect(existsSync(appRoot)).toBe(false);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

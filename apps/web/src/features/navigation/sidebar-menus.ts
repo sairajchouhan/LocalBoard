@@ -57,6 +57,9 @@ export const SIDEBAR_PREFS: SidebarPrefs = {
 export const visibilityOptions = (item: SidebarItem): Visibility[] =>
   badged(item) ? ["Always", "WithNotifications"] : ["Always", "MoreMenu"];
 
+/** Linear's count badge: 99 at most, then 99+. */
+export const badgeCount = (count: number) => (count > 99 ? "99+" : String(count));
+
 /** The badge an item draws: its own style, or the sidebar's default. */
 export const badgeStyle = (prefs: SidebarPrefs): BadgeStyle | "None" =>
   prefs.badge === "Default" ? prefs.defaultBadge : prefs.badge;

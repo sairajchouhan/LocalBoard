@@ -34,6 +34,7 @@ import {
   SIDEBAR_ITEMS,
   SIDEBAR_PREFS,
   VISIBILITY,
+  badgeCount,
   badgeStyle,
   boardEntries,
   moreEntries,
@@ -243,7 +244,13 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
       )}
       {/* Linear's left-edge hover strip: with the sidebar collapsed, the pointer at the window's edge floats it in. */}
       {collapsed && !peek && (
-        <div aria-hidden="true" data-sidebar-edge className="sidebar-edge" onMouseEnter={() => set({ sidebarPeek: true })} />
+        <div
+          aria-hidden="true"
+          data-sidebar-edge
+          className="sidebar-edge"
+          // Only a pointer that moves floats it in: the strip coming back under a still pointer (after Escape) does not.
+          onPointerMove={(e) => (e.movementX || e.movementY) && set({ sidebarPeek: true })}
+        />
       )}
       <nav
         ref={nav}
@@ -808,9 +815,6 @@ const SideItem = ({ children, ...props }: Omit<ComponentProps<"button">, "classN
     {children}
   </button>
 );
-
-/** Linear's count badge: 99 at most, then 99+. */
-const badgeCount = (count: number) => (count > 99 ? "99+" : String(count));
 
 /** Linear's top-bar Search (`Q$n`): a round ghost button, pressed while search is open. Ours opens the search overlay, as / does. */
 function SearchButton() {

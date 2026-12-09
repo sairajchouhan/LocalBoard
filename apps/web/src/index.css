@@ -3909,6 +3909,11 @@ pre.code-block .cb-ex-col button {
     opacity: 0;
   }
 }
+.sidebar-panel .ui-sortable {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
 /* Linear's sidebar drag (dnd-kit in startup-root): the row moves in place as a .7 clone with no fill, its rows slide aside
    over 150ms ease, and the page shows the grabbing cursor. */
 .sidebar-panel .ui-sortable[data-dragging] .ui-sortable-item {

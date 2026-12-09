@@ -1,5 +1,5 @@
 import { fetchApi } from "../../lib/profile";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { filterAvailableBoards, type AvailableBoard } from "@localboard/shared/available-board";
 import type { SetupPrompt } from "../../state/store";
 import { Button } from "../../components/button";
@@ -31,6 +31,10 @@ function SetupMark() {
 }
 
 /** First-run browser onboarding: validates Jira credentials, lets the user pick their spaces & write mode, and hot-starts the mirror. */
+/** Setup finished in another window or tab (or an earlier request): the server answers setup calls with 409. */
+const finishedElsewhere = (response: Response, body: { alreadyConfigured?: boolean }) =>
+  response.status === 409 && body.alreadyConfigured === true;
+
 export function SetupWizard({
   initial,
   onComplete,
@@ -53,6 +57,39 @@ export function SetupWizard({
   const [remoteResult, setRemoteResult] = useState<{ query: string; boards: AvailableBoard[] } | null>(null);
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState("");
+
+  // Another window or tab may finish setup while this one is open: move on as soon as the server says so.
+  const finishing = useRef(false);
+  const finish = useCallback(async () => {
+    if (finishing.current) return;
+    finishing.current = true;
+    try {
+      await onComplete();
+    } catch (error) {
+      finishing.current = false;
+      throw error;
+    }
+  }, [onComplete]);
+  useEffect(() => {
+    if (launching) return;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      fetchApi("/api/setup/status", { cache: "no-store" })
+        .then((response) => (response.ok ? (response.json() as Promise<{ needsSetup?: boolean }>) : null))
+        .then((status) => {
+          if (status && status.needsSetup === false) void finish();
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(check, 3000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [launching, finish]);
 
   const trimmedQuery = query.trim();
   const looksLikeUrl = BOARD_URL_RE.test(trimmedQuery);
@@ -111,7 +148,8 @@ export function SetupWizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ site, email, token }),
       });
-      const body = (await response.json().catch(() => ({}))) as Partial<ConnectedState> & { error?: string };
+      const body = (await response.json().catch(() => ({}))) as Partial<ConnectedState> & { error?: string; alreadyConfigured?: boolean };
+      if (finishedElsewhere(response, body)) return void (await finish());
       if (!response.ok || !body.site || !body.user || !Array.isArray(body.boards)) {
         throw new Error(body.error ?? "Could not connect to Jira.");
       }
@@ -151,11 +189,11 @@ export function SetupWizard({
           writes,
         }),
       });
-      const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-      if (!response.ok || !body.ok) {
+      const body = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string; alreadyConfigured?: boolean };
+      if (!finishedElsewhere(response, body) && (!response.ok || !body.ok)) {
         throw new Error(body.error ?? "Could not save setup.");
       }
-      await onComplete();
+      await finish();
     } catch (err) {
       setLaunchError(err instanceof Error ? err.message : String(err));
       setLaunching(false);

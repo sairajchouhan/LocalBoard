@@ -1791,7 +1791,12 @@ async function handle(req: Request) {
     requests.push({ method: req.method, path, status: id ? 200 : 404 });
     return id ? Response.json({ id }) : Response.json({ error: "No such upload" }, { status: 404 });
   }
-  // Setup-mode endpoints for Playwright E2E of the in-browser Setup Wizard.
+  // Setup-mode endpoints for Playwright E2E of the in-browser Setup Wizard. Once set up, like the real server, setup calls
+  // answer "already set up" so a setup screen left open elsewhere moves on.
+  if (path === "/api/setup/status" && req.method === "GET") return Response.json({ needsSetup });
+  if (!needsSetup && path.startsWith("/api/setup/")) {
+    return Response.json({ alreadyConfigured: true, error: "LocalBoard is already set up." }, { status: 409 });
+  }
   if (path === "/api/setup/connect" && req.method === "POST") {
     const body = (await req.json().catch(() => ({}))) as { site?: string; email?: string; token?: string };
     const site = (body.site ?? "").trim();

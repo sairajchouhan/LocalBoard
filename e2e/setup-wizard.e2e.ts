@@ -43,3 +43,55 @@ test("unconfigured server opens Setup Wizard, validates Jira credentials, picks 
   ).toBeVisible();
   await expect(page.getByRole("contentinfo")).toContainText("Edits write to Jira");
 });
+
+test("a setup screen left open in a second tab moves on once setup finishes in the first, with no error", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ needsSetup: true });
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await expect(second.getByText("Connect your Jira Cloud account to get started.")).toBeVisible();
+
+  // Both tabs reach the space picker; the first one launches.
+  for (const tab of [page, second]) {
+    await tab.getByLabel("Jira site").fill("example.atlassian.net");
+    await tab.getByLabel("Atlassian email").fill("dev@example.com");
+    await tab.getByLabel("Jira API token").fill("good-token");
+    await tab.getByRole("button", { name: "Continue" }).click();
+    await tab.getByRole("listbox", { name: "Jira spaces" }).getByRole("option", { name: /Second board/i }).click();
+  }
+  await page.getByRole("button", { name: "Launch LocalBoard" }).click();
+  await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
+
+  // The stale tab's Launch lands on the board instead of a raw 404 error.
+  await second.getByRole("button", { name: "Launch LocalBoard" }).click();
+  await expect(second.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
+  await expect(second.getByRole("alert")).toHaveCount(0);
+  // One step past: the board works (the sidebar lists the chosen space).
+  await expect(
+    second.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Second board" }),
+  ).toBeVisible();
+  await second.close();
+});
+
+test("an idle setup screen in another tab leaves setup by itself when setup finishes elsewhere", async ({ page, app }) => {
+  await app.seed({ needsSetup: true });
+  const second = await page.context().newPage();
+  await second.goto(page.url());
+  await expect(second.getByText("Connect your Jira Cloud account to get started.")).toBeVisible();
+
+  await page.getByLabel("Jira site").fill("example.atlassian.net");
+  await page.getByLabel("Atlassian email").fill("dev@example.com");
+  await page.getByLabel("Jira API token").fill("good-token");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("listbox", { name: "Jira spaces" }).getByRole("option", { name: /Second board/i }).click();
+  await page.getByRole("button", { name: "Launch LocalBoard" }).click();
+  await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
+
+  // Untouched, the second tab notices within its next status check.
+  await second.bringToFront();
+  await expect(second.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible({ timeout: 10_000 });
+  await expect(second.getByText("Connect your Jira Cloud account to get started.")).toHaveCount(0);
+  await second.close();
+});

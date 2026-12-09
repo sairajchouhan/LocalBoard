@@ -264,6 +264,11 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
         }),
     ),
     "/*": deps.index,
+    // A setup screen left open in another window or tab learns that setup already finished, instead of a 404.
+    "/api/setup/status": localOnly(() => Response.json({ needsSetup: false }, { headers: { "Cache-Control": "no-store" } })),
+    "/api/setup/*": localOnly(() =>
+      Response.json({ alreadyConfigured: true, error: "LocalBoard is already set up." }, { status: 409 }),
+    ),
     "/api/views": localOnly(async (req: Request) =>
       deps.views.handle(req, (await deps.clientInfo()).namespace),
     ),

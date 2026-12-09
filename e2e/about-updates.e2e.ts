@@ -22,8 +22,28 @@ test("Settings › About checks for updates on demand, then installs the one it 
   await settings.getByRole("button", { name: "Update", exact: true }).click();
   await expect(settings.getByText("Installing. LocalBoard reconnects on its own.")).toBeVisible();
   await expect(settings.getByRole("button", { name: "Updating…" })).toBeDisabled();
-  // The browser app has no desktop updater.
+  // One updater row, never a second one for the desktop app.
+  await expect(settings.locator(".settings-row")).toHaveCount(1);
+});
+
+test("in the desktop app, About shows one LocalBoard row: the desktop app's own update", async ({ page, app }) => {
+  const shell = await fakeMacShell(page);
+  await app.seed();
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  const settings = page.getByRole("dialog", { name: "Preferences" });
+  await settings.getByRole("button", { name: "About" }).click();
+  const rows = settings.locator(".settings-row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("LocalBoard 1.0.0");
+  await expect(rows).toContainText("Version 1.1.0 is available.");
   await expect(settings.getByText("Desktop app")).toHaveCount(0);
+
+  // One step on: its button is the desktop updater's download, not the server's install.
+  await rows.getByRole("button", { name: "Download" }).click();
+  expect(await shell.calls()).toEqual(["download"]);
+  await expect(rows).toHaveCount(1);
 });
 
 test("the sidebar's update pill installs the update the server found", async ({ page, app }) => {

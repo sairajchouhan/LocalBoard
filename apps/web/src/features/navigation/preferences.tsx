@@ -208,10 +208,16 @@ function ServerUpdateRow() {
   );
 }
 
+/** LocalBoard's one updater, chosen as the sidebar pill chooses it (update-pill.ts): the desktop app updates itself and
+ *  installs the server it carries, so where it can update, it is the only row; elsewhere the server updates itself. */
+function UpdatesRow() {
+  const desktop = useDesktopUpdate();
+  return desktop?.enabled ? <DesktopUpdateRow update={desktop} /> : <ServerUpdateRow />;
+}
+
 /** The desktop app itself (electron-updater, apps/desktop/src/updates.ts): check, download, then restart to install. */
-function DesktopUpdateRow() {
-  const update = useDesktopUpdate();
-  if (!desktopBridge || !update) return null;
+function DesktopUpdateRow({ update }: { update: NonNullable<ReturnType<typeof useDesktopUpdate>> }) {
+  if (!desktopBridge) return null;
   const desktop = desktopBridge;
   const run = (action: () => Promise<unknown>) => () => void action().catch(() => {});
   const version = update.downloadedVersion ?? update.availableVersion;
@@ -223,7 +229,7 @@ function DesktopUpdateRow() {
       : update.status === "downloaded" ? [`Version ${version} is ready.`, { label: "Restart to update", run: run(desktop.installUpdate) }]
       : [update.status === "up-to-date" ? "Up to date." : update.status === "error" ? (update.message ?? undefined) : undefined,
         { label: "Check for updates", run: run(desktop.checkForUpdate) }];
-  return <UpdateRow name="Desktop app" version={update.currentVersion} status={status} action={action} />;
+  return <UpdateRow name="LocalBoard" version={update.currentVersion} status={status} action={action} />;
 }
 
 const PREFERENCE_IDS = Object.keys(AUTO_ASSIGN_LABELS) as (keyof AutoAssignPreferences)[];
@@ -553,8 +559,7 @@ export function Preferences() {
                 <h1 className="settings-title">About</h1>
               </div>
               <SettingsCard title="Updates">
-                <ServerUpdateRow />
-                <DesktopUpdateRow />
+                <UpdatesRow />
               </SettingsCard>
             </div>
           ) : (

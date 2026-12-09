@@ -18,6 +18,7 @@ import {
   savedFavorites,
   savedOpenIn,
   savedSidebarHidden,
+  savedSidebarWidth,
   savedPageFilters,
   savedViewPreferences,
   viewDetailsOpen,
@@ -117,6 +118,8 @@ export type State = {
   sidebarOpen: boolean;
   /** A wider window's hidden sidebar shows over the page while the pointer is on the header's Menu button or on it. */
   sidebarPeek: boolean;
+  /** The docked sidebar's width (Linear's `sidebarWidth`, 192..330). */
+  sidebarWidth: number;
   /** Where a right-click on a card or list row opened Issue options; null opens it under its button. */
   issueOptionsPoint: { x: number; y: number } | null;
   relation: string;
@@ -216,6 +219,7 @@ queryClient.setQueryData<State>(application, {
   sidebarHidden: savedSidebarHidden(),
   sidebarOpen: false,
   sidebarPeek: false,
+  sidebarWidth: savedSidebarWidth(),
   issueOptionsPoint: null,
   relation: "related",
   target: null,

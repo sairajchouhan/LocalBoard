@@ -325,6 +325,7 @@ describe("focus-store", () => {
 
     // 4. Sidebar overlay
     expect(resolveEscapeAction(baseEscapeApp({ sidebarOpen: true }), getFocus())).toEqual({ kind: "sidebar" });
+    expect(resolveEscapeAction(baseEscapeApp({ sidebarPeek: true }), getFocus())).toEqual({ kind: "sidebar" });
 
     // 5. Direct issue page stays
     expect(resolveEscapeAction(baseEscapeApp({ direct: true, panel: true, selected: "TEST-1" }), getFocus())).toEqual({

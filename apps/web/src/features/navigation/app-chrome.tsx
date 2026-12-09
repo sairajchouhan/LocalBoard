@@ -8,11 +8,11 @@ import { useActiveView, useSavedViews, createViewDraft } from "../views/saved-vi
 import { useViewSettings } from "../views/view-settings";
 import { openViewEditor, ViewMenu, ViewContextMenu, ViewEditorPage } from "../views/view-editor";
 import { ViewFavorites, SavedViewIcon } from "../views/views-navigation";
-import { memo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { isMyIssues } from "./navigation";
 import { PERSON_TABS } from "@localboard/shared/people";
 import { Icon } from "../../components/icons";
-import { set, timed, useStore } from "../../state/store";
+import { get, set, timed, useStore } from "../../state/store";
 import { countRender } from "../../lib/render-counts";
 import { actions, beginCreateInView } from "../../state/issue-actions";
 import { retryLocalStorage } from "../../state/app-load";
@@ -42,7 +42,11 @@ import {
 import { BoardControls, ViewFilterBar } from "../views/view-controls";
 import { hotkeyOf, runShortcut } from "./shortcuts";
 import { Button, IconButton } from "../../components/button";
-import { shortcutTitle } from "../../components/keycap";
+import { Shortcut, shortcutTitle } from "../../components/keycap";
+import { ResizeHandle, useResize } from "../../components/resize-handle";
+import { clampSidebarWidth, SIDEBAR_WIDTH } from "../../state/browser-preferences";
+import { SIDEBAR_SPRING } from "../../lib/spring";
+import { useSidebarCollapsed } from "./sidebar-layout";
 import { Text } from "../../components/text";
 import { RESUME_EDITING, useHasLocalDraft } from "../issue/composer-local-draft";
 import { FindField } from "../../components/find-field";
@@ -69,25 +73,88 @@ function SectionAction({ label, onPress }: { label: string; onPress: () => void 
   );
 }
 
-const closePeek = () => set({ sidebarPeek: false });
-/** The peeking sidebar's frame: floating over the page from just below the header, so the header's Menu toggle stays reachable. */
-export const SIDEBAR_PEEK = "fixed top-[41.5px] bottom-0 left-0 z-50 bg-panel shadow-lg";
 /**
- * Linear's floating-sidebar backdrop (startup-root): the pointer entering, moving over or pressing the page closes the peek,
- * except over the header's leading 128px, where the Menu toggle sits (zone `top:48px; left:8px`, plus an `::after` band over
- * the header from `left:120px`). Leaving the panel alone doesn't close it.
+ * Linear's floating sidebar (`sidebarFloatingOpen`): while it floats over the page it closes 230ms after the pointer leaves it
+ * and the header's toggle, or 500ms after the pointer leaves the window, unless a menu it opened is up or the keyboard is in it.
  */
-export function PeekCloseZone() {
+function useFloatingClose(floating: boolean, nav: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    if (!floating) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const keep = () => {
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const later = (ms: number) => {
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        if (nav.current?.matches(":has(:focus-visible)") || document.querySelector('[role="menu"], [role="dialog"]')) return;
+        set({ sidebarPeek: false });
+      }, ms);
+    };
+    const onMove = (event: PointerEvent) => {
+      const target = event.target as Element;
+      if (nav.current?.contains(target) || target.closest?.("[data-sidebar-toggle], [data-sidebar-edge], [role=menu]")) keep();
+      else later(230);
+    };
+    const onOut = (event: MouseEvent) => {
+      if (event.relatedTarget) return;
+      keep();
+      later(500);
+    };
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("mouseout", onOut);
+    return () => {
+      keep();
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("mouseout", onOut);
+    };
+  }, [floating, nav]);
+}
+
+/** Linear's sidebar resize: a drag sets the width live (192..330); past a quarter of the minimum it collapses, and dragging back
+ *  out opens it at the minimum. A click collapses it. */
+function useSidebarResize(width: number) {
+  const [resizing, setResizing] = useState(false);
+  const drag = (next: number) => {
+    const hidden = get().sidebarHidden;
+    if (next < SIDEBAR_WIDTH.min / 4) {
+      if (!hidden) ui.send({ type: "sidebar.toggle" });
+      return;
+    }
+    if (hidden) ui.send({ type: "sidebar.toggle" });
+    set({ sidebarWidth: clampSidebarWidth(next) });
+  };
+  const gesture = useResize({
+    growDirection: "right",
+    getCurrentWidth: () => width,
+    onResizeStart: () => setResizing(true),
+    onResize: drag,
+    onResizeEnd: (next) => {
+      drag(next);
+      setResizing(false);
+    },
+    onClick: () => runShortcut("sidebar"),
+    min: 0,
+    max: SIDEBAR_WIDTH.max,
+  });
+  return { ...gesture, resizing };
+}
+
+/** The resize handle's tooltip: Linear's "Drag to resize / Click to collapse" with the [ that collapses. */
+function SidebarResizeTooltip() {
   return (
-    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-40">
-      <div
-        data-sidebar-peek-close
-        onMouseEnter={closePeek}
-        onMouseMove={closePeek}
-        onMouseDown={closePeek}
-        className="pointer-events-auto absolute top-12 right-0 bottom-0 left-2 after:absolute after:-top-12 after:right-0 after:left-[120px] after:h-12 after:content-['']"
-      />
-    </div>
+    <>
+      <span>
+        <strong>Drag</strong> to resize
+      </span>
+      <span className="flex items-center gap-1.5">
+        <span>
+          <strong>Click</strong> to collapse
+        </span>
+        <Shortcut keys={hotkeyOf("sidebar")} size="small" />
+      </span>
+    </>
   );
 }
 
@@ -111,16 +178,31 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
   countRender("Sidebar");
   const spaces = useSidebarOrder("spaces", boards);
   const views = useSidebarOrder("views", useSavedViews());
-  const hidden = useStore((s) => s.sidebarHidden);
+  const collapsed = useSidebarCollapsed();
   const open = useStore((s) => s.sidebarOpen);
-  const peek = useStore((s) => s.sidebarPeek) && hidden;
+  const peek = useStore((s) => s.sidebarPeek) && collapsed;
+  const width = useStore((s) => s.sidebarWidth);
   const inbox = useStore((s) => s.inbox);
   const badge = useInboxBadge();
   const [prefs, setPrefs] = useStoredState(SIDEBAR_KEY, parseSidebarPrefs, SIDEBAR_PREFS);
   const customizing = useStore((s) => s.overlay === "customize-sidebar");
   const dialog = customizing && <CustomizeSidebar prefs={prefs} setPrefs={setPrefs} />;
   const [backgroundMenu, setBackgroundMenu] = useState<{ x: number; y: number } | null>(null);
-  if (hidden && !open && !peek) return dialog || null;
+  const nav = useRef<HTMLElement>(null);
+  useFloatingClose(peek, nav);
+  const resize = useSidebarResize(width);
+  // A floating sidebar slides back out from where it floated, not from the docked spot.
+  const [leaving, setLeaving] = useState(false);
+  const [wasPeek, setWasPeek] = useState(peek);
+  if (wasPeek !== peek) {
+    setWasPeek(peek);
+    setLeaving(!peek && collapsed);
+  }
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = setTimeout(() => setLeaving(false), SIDEBAR_SPRING.duration);
+    return () => clearTimeout(timer);
+  }, [leaving]);
   const close = () => set({ sidebarOpen: false });
   const expanded = (section: string) => !prefs.collapsed.includes(section);
   const toggle = (section: string) =>
@@ -133,8 +215,20 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
   const toggleAll = (expand: boolean) =>
     setPrefs({ ...prefs, collapsed: expand ? [] : [...SIDEBAR_SECTIONS] });
   return (
-    <>
-      {peek && <PeekCloseZone />}
+    <div
+      className="sidebar-slot"
+      data-collapsed={collapsed || undefined}
+      data-floating={peek || undefined}
+      data-leaving={leaving || undefined}
+      data-resizing={resize.resizing || undefined}
+      style={
+        {
+          "--sidebar-width": `${width}px`,
+          "--sidebar-spring": SIDEBAR_SPRING.easing,
+          "--sidebar-spring-duration": `${SIDEBAR_SPRING.duration}ms`,
+        } as CSSProperties
+      }
+    >
       {open && (
         <button
           aria-label="Close menu"
@@ -143,11 +237,17 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
           className="fixed inset-0 z-40 bg-black/30 md:hidden"
         />
       )}
+      {/* Linear's left-edge hover strip: with the sidebar collapsed, the pointer at the window's edge floats it in. */}
+      {collapsed && !peek && (
+        <div aria-hidden="true" data-sidebar-edge className="sidebar-edge" onMouseEnter={() => set({ sidebarPeek: true })} />
+      )}
       <nav
+        ref={nav}
         aria-label="Main navigation"
+        inert={collapsed && !peek && !open}
         // Below 768px the sidebar opens over the page from the Menu button or [, and closes after a pick.
-        // A hidden sidebar peeked from the header's Menu button floats over the page below the header, so the toggle stays
-        // reachable (Linear's floating panel `top`: r1 + mainPageMargin - 10 = 44 - hairline + 8 - 10).
+        // A collapsed sidebar floats over the page below the header, so the header's toggle stays reachable (Linear's floating
+        // panel `top`: r1 + mainPageMargin - 10 = 44 - hairline + 8 - 10).
         onClick={(e) => open && (e.target as Element).closest("button, a") && close()}
         // Linear wraps the sidebar's content in a contextual menu of the More rows and Customize sidebar (`Ffr`: `yPn()`); a row's
         // own menu stops the event first, and the Help trigger sits outside that content. A row's `in-data-menu-open` hover
@@ -158,7 +258,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
           setBackgroundMenu({ x: e.clientX, y: e.clientY });
         }}
         data-sidebar-peek={peek || undefined}
-        className={`flex w-[244px] shrink-0 flex-col font-medium ${peek ? SIDEBAR_PEEK : open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
+        className={`sidebar-panel flex flex-col font-medium max-md:w-[244px] ${open ? "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:bg-panel max-md:shadow-lg" : "max-md:hidden"}`}
       >
         {macTitleBar && !peek && <TitleBarRow />}
         <div className="sidebar-top">
@@ -256,6 +356,16 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
           <HelpButton />
         </div>
       </nav>
+      {(!collapsed || resize.dragging) && (
+        <ResizeHandle
+          growDirection="right"
+          className="sidebar-resize"
+          onMouseDown={resize.onMouseDown}
+          onTouchStart={resize.onTouchStart}
+          dragging={resize.dragging}
+          tooltip={<SidebarResizeTooltip />}
+        />
+      )}
       {backgroundMenu && (
         <ActionMenu
           label="Sidebar options"
@@ -265,7 +375,7 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
         />
       )}
       {dialog}
-    </>
+    </div>
   );
 });
 

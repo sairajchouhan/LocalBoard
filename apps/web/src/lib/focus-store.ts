@@ -43,6 +43,7 @@ export type FocusIssueState = {
 export type FocusEscapeState = {
   readonly columnSelection: ReadonlySet<string>;
   readonly sidebarOpen: boolean;
+  readonly sidebarPeek?: boolean;
   readonly document: string | null;
   readonly direct: boolean;
   readonly inbox: boolean;
@@ -623,7 +624,7 @@ export function resolveIssueKey(
  * 1. Topmost foreground layer (Dialog / Menu / Popover / Palette / ActionMenu)
  * 2. Non-modal View Peek
  * 3. Column multi-selection (`columnSelection`)
- * 4. Narrow-viewport sidebar overlay (`sidebarOpen`)
+ * 4. Narrow-viewport sidebar overlay (`sidebarOpen`) or the floating sidebar (`sidebarPeek`)
  * 5. Direct-opened issue page (`direct && !document && !inbox`) -> stay
  * 6. Inbox full-page issue -> back to inbox pane
  * 7. Inbox split pane (or selected notification) -> inbox root
@@ -639,7 +640,7 @@ export function resolveEscapeAction(
   if (top) return { kind: "layer", layer: top };
   if (focus.peek) return { kind: "peek" };
   if (app.columnSelection.size) return { kind: "column-selection" };
-  if (app.sidebarOpen) return { kind: "sidebar" };
+  if (app.sidebarOpen || app.sidebarPeek) return { kind: "sidebar" };
   if (app.direct && !app.document && !app.inbox) return { kind: "stay" };
   if (app.inbox && app.panel && app.selected && app.view === "page" && !app.document) return { kind: "inbox-back" };
   if (app.inbox && !app.document && (app.panel || hasSelectedInboxRow || focus.active?.surface === "inbox")) {

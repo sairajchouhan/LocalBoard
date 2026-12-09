@@ -1,3 +1,4 @@
+import { isSidebarNarrow } from "./sidebar-layout";
 import { spaceAtSlot } from "./sidebar-order";
 import { newSubIssueDraft } from "../issue/sub-issue-draft";
 import { hasLocalDraft, RESUME_EDITING } from "../issue/composer-local-draft";
@@ -384,7 +385,7 @@ export const shortcuts: Shortcut[] = [
           set({ columnSelection: new Set() });
           break;
         case "sidebar":
-          set({ sidebarOpen: false });
+          set({ sidebarOpen: false, sidebarPeek: false });
           break;
         case "inbox-back":
           backToInbox();
@@ -445,11 +446,22 @@ export const shortcuts: Shortcut[] = [
     hotkey: "[",
     // Below 768px the sidebar opens over the page instead (Linear's Menu button).
     run: () => {
+      if (matchMedia("(max-width: 767.98px)").matches) return set({ sidebarPeek: false, sidebarOpen: !get().sidebarOpen });
+      // Too narrow to dock (Linear's alwaysCollapsed), [ floats the sidebar in and out instead.
+      if (isSidebarNarrow()) return set({ sidebarPeek: !get().sidebarPeek });
       // A peek ends with the toggle, so hiding the sidebar again doesn't bring it back floating.
       set({ sidebarPeek: false });
-      if (matchMedia("(max-width: 767.98px)").matches) set({ sidebarOpen: !get().sidebarOpen });
-      else ui.send({ type: "sidebar.toggle" });
+      ui.send({ type: "sidebar.toggle" });
     },
+  },
+  {
+    id: "sidebar-float",
+    name: "Toggle floating sidebar",
+    group: "Navigation",
+    hotkey: "Mod+\\",
+    // Linear's ⌘\: a collapsed sidebar floats in over the page, and out again.
+    when: (s) => s.sidebarHidden || isSidebarNarrow(),
+    run: () => set({ sidebarPeek: !get().sidebarPeek }),
   },
   {
     id: "details",

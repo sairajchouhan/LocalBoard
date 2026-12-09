@@ -24,6 +24,8 @@
       document.head.append(client);
       try {
         if (localStorage.getItem("localboard:sidebar") === "hidden") document.documentElement.classList.add("sidebar-hidden");
+        var w = Number(localStorage.getItem("localboard:sidebar-width"));
+        if (w) document.documentElement.style.setProperty("--boot-sidebar", Math.min(330, Math.max(192, w)) + "px");
         var t = localStorage.getItem("localboard:theme");
         var r = t === "light" || t === "dark" ? t : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
         document.documentElement.dataset.theme = r;

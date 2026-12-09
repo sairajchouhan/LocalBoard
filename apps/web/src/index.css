@@ -348,11 +348,16 @@
 /* A hidden sidebar (the head script) leaves Linear's 8px mainPageMargin left of the panel, as the app's <main> (BJ-276);
    below 768px (the sidebar's max-md:hidden) the panel is at the left edge. */
 html.sidebar-hidden {
-  --boot-sidebar: 0.5rem;
+  --boot-sidebar: 0.5rem !important;
+}
+@media (min-width: 768px) and (max-width: 879.98px) {
+  :root {
+    --boot-sidebar: 0.5rem !important;
+  }
 }
 @media (max-width: 767px) {
   :root {
-    --boot-sidebar: 0px;
+    --boot-sidebar: 0px !important;
   }
 }
 @keyframes boot-fade-in {
@@ -3679,6 +3684,93 @@ pre.code-block .cb-ex-col button {
     padding-right: 12px;
   }
 }
+/* Linear's sidebar shell (startup-root): the docked panel takes `--sidebar-width`, a collapsed one leaves the 8px page margin and
+   slides out to x = -(width + 16), and a floating one comes back over the page from below the header (z 96, right corners 12px,
+   a hairline ring and the menu shadow). Width and slide share Linear's collapse spring (stiffness 420, damping 38); a resize
+   or reduced motion moves at once. Below 768px the sidebar is the Menu overlay instead. */
+@media (min-width: 768px) {
+  .sidebar-slot {
+    position: relative;
+    flex-shrink: 0;
+    width: var(--sidebar-width);
+    transition: width var(--sidebar-spring-duration) var(--sidebar-spring);
+  }
+  .sidebar-slot[data-collapsed] {
+    width: 8px;
+  }
+  .sidebar-panel {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: var(--sidebar-width);
+    will-change: transform;
+    transition:
+      transform var(--sidebar-spring-duration) var(--sidebar-spring),
+      visibility 0s;
+  }
+  .sidebar-slot[data-collapsed] > .sidebar-panel {
+    transform: translateX(calc(-1 * var(--sidebar-width) - 16px));
+    visibility: hidden;
+    transition:
+      transform var(--sidebar-spring-duration) var(--sidebar-spring),
+      visibility 0s linear var(--sidebar-spring-duration);
+  }
+  .sidebar-slot:is([data-floating], [data-leaving]) > .sidebar-panel {
+    position: fixed;
+    top: 41.5px;
+    z-index: 96;
+    border-radius: 0 12px 12px 0;
+    background: var(--panel);
+    box-shadow:
+      0 0 0 var(--thin-pixel) var(--bg-border),
+      var(--menu-shadow);
+  }
+  .sidebar-slot[data-floating] > .sidebar-panel {
+    transform: none;
+    visibility: visible;
+    transition:
+      transform var(--sidebar-spring-duration) var(--sidebar-spring),
+      visibility 0s;
+  }
+  .sidebar-slot[data-resizing],
+  .sidebar-slot[data-resizing] > .sidebar-panel {
+    transition: none;
+  }
+  .sidebar-edge {
+    position: fixed;
+    top: 44px;
+    bottom: 0;
+    left: 0;
+    z-index: 95;
+    width: 8px;
+  }
+  .sidebar-resize.resize-handle {
+    top: 14px;
+    bottom: 40px;
+    right: -3.5px;
+    z-index: 97;
+  }
+  .sidebar-resize .resize-track {
+    top: 12px;
+    bottom: 12px;
+  }
+}
+@media (max-width: 767.98px) {
+  .sidebar-slot {
+    display: contents;
+  }
+  .sidebar-edge,
+  .sidebar-resize {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-slot,
+  .sidebar-panel {
+    transition-duration: 0s !important;
+  }
+}
 /* Linear's sidebar top bar (startup-root): a 44px row 8px down, the workspace button at 12px, then Search and Create. */
 .sidebar-top {
   position: relative;
@@ -3854,17 +3946,27 @@ pre.code-block .cb-ex-col button {
   transition-duration: 0s;
 }
 .sidebar-section-body {
+  height: var(--disclosure-panel-height);
+  overflow: clip;
+  overflow-clip-margin: 2px;
+  transition-property: height, opacity;
+}
+.sidebar-section:not([data-expanded]) > .sidebar-section-body {
+  opacity: 0;
+}
+.sidebar-section-rows {
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding-bottom: 8px;
 }
-.sidebar-section:last-child > .sidebar-section-body {
+.sidebar-section:last-child .sidebar-section-rows {
   padding-bottom: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .sidebar-section-caret {
-    transition-duration: 0s;
+  .sidebar-section-caret,
+  .sidebar-section-body {
+    transition-duration: 0s !important;
   }
 }
 /* A board column's rows (IssueList `Bu.root`): a stable gutter, and no end padding where the scrollbar takes the room

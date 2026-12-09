@@ -72,6 +72,15 @@ export const savedOpenIn = (): View => (read("view") === "page" ? "page" : "side
 export function savedSidebarHidden() {
   return readStorage(SIDEBAR) === "hidden";
 }
+/** Linear's sidebar width: 244 by default, kept within 192..330. Unscoped, like the hidden state, for the first paint. */
+export const SIDEBAR_WIDTH_KEY = "localboard:sidebar-width";
+export const SIDEBAR_WIDTH = { min: 192, max: 330, initial: 244 };
+export const clampSidebarWidth = (width: number) =>
+  Number.isFinite(width) ? Math.round(Math.min(SIDEBAR_WIDTH.max, Math.max(SIDEBAR_WIDTH.min, width))) : SIDEBAR_WIDTH.initial;
+export function savedSidebarWidth() {
+  const saved = readStorage(SIDEBAR_WIDTH_KEY);
+  return saved ? clampSidebarWidth(Number(saved)) : SIDEBAR_WIDTH.initial;
+}
 /** Calls `fn` with the hidden state another tab gave the sidebar. */
 export function onSidebarHiddenChange(fn: (hidden: boolean) => void) {
   if (typeof addEventListener === "function")
@@ -173,6 +182,7 @@ export function persistPreferences(patch: {
   board?: number;
   view?: View;
   sidebarHidden?: boolean;
+  sidebarWidth?: number;
   preferences?: Record<number, Preferences>;
   pageFilters?: PageFilters;
   favorites?: string[];
@@ -183,6 +193,7 @@ export function persistPreferences(patch: {
     if (patch.view) localStorage.setItem(scoped("view"), patch.view);
     if (patch.sidebarHidden !== undefined)
       localStorage.setItem(SIDEBAR, patch.sidebarHidden ? "hidden" : "shown");
+    if (patch.sidebarWidth !== undefined) localStorage.setItem(SIDEBAR_WIDTH_KEY, String(patch.sidebarWidth));
   } catch {
     /* Preference failure is separate from durable issue storage. */
   }

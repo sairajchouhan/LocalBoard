@@ -1,11 +1,13 @@
-import { useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SECTION_SPRING } from "../../lib/spring";
 import { Button, Disclosure, DisclosurePanel } from "react-aria-components";
 
 /**
  * Linear's sidebar section ("Your teams", "Favorites"): a 28px header whose wrapper takes the row hover fill, a 12px label
  * then a trailing triangle that turns 90° when open (`transform .15s`), and a section action (+, …) that shows on hover or
  * focus. React Aria's Disclosure gives the header `aria-expanded` and `aria-controls`; rows mount only while it is open.
- * Alt+click on a header opens or closes every section at once (`onToggleAll`).
+ * Alt+click on a header opens or closes every section at once (`onToggleAll`). The body opens and closes on Linear's section
+ * spring (tension 2000, friction 100) through React Aria's `--disclosure-panel-height`; its rows stay mounted until it shuts.
  */
 export function SidebarSection({
   label,
@@ -23,6 +25,17 @@ export function SidebarSection({
   children: ReactNode;
 }) {
   const alt = useRef(false);
+  const [closing, setClosing] = useState(false);
+  const [wasExpanded, setWasExpanded] = useState(expanded);
+  if (wasExpanded !== expanded) {
+    setWasExpanded(expanded);
+    setClosing(!expanded);
+  }
+  useEffect(() => {
+    if (!closing) return;
+    const timer = setTimeout(() => setClosing(false), SECTION_SPRING.duration);
+    return () => clearTimeout(timer);
+  }, [closing]);
   return (
     <Disclosure
       isExpanded={expanded}
@@ -45,7 +58,12 @@ export function SidebarSection({
         </Button>
         {action && <span className="sidebar-section-action">{action}</span>}
       </div>
-      <DisclosurePanel className="sidebar-section-body">{expanded && children}</DisclosurePanel>
+      <DisclosurePanel
+        className="sidebar-section-body"
+        style={{ transitionDuration: `${SECTION_SPRING.duration}ms`, transitionTimingFunction: SECTION_SPRING.easing }}
+      >
+        {(expanded || closing) && <div className="sidebar-section-rows">{children}</div>}
+      </DisclosurePanel>
     </Disclosure>
   );
 }

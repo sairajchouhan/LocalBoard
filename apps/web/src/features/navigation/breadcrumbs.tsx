@@ -5,6 +5,7 @@
  * Title`, and a document `Space › KEY › Title`. No Issues crumb: it led to the same board as the space (the user's choice over
  * Linear, 2026-11-14).
  */
+import { useSidebarCollapsed } from "./sidebar-layout";
 import { useMemo, type ComponentProps, type ReactNode, type Ref } from "react";
 import { Breadcrumb, Breadcrumbs, Link } from "react-aria-components";
 import { type Board, type Issue } from "@localboard/shared/issue-model";
@@ -52,7 +53,7 @@ const wide = () => matchMedia("(min-width: 768px)").matches;
  * Linear's `kM`) and the pointer on it peeks the sidebar over the page (`onMouseEnter: u.open()`).
  */
 export function SidebarToggle() {
-  const hidden = useStore((s) => s.sidebarHidden);
+  const hidden = useSidebarCollapsed();
   return (
     <IconButton
       label="Menu"

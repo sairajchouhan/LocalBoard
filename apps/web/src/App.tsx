@@ -169,8 +169,8 @@ function Shell({ children }: { children: ReactNode }) {
         <TitleTooltips />
         <main
           tabIndex={-1}
-          // Linear's mainPageMargin (8px, startup-root) on every free side: with the sidebar hidden, the left too (BJ-276).
-          className={`relative my-2 mr-2 ${sidebarHidden ? "ml-2" : ""} flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border-[0.5px] border-frame bg-panel shadow-(--frame-shadow)`}
+          // Linear's mainPageMargin (8px, startup-root) on every free side; a collapsed sidebar's slot keeps the left one (BJ-276).
+          className={`relative my-2 mr-2 ${sidebarHidden ? "max-md:ml-2" : ""} flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border-[0.5px] border-frame bg-panel shadow-(--frame-shadow)`}
         >
           {!covered && <BoardHeader />}
           <div className="flex min-h-0 flex-1">

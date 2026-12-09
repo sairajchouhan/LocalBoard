@@ -130,3 +130,34 @@ test("Settings: opaque full-page surface, entry points, and Jira token update", 
   await page.keyboard.press("Escape");
   await expect(settings).toHaveCount(0);
 });
+
+test("Settings › GitHub says whether pull requests can be read from GitHub, and how to fix it", async ({ page, app }) => {
+  let status: object = { state: "missing" };
+  let checks = 0;
+  await page.route("**/api/github", (route) => {
+    checks++;
+    return route.fulfill({ json: status });
+  });
+  await app.seed({});
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  const settings = page.getByRole("dialog", { name: "Preferences", exact: true });
+  await settings.getByRole("button", { name: "GitHub", exact: true }).click();
+  await expect(settings.getByRole("heading", { name: "GitHub", exact: true })).toBeVisible();
+  await expect(settings.getByText("Not connected", { exact: true })).toBeVisible();
+  await expect(settings.locator("code", { hasText: "gh auth login" })).toBeVisible();
+  expect(checks).toBe(1);
+
+  // Signed in since: "Check again" reads it fresh and names the account.
+  status = { state: "connected", account: "octo-work", source: "gh" };
+  await settings.getByRole("button", { name: "Check again", exact: true }).click();
+  await expect(settings.getByText("Connected as octo-work", { exact: true })).toBeVisible();
+  await expect(settings.locator("code", { hasText: "gh auth switch" })).toBeVisible();
+  await expect(settings.getByText("Not connected", { exact: true })).toHaveCount(0);
+  expect(checks).toBe(2);
+
+  // The next step: back to the app leaves Settings.
+  await settings.getByRole("button", { name: "Back to app", exact: true }).click();
+  await expect(settings).toHaveCount(0);
+});

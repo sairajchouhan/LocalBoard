@@ -163,6 +163,14 @@
 .settings-link:hover {
   text-decoration: underline;
 }
+.settings-code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--chip-hover);
+  color: var(--fg-2);
+}
 @media (max-width: 767px) {
   .settings-sidebar {
     width: 180px;

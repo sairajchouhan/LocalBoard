@@ -8,6 +8,7 @@
     "./desktop-bootstrap": "./src/desktop-bootstrap.ts",
     "./desktop-bridge": "./src/desktop-bridge.ts",
     "./desktop-update": "./src/desktop-update.ts",
+    "./github-status": "./src/github-status.ts",
     "./readiness": "./src/readiness.ts"
   },
   "scripts": {

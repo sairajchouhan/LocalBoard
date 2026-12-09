@@ -11,6 +11,7 @@ import { automationsKey, homeViewKey, sendCommentKey } from "../../state/browser
 import { useDesktopUpdate } from "../../state/desktop-updates";
 import { refetchProperties } from "../../state/server-data";
 import { useStoredState } from "../../state/stored-state";
+import { GITHUB_STATUS_PATH, type GitHubStatus } from "@localboard/contracts/github-status";
 import {
   AUTO_ASSIGN_DEFAULTS,
   AUTO_ASSIGN_LABELS,
@@ -35,7 +36,7 @@ import {
 import { ui } from "./app-navigation";
 import "./preferences.css";
 
-export type SettingsSection = "preferences" | "connection" | "about";
+export type SettingsSection = "preferences" | "connection" | "github" | "about";
 
 let pendingSection: SettingsSection = "preferences";
 
@@ -406,6 +407,81 @@ function JiraConnectionPage({ info, onUpdated }: { info: AuthTokenInfo | null; o
   );
 }
 
+/** What each GitHub state says, and what to do about it. */
+function gitHubSummary(status: GitHubStatus | undefined): { title: string; detail: ReactNode } {
+  const gh = (command: string) => <code className="settings-code">{command}</code>;
+  if (!status) return { title: "Checking…", detail: "Looking for a GitHub login on this computer." };
+  switch (status.state) {
+    case "connected":
+      return {
+        title: `Connected as ${status.account}`,
+        detail: status.source === "gh"
+          ? <>From the GitHub CLI's active account. Switch it with {gh("gh auth switch")}.</>
+          : <>From the {gh("GITHUB_TOKEN")} environment variable.</>,
+      };
+    case "missing":
+      return { title: "Not connected", detail: <>Install the GitHub CLI ({gh("brew install gh")}), then run {gh("gh auth login")}.</> };
+    case "signed-out":
+      return { title: "Not connected", detail: <>The GitHub CLI is installed but signed out. Run {gh("gh auth login")}.</> };
+    case "rejected":
+      return {
+        title: "GitHub refused the token",
+        detail: status.source === "gh" ? <>Sign in again with {gh("gh auth login")}.</> : <>Replace {gh("GITHUB_TOKEN")}.</>,
+      };
+    case "unreachable":
+      return { title: "Couldn't reach GitHub", detail: "Check your connection, then check again." };
+  }
+}
+
+/** Whether pull requests come in from GitHub as well as Jira's development panel, and as whom: a fresh check each time. */
+const readGitHubStatus = (): Promise<GitHubStatus> =>
+  fetch(GITHUB_STATUS_PATH, { cache: "no-store" })
+    .then((res) => (res.ok ? (res.json() as Promise<GitHubStatus>) : Promise.reject(new Error(String(res.status)))))
+    .catch(() => ({ state: "unreachable", source: "gh" }));
+
+function GitHubPage() {
+  const [status, setStatus] = useState<GitHubStatus>();
+  const [checking, setChecking] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void readGitHubStatus().then((next) => {
+      if (!live) return;
+      setStatus(next);
+      setChecking(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, []);
+  const check = async () => {
+    setChecking(true);
+    setStatus(await readGitHubStatus());
+    setChecking(false);
+  };
+  const { title, detail } = gitHubSummary(checking ? undefined : status);
+  return (
+    <div className="settings-sections">
+      <div>
+        <h1 className="settings-title">GitHub</h1>
+        <Text as="p" variant="small" color="muted" className="mt-1">
+          Pull requests whose branch, title or description names an issue key show on that issue, beside the ones Jira links.
+        </Text>
+      </div>
+      <SettingsCard title="Account">
+        <div className="settings-row">
+          <span className="flex min-w-0 flex-col gap-[3px]">
+            <Text variant="smallPlus" data-github-state={checking ? "checking" : status?.state}>{title}</Text>
+            <Text variant="mini" color="muted">{detail}</Text>
+          </span>
+          <Button type="button" variant="secondary" size="small" disabled={checking} onClick={() => void check()} className="shrink-0">
+            Check again
+          </Button>
+        </div>
+      </SettingsCard>
+    </div>
+  );
+}
+
 /**
  * Full-page Linear-style Settings shell (⌘K "Preferences", G then S), with left navigation rail,
  * "Back to app" escape hatch, and grouped Settings cards for Preferences and Jira connection.
@@ -463,7 +539,7 @@ export function Preferences() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  const navItem = (id: SettingsSection, label: string, icon: "display" | "link" | "help") => {
+  const navItem = (id: SettingsSection, label: string, icon: "display" | "link" | "branch" | "help") => {
     const active = section === id;
     return (
       <button
@@ -505,6 +581,7 @@ export function Preferences() {
           <div className="settings-nav-heading">Personal</div>
           {navItem("preferences", "Preferences", "display")}
           {navItem("connection", "Jira connection", "link")}
+          {navItem("github", "GitHub", "branch")}
           {navItem("about", "About", "help")}
         </nav>
       </aside>
@@ -553,6 +630,8 @@ export function Preferences() {
               </SettingsCard>
 
             </div>
+          ) : section === "github" ? (
+            <GitHubPage />
           ) : section === "about" ? (
             <div className="settings-sections">
               <div>

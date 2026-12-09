@@ -20,6 +20,8 @@ import { startRuntime } from "./runtime";
 import { acquireServerOwnership, serverIdentity } from "./server-ownership";
 import { createServerLifetime, type ServerLifetime } from "./server-lifetime";
 import { serverUpdates } from "./server-updates";
+import { gitHubConnection } from "./github-pull-requests";
+import { GITHUB_STATUS_PATH } from "@localboard/contracts/github-status";
 import { SERVER_VERSION } from "./version";
 
 const validProfileId = /^[a-z0-9][a-z0-9-]{0,59}$/;
@@ -114,6 +116,10 @@ async function serveProfiles(home: string, options: StartOptions, lifetime: Serv
           try { await updates.check(); return Response.json(updates.state); }
           catch (error) { return Response.json({ error: error instanceof Error ? error.message : "Could not check for updates." }, { status: 502 }); }
         }),
+      },
+      // Settings' GitHub card: whether pull requests can be read from GitHub, and as whom.
+      [GITHUB_STATUS_PATH]: {
+        GET: localOnly(async () => Response.json(await gitHubConnection(), { headers: { "Cache-Control": "no-store" } })),
       },
       "/api/*": missingApi,
       "/api/profiles": {

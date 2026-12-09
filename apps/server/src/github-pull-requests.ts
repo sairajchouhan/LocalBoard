@@ -4,6 +4,8 @@
  *  poll reads the backfill window, each later one only what changed since the poll before. */
 import type { Database } from "bun:sqlite";
 import { sortPullRequests, withGitHubAuthorAvatar, type PullRequest } from "@localboard/shared/pull-requests";
+import type { GitHubStatus, GitHubTokenSource } from "@localboard/contracts/github-status";
+import { refreshUserPath, run, type Run } from "./login-shell";
 
 type Environment = Record<string, string | undefined>;
 
@@ -197,33 +199,43 @@ export function ownersOf(nodes: { repository?: { owner?: { login?: string; __typ
   return [...owners].sort();
 }
 
-type Run = (command: string[]) => Promise<{ exitCode: number; stdout: string }>;
-const run: Run = async (command) => {
-  try {
-    const child = Bun.spawn(command, { stdin: "ignore", stdout: "pipe", stderr: "ignore", timeout: 10_000 });
-    const [stdout, exitCode] = await Promise.all([new Response(child.stdout).text(), child.exited]);
-    return { exitCode, stdout };
-  } catch {
-    return { exitCode: 127, stdout: "" };
-  }
-};
-const lastLine = (text: string) => text.trim().split("\n").at(-1)?.trim() || undefined;
+type Credential = { kind: "token"; token: string; source: GitHubTokenSource } | { kind: "missing" } | { kind: "signed-out" };
+type CredentialPorts = { env?: Environment; exec?: Run; refreshPath?: () => Promise<void> };
 
-/** The GitHub token: `GITHUB_TOKEN`, else the GitHub CLI's own login (`gh auth token`, its active account), read when needed and
- *  kept in memory only. Never logged, printed or saved. The background service runs with launchd's bare PATH, which misses a `gh`
- *  installed by Homebrew, mise or asdf; there the user's interactive login shell says where `gh` is. */
-export async function gitHubToken(env: Environment = process.env, exec: Run = run): Promise<string | undefined> {
+/** The GitHub token: `GITHUB_TOKEN`, else the GitHub CLI's login (`gh auth token`, its active account) on the user's own PATH
+ *  (`refreshUserPath`). Read when needed and kept in memory only: never logged, printed or saved. */
+async function readCredential({ env = process.env, exec = run, refreshPath = refreshUserPath }: CredentialPorts = {}): Promise<Credential> {
   const own = env.GITHUB_TOKEN?.trim();
-  if (own) return own;
-  const token = async (gh: string) => {
-    const out = await exec([gh, "auth", "token", "--hostname", "github.com"]);
-    return out.exitCode === 0 ? lastLine(out.stdout) : undefined;
-  };
-  const onPath = await exec(["gh", "--version"]);
-  if (onPath.exitCode === 0) return token("gh");
-  const found = await exec([env.SHELL || "/bin/zsh", "-ilc", "command -v gh"]);
-  const gh = found.exitCode === 0 ? lastLine(found.stdout) : undefined;
-  return gh?.startsWith("/") ? token(gh) : undefined;
+  if (own) return { kind: "token", token: own, source: "GITHUB_TOKEN" };
+  await refreshPath();
+  // GH_PROMPT_DISABLED: never wait on a prompt; GH_DEBUG off: gh never echoes the token into a log.
+  const out = await exec(["gh", "auth", "token", "--hostname", "github.com"], { ...env, GH_PROMPT_DISABLED: "1", GH_DEBUG: "" });
+  const token = out.stdout.trim().split("\n").at(-1)?.trim();
+  if (out.exitCode === 0 && token) return { kind: "token", token, source: "gh" };
+  return out.exitCode === 127 ? { kind: "missing" } : { kind: "signed-out" };
+}
+
+export async function gitHubToken(ports?: CredentialPorts): Promise<string | undefined> {
+  const credential = await readCredential(ports);
+  return credential.kind === "token" ? credential.token : undefined;
+}
+
+type FetchUser = (token: string) => Promise<Response>;
+const fetchUser: FetchUser = (token) =>
+  fetch("https://api.github.com/user", {
+    headers: { Authorization: `bearer ${token}`, "User-Agent": "localboard" },
+    signal: AbortSignal.timeout(10_000),
+  });
+
+/** Settings' GitHub row: a fresh read of the credential, then who GitHub says it belongs to. */
+export async function gitHubConnection(ports?: CredentialPorts & { fetchUser?: FetchUser }): Promise<GitHubStatus> {
+  const credential = await readCredential(ports);
+  if (credential.kind !== "token") return { state: credential.kind };
+  const { source } = credential;
+  const res = await (ports?.fetchUser ?? fetchUser)(credential.token).catch(() => null);
+  if (res?.status === 401) return { state: "rejected", source };
+  const login = res?.ok ? ((await res.json().catch(() => null)) as { login?: unknown } | null)?.login : undefined;
+  return typeof login === "string" ? { state: "connected", account: login, source } : { state: "unreachable", source };
 }
 
 // ——— Client ———

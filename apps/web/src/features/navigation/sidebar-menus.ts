@@ -97,7 +97,7 @@ export function linkEntries(url: () => string): ActionEntry[] {
 }
 
 const customizeSidebar: ActionEntry = {
-  name: "Customize sidebar",
+  name: "Customize sidebar…",
   icon: "side",
   run: () => ui.send({ type: "overlay.open", overlay: "customize-sidebar" }),
 };

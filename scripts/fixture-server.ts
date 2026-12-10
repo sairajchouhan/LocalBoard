@@ -18,6 +18,7 @@ import { previewFrom } from "@localboard/server/link-preview";
 import { GROUP_FIRST, GROUP_PAGE, groupPage, mapFeed } from "@localboard/shared/inbox-model";
 import { markGroup } from "./fixture-inbox";
 import { boardOps } from "./fixture-ops";
+import { sprintBoard, sprintFixture } from "./fixture-sprints";
 import { boardFromInput } from "@localboard/server/config";
 import { filterAvailableBoards, type AvailableBoardsResult } from "@localboard/shared/available-board";
 import { avatarProxy, memoryAvatarCache } from "@localboard/shared/avatar-proxy";
@@ -580,10 +581,12 @@ const vbIssues = () =>
       })
     : [];
 let unrankedIssues = new Set<string>();
+let scrum: ReturnType<typeof sprintFixture> | undefined;
 const listed = () =>
   [
     ...(searchCorpus?.values() ?? (vbBoard > 0 ? vbIssues() : issues)),
     ...createdIssues.values(),
+    ...(scrum?.issues.values() ?? []),
     ...bulkIssues(),
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
     ...(sharedBoards ? [{ ...issues[3]!, key: "SQUAD-1", boards: [2], summary: "Squad only issue" }] : []),
@@ -1572,6 +1575,7 @@ async function handle(req: Request) {
     userData.db.run("DELETE FROM write_jobs; DELETE FROM write_aliases");
     journal = makeJournal();
     const settings: FixtureSettings = await req.json();
+    scrum = settings.sprints ? sprintFixture() : undefined;
     serverWrites = settings.serverWrites ?? true;
     clientFailures = settings.clientFailures ?? 0;
     syncErrors = settings.syncErrors ?? [];
@@ -1892,6 +1896,8 @@ async function handle(req: Request) {
       accountId: person.id, displayName: person.name, accountType: "atlassian", active: true,
     })));
   }
+  const sprintResponse = path.startsWith("/rest/") && await scrum?.route(req, url);
+  if (sprintResponse) return sprintResponse;
   const boardConfig = /^\/rest\/agile\/1\.0\/board\/(\d+)\/configuration$/.exec(path);
   if (boardConfig && req.method === "GET") return Response.json({ filter: { id: Number(boardConfig[1]) + 100 } });
   if (req.method !== "GET") {
@@ -1946,7 +1952,7 @@ async function handle(req: Request) {
           ? [activeBoard(), { ...activeBoard(), id: 2, name: "Squad board" }]
           : bulk || added || searchCorpus
             ? [activeBoard(), { ...activeBoard(), id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
-            : [activeBoard()];
+            : [activeBoard(), ...(scrum ? [sprintBoard] : [])];
   else if (path === "/api/issues")
     body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
   else if (path === "/api/search-text")

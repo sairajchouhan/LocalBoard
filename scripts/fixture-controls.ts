@@ -9,6 +9,7 @@ export type FixtureVersion =
   | { name: string; description?: string; startDate?: string; releaseDate?: string; released?: boolean; archived?: boolean };
 export type FixtureSettings = Partial<{
   serverWrites: boolean;
+  sprints: boolean;
   /** Jira accepts writes and uploads; without it every op answers 405 and none is recorded. */
   writable: boolean;
   /** Jira keeps field edits (summary, priority, assignee, labels, due, milestones), so the mirror reads them back. */

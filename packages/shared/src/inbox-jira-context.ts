@@ -13,6 +13,7 @@ import {
   type StateBadge,
 } from "./inbox-context";
 import { statusChange, type InboxItem, type InboxNote } from "./inbox-model";
+import { jiraFieldName } from "./jira-field-names";
 import type { HistoryEntry } from "./jira-history";
 
 const SETTLED_STATUS_RE = /\b(?:done|closed|resolved|ready to deploy|archived|cancelled|canceled|won't do)\b/i;
@@ -183,8 +184,10 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
         continue;
       }
       nonBotFieldChanges++;
+      // Jira's time tracking fields arrive by id: the diff table names them as Jira's own UI does.
+      const field = jiraFieldName(change.field);
       fieldDiffs.push({
-        field: change.field[0] ? change.field[0].toUpperCase() + change.field.slice(1) : change.field,
+        field: field[0] ? field[0].toUpperCase() + field.slice(1) : field,
         before: before || "—",
         after: after || "—",
         actor,

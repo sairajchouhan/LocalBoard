@@ -31,6 +31,7 @@ import type { Issue, User } from "@localboard/shared/issue-model";
 import { LINEAR_RELATIONS, jiraLinkType } from "@localboard/shared/relations";
 import { labelDelta, type ActivityRow, type PropertyActivity, type Relation } from "./issue-activity";
 import type { FieldValue, NamedValue } from "./jira-history";
+import { jiraFieldLabel } from "@localboard/shared/jira-field-names";
 
 const related = (target: Issue) => ({ board: issueBoardId(target), selected: target.key, panel: true, view: get().view });
 
@@ -385,7 +386,7 @@ export function describeActivity(event: PropertyActivity, issue: Issue, then = f
         const text = (side as FieldValue | null)?.value;
         return text === undefined ? null : <FieldText text={text} />;
       };
-      return plain(value.name, show(before), show(after));
+      return plain(jiraFieldLabel(value.name), show(before), show(after));
     }
   }
 }

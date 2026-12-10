@@ -33,6 +33,7 @@
     "./issue-search-text": "./src/issue-search-text.ts",
     "./issue-title": "./src/issue-title.ts",
     "./jira-history": "./src/jira-history.ts",
+    "./jira-field-names": "./src/jira-field-names.ts",
     "./jira-link": "./src/jira-link.ts",
     "./jira-ops": "./src/jira-ops.ts",
     "./jira-trips": "./src/jira-trips.ts",

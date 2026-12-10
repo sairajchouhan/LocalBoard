@@ -6,6 +6,7 @@
  * shown once: Jira's echo of it replaces the local event.
  */
 import type { HistoryEntry, HistoryItem } from "@localboard/shared/jira-history";
+import { jiraFieldName } from "@localboard/shared/jira-field-names";
 import { absoluteDate } from "./issue-dates";
 import {
   changed,
@@ -100,7 +101,8 @@ export function mapItem(item: HistoryItem, entry: readonly HistoryItem[]): Mappe
     case "timeestimate":
     case "timespent":
     case "timeoriginalestimate": {
-      const value = (text: string | null) => text === null || text === "" ? null : { name: field, value: jiraDuration(text) };
+      const name = jiraFieldName(field);
+      const value = (text: string | null) => text === null || text === "" ? null : { name, value: jiraDuration(text) };
       return { field: "field", before: value(fromText ?? from), after: value(toText ?? to) };
     }
     case "resolution":

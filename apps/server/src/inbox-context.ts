@@ -5,7 +5,7 @@
  */
 import { adfText, notificationSource, type InboxFeed, type InboxItem, type InboxNote, type InboxRowEnrichment } from "@localboard/shared/inbox-model";
 import type { InboxContext } from "@localboard/shared/inbox-context";
-import { summarizeJiraGroup, type JiraIssueSnapshot } from "@localboard/shared/inbox-jira-context";
+import { summarizeJiraGroup, type JiraIssueSnapshot, type JiraReply } from "@localboard/shared/inbox-jira-context";
 import type { HistoryEntry } from "@localboard/shared/jira-history";
 import { createConfluenceContextService, type ConfluenceRead } from "./confluence-context";
 import type { InboxEnrichmentStore } from "./inbox-enrichment-store";
@@ -41,6 +41,9 @@ function toRowEnrichment(ctx: InboxContext): InboxRowEnrichment {
     ...(ctx.settled ? { settled: true } : {}),
     ...(ctx.suppressedReason ? { suppressedReason: ctx.suppressedReason } : {}),
     ...(ctx.commentDeleted ? { commentDeleted: true } : {}),
+    ...(ctx.reply
+      ? { reply: { ...(ctx.reply.author ? { author: ctx.reply.author } : {}), toYou: ctx.reply.toYou, ...(ctx.reply.comment ? { comment: ctx.reply.comment } : {}) } }
+      : {}),
   };
 }
 
@@ -118,6 +121,24 @@ export function createInboxContextService(deps: InboxContextDeps) {
   const unmirroredCache = new Map<string, CacheEntry<{ issue: JiraIssueSnapshot; history: HistoryEntry[] }>>();
   const warming = new Set<string>();
 
+  /** The comment a comment notification is about, and the parent it answers. Jira's issue read doesn't carry a comment's
+   *  `parentId` (its `fields=comment` list leaves it out), so the one comment the row is about is read on its own. */
+  async function readReply(item: InboxItem, issue: JiraIssueSnapshot | undefined): Promise<JiraReply | undefined> {
+    if (item.kind !== "comment" || !item.key || !item.commentId) return undefined;
+    const comment = await deps.read<any>(
+      `/rest/api/3/issue/${encodeURIComponent(item.key)}/comment/${encodeURIComponent(item.commentId)}`,
+    ).catch(() => undefined);
+    const parentId = comment?.parentId ? String(comment.parentId) : "";
+    if (!parentId) return undefined;
+    const parent = issue?.comments?.find((c) => c.id === parentId);
+    return {
+      parentId,
+      ...(parent?.authorId ? { authorId: parent.authorId } : {}),
+      ...(parent?.authorName ? { author: parent.authorName } : {}),
+      ...(parent?.bodyText ? { comment: parent.bodyText } : {}),
+    };
+  }
+
   async function readUnmirroredIssue(key: string): Promise<{ issue?: JiraIssueSnapshot; history: HistoryEntry[] }> {
     const hit = unmirroredCache.get(key);
     if (hit && Date.now() - hit.at < UNMIRRORED_TTL_MS) return hit.value;
@@ -178,6 +199,7 @@ export function createInboxContextService(deps: InboxContextDeps) {
         if (!issue && fallback.issue) issue = fallback.issue;
         if (!history.length && fallback.history.length) history = fallback.history;
       }
+      const reply = await readReply(item, issue);
       const ctx = summarizeJiraGroup({
         item,
         notes,
@@ -186,6 +208,7 @@ export function createInboxContextService(deps: InboxContextDeps) {
         currentUserId: me?.id,
         currentUserName: me?.name,
         previousCommentBody,
+        ...(reply ? { reply } : {}),
       });
       if (issue || history.length || ctx.suppressedReason || ctx.summaryLine) {
         deps.store?.put(item.id, item.head, toRowEnrichment(ctx));

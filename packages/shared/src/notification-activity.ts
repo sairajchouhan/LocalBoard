@@ -38,3 +38,9 @@ export type NotificationActivityPage = {
   before: number | null;
   coverage: NotificationCoverage[];
 };
+
+/** One activity line: the actor and what they did, with the actor named once (Jira's own sentence already starts with them). */
+export const activityLine = (event: Pick<NotificationObservation, "actor" | "message">) =>
+  !event.actor || event.message.startsWith(`${event.actor} `) || event.message === event.actor
+    ? event.message
+    : `${event.actor} ${event.message}`;

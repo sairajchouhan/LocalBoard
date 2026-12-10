@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildConfluenceAiRuns, findSiblingPageBundles, isThirdPartyAssignment } from "./inbox-context";
 import { summarizeJiraGroup, mergeJiraContexts } from "./inbox-jira-context";
-import type { InboxItem, InboxNote } from "./inbox-model";
+import { describe as describeNote, type InboxItem, type InboxNote } from "./inbox-model";
 import type { HistoryEntry } from "./jira-history";
 
 const baseItem = (overrides: Partial<InboxItem> = {}): InboxItem => ({
@@ -70,6 +70,84 @@ describe("inbox-context & inbox-jira-context", () => {
     ];
     const bundles = findSiblingPageBundles(items);
     expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  test("a comment that answers another one reads as a reply, with the parent it answered", () => {
+    const item = baseItem({
+      kind: "comment",
+      message: "Hitesh commented on a task",
+      preview: "on it now",
+      commentId: "10350",
+      actor: { name: "Hitesh" },
+    });
+    const reply = (authorId: string, author: string) =>
+      summarizeJiraGroup({
+        item,
+        notes: [],
+        history: [],
+        issue: { key: "KAN-16", status: "To Do" },
+        currentUserId: "me",
+        reply: { parentId: "10340", authorId, author, comment: "Can you check this?" },
+      }).reply;
+    expect(reply("me", "cloud sairaj")).toEqual({ actor: "Hitesh", author: "cloud sairaj", toYou: true, comment: "Can you check this?" });
+    expect(reply("sam", "Sairaj Chouhan")).toEqual({ actor: "Hitesh", author: "Sairaj Chouhan", toYou: false, comment: "Can you check this?" });
+    // A comment that answers nothing has no reply: it stays "commented".
+    const plain = summarizeJiraGroup({ item, notes: [], history: [], issue: { key: "KAN-16", status: "To Do" }, currentUserId: "me" });
+    expect(plain.reply).toBeUndefined();
+  });
+
+  test("a status change reads the same in the row's seeded summary as in its sentence", () => {
+    const item = baseItem({
+      kind: "status",
+      message: "Hitesh Shetty changed a task from To Do to In Progress",
+      status: "In Progress",
+      actor: { name: "Hitesh Shetty" },
+      time: "2026-12-10T13:20:42Z",
+    });
+    const ctx = summarizeJiraGroup({ item, notes: [], history: [], issue: { key: "KAN-353", status: "In Progress" } });
+    expect(ctx.netStatusDelta).toEqual({ from: "To Do", to: "In Progress" });
+    expect(ctx.summaryLine).toBe("Status updated by Hitesh Shetty");
+    expect(ctx.summaryLine).toBe(describeNote(item));
+  });
+
+  test("a mention with no comment text leaves the wording to the sentence that knows where it was", () => {
+    const mention = (message: string, preview: string) =>
+      baseItem({ kind: "mentioned", message, preview, actor: { name: "Sairaj Chouhan" }, time: "2026-12-10T13:20:21Z" });
+    const description = summarizeJiraGroup({
+      item: mention("Sairaj Chouhan mentioned you on a task", ""),
+      notes: [],
+      history: [],
+      issue: { key: "KAN-350", status: "To Do" },
+    });
+    expect(description.summaryLine).toBeUndefined();
+    expect(description.mention?.comment).toBe("");
+    const comment = summarizeJiraGroup({
+      item: mention("Sairaj Chouhan mentioned you in a comment", "look here"),
+      notes: [],
+      history: [],
+      issue: { key: "KAN-349", status: "To Do" },
+    });
+    expect(comment.summaryLine).toBe("Sairaj mentioned you: look here");
+  });
+
+  test("names Jira's time tracking fields in the field-change table", () => {
+    const history: HistoryEntry[] = [
+      {
+        id: "h1",
+        at: "2026-12-03T12:15:08Z",
+        actor: { id: "u1", name: "Hitesh" },
+        items: [
+          { field: "timeoriginalestimate", fieldId: "timeoriginalestimate", from: "3600", fromText: "1h", to: "10800", toText: "3h" },
+        ],
+      },
+    ];
+    const ctx = summarizeJiraGroup({
+      item: baseItem({ time: "2026-12-03T12:15:30Z" }),
+      notes: [],
+      history,
+      issue: { key: "VB-2870", status: "QA" },
+    });
+    expect(ctx.fieldDiffs.map((d) => d.field)).toEqual(["Original estimate"]);
   });
 
   test("suppresses bot-label ping-pong (+/-agent-working) as net-zero noise", () => {

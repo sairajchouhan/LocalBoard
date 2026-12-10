@@ -112,9 +112,9 @@ export function typedDetail(at: Date, now: Date, label: string): string {
   return `in ${days > 0 && days < 60 ? plural(days, "day") : distance(at.getTime() - now.getTime())}`;
 }
 
-/** Linear's short distance (`ts`: `bi(e, {short, withoutSuffix})` over `ii`, startup-entry): "now" under a minute, "45min",
- *  whole hours up to a day (a part hour of 40 minutes or more rounds up below 8h), days (weeks at 7, 14, 21, 28), weeks below 10,
- *  months below a year, then years. */
+/** Linear's short distance (`ts`: `bi(e, {short, withoutSuffix})` over `ii`, startup-entry): "now" under a minute, minutes
+ *  ("45m"), whole hours up to a day (a part hour of 40 minutes or more rounds up below 8h), days (weeks at 7, 14, 21, 28),
+ *  weeks below 10, months below a year, then years. */
 export function shortDistance(ms: number): string {
   const e = Math.abs(ms);
   // `yi`: whole units, rounding up from two thirds (`ti` = .66).
@@ -122,7 +122,7 @@ export function shortDistance(ms: number): string {
   if (e < MINUTE) return "now";
   if (e < HOUR) {
     const n = Math.round(e / MINUTE);
-    return n === 60 ? "1h" : `${n}min`;
+    return n === 60 ? "1h" : `${n}m`;
   }
   if (e < 8 * HOUR) {
     const n = Math.floor(e / HOUR);
@@ -145,8 +145,11 @@ export function shortDistance(ms: number): string {
   return `${up(e / YEAR)}y`;
 }
 
-/** Linear's snoozed line and Unsnooze detail (`XSt`): "Snoozed for 2d". Under a minute `ts` already reads "now", so Linear's
- *  "a few more seconds" branch (for "just now") never runs: it reads "Snoozed for now". */
-export const snoozedFor = (until: number, now = Date.now()) => `Snoozed for ${shortDistance(until - now)}`;
+/** Linear's snooze line and Unsnooze detail (`YSt`, `XSt`): "Snoozed for 2d", "Snoozed for 5m". Its own branch for a time
+ *  under a minute ("a few more seconds") replaces the short distance's "now", so a snooze one minute away names the minute. */
+export const snoozedFor = (until: number, now = Date.now()) => {
+  const distance = shortDistance(until - now);
+  return `Snoozed for ${distance === "now" ? "a few more seconds" : distance}`;
+};
 /** The tooltip of the clock on a row back from snooze: `Unsnoozed ${ts(unsnoozedAt)}`, "Unsnoozed 2h". */
 export const unsnoozedAgo = (at: number, now = Date.now()) => `Unsnoozed ${shortDistance(now - at)}`;

@@ -110,6 +110,17 @@ export type JiraMentionState = {
   issueSettled: boolean;
 };
 
+/** A comment that answers another one (Jira's `parentId`): Linear reads it "replied". The parent's author and text are here
+ *  when Jira gives them, so the row and the pane can say what was answered. */
+export type JiraReplyState = {
+  actor: string;
+  /** The parent comment's author, and whether that author is this account. */
+  author?: string;
+  toYou: boolean;
+  /** The parent comment's text, cut to the line the pane shows. */
+  comment?: string;
+};
+
 export type JiraContext = {
   kind: "jira";
   key: string;
@@ -126,6 +137,7 @@ export type JiraContext = {
   addedChildren: string[];
   milestone?: JiraMilestone;
   mention?: JiraMentionState;
+  reply?: JiraReplyState;
   reactionEmoji?: string;
   commentDiff?: { actor: string; at: string; words: WordSpan[] };
   summaryLine?: string;

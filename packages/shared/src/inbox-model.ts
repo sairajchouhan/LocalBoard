@@ -41,6 +41,8 @@ export type InboxRowEnrichment = {
   suppressedReason?: string;
   /** The comment this row's head notification is about is gone from the issue in Jira: its author deleted it afterwards. */
   commentDeleted?: boolean;
+  /** The head comment answers another one: Linear reads the row "replied". The parent's author and text, when Jira gave them. */
+  reply?: { author?: string; toYou: boolean; comment?: string };
 };
 
 /** One row: Jira groups notifications per issue (groupId = the issue's ARI), like Linear. The row shows the group's main
@@ -338,10 +340,16 @@ export function groupSummary(item: Pick<InboxItem, "count" | "others">): string 
   return `+${n} update${n === 1 ? "" : "s"}${first ? ` from ${first.name}${more.length ? " and others" : ""}` : ""}`;
 }
 
+/** A status change's sentence, as Linear's status notification reads (`IssueStatusChangedAllNotificationPresenter`): it names
+ *  the actor, not the new status; the row's status icon and hover title carry the move. */
+export const statusChangedBy = (who: string) => `Status updated by ${who}`;
+
 /** A notification's sentence: Linear's words (its notification presenters, 2026-11-08), carrying everything Jira's sentence
- *  says: the issue type ("assigned the story to you"), both statuses of a change, and where a mention is. */
+ *  says: the issue type ("assigned the story to you"), both statuses of a change, where a mention is, and whether a
+ *  comment answers another one. */
 export function describe(
   note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status"> & {
+    replied?: boolean;
     enrichment?: Pick<InboxRowEnrichment, "commentDeleted">;
   },
 ): string {
@@ -363,14 +371,13 @@ export function describe(
         ? `${who} mentioned you in ${type ? `the ${type}` : "an issue"} description`
         : `${who} mentioned you in a comment${preview}${deleted}`;
     case "comment":
-      return `${who} ${/\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}${deleted}`;
+      // Jira words a reply "commented on a task": the comment's parent (`replied`) is what makes it a reply, as Linear's
+      // comment notification reads it. A bot's sentence may say "replied" on its own.
+      return `${who} ${note.replied || /\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}${deleted}`;
     case "reaction":
       return `${who} reacted to${preview || " your comment"}`;
-    case "status": {
-      const to = statusChange(note)?.to ?? note.status;
-      // Jira collapses custom statuses into three broad icon categories, so the row names the new status up front where it never truncates.
-      return to ? `Moved to ${to} by ${who}` : `Status updated by ${who}`;
-    }
+    case "status":
+      return statusChangedBy(who);
     case "created":
       return `${who} created a new ${type || "issue"}`;
     default:
@@ -391,7 +398,7 @@ export const ROW_PREVIEW = 100;
  *  one the row's icon shows (the mirrored issue's current status), so a screen reader hears what the eye sees. The comment is
  *  cut to `ROW_PREVIEW` characters, so a long one doesn't make the row's name a thousand characters long. `sentence` is the one
  *  the row shows when it names the change Jira's sentence leaves out. */
-export const rowLabel = (item: InboxItem, status = item.status, sentence = describe({ ...item, preview: truncate(item.preview, ROW_PREVIEW) })) =>
+export const rowLabel = (item: InboxItem, status = item.status, sentence = describe({ ...item, preview: truncate(item.preview, ROW_PREVIEW), replied: !!item.enrichment?.reply })) =>
   [
     item.unread ? "Unread" : "Read",
     item.key,

@@ -136,7 +136,7 @@ test("rich inbox content renders Confluence section diffs, inline Q&A sweep, AI 
         addedLinks: ["TEST-99"],
         mergedCount: 3,
       },
-      summaryLine: "In Progress → Ready to Deploy · +2 files",
+      summaryLine: "Status updated by Sam · +2 files",
       stateBadge: { label: "Ready to Deploy · PR merged", tone: "ok" },
       actionHint: "Settled — no action needed.",
       suppressedNoteIds: [],

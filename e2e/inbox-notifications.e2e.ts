@@ -471,3 +471,108 @@ test("11. the display options carry no Show read toggle: the header eye is the o
   await page.getByRole("button", { name: "Show unreads only" }).click();
   await expect(page.getByRole("button", { name: "Show read" })).toBeVisible();
 });
+
+test("63. the notification activity names each actor once", async ({ page, app, fixtureUrl }) => {
+  await app.seed();
+  // Reading the inbox is what the activity page records; then it lists what it saw.
+  await inboxLink(page).click();
+  await page.goto(`${fixtureUrl}/inbox?activity=1`);
+  await expect(page.getByRole("heading", { name: "Notification activity" })).toBeVisible();
+  const lines = page.locator("ol > li p");
+  await expect(lines.filter({ hasText: "commented on a task" }).first()).toBeVisible();
+  await expect(page.getByText(/Sam Sam|Kim Kim/)).toHaveCount(0);
+  await expect(lines.getByText("Sam commented on a task", { exact: true }).first()).toBeVisible();
+});
+
+test("62. a Jira reply reads as a reply, and its pane names the comment it answered", async ({ page, app }) => {
+  await app.seed();
+  // The server seeds a row's reply summary and answers its pane context; both are mocked here, as the fixture keeps no
+  // enrichment pipeline. TEST-4's comment is the reply in the fixture's threaded issue.
+  await page.route("**/api/inbox", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    const json = (await res.json()) as { items?: any[] };
+    json.items = (json.items ?? []).map((it) =>
+      it.key === "TEST-4" ? { ...it, enrichment: { reply: { toYou: true, author: "Alex", comment: "Looks good to me" } } } : it,
+    );
+    await route.fulfill({ response: res, body: JSON.stringify(json) });
+  });
+  await page.route("**/api/inbox/context", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        kind: "jira",
+        key: "OUT-9",
+        settled: false,
+        prs: [],
+        fieldDiffs: [],
+        attachmentsAdded: 0,
+        addedChildren: [],
+        suppressedNoteIds: [],
+        reply: { actor: "Kim", toYou: false, author: "Alex", comment: "Should this ship?" },
+      }),
+    }),
+  );
+  await app.pushInbox({
+    n: 9,
+    key: "OUT-9",
+    title: "Outside the mirror",
+    type: "updated",
+    message: "Kim commented on a task",
+    comment: "Yes, with the flag",
+    commentId: "500",
+  });
+  await inboxLink(page).click();
+  // The row words the reply as Linear does, from the server's seeded summary.
+  await expect(row(page, "Read", "TEST-4")).toContainText("Sam replied: Looks good to me");
+  await expect(row(page, "Read", "TEST-4")).not.toContainText("Sam commented");
+  await expect(row(page, "Read", "TEST-4")).toHaveAccessibleName(/Sam replied: Looks good to me/);
+  // A pane without the issue in the mirror names the comment that was answered.
+  await row(page, "Unread", "OUT-9").click();
+  const pane = page.locator("[data-inbox-notification-pane]");
+  await expect(pane).toContainText("Kim replied to Alex's comment");
+  await expect(pane).toContainText("Should this ship?");
+});
+
+test("61. a status change reads as Linear words it, and the row still carries the move", async ({ page, app }) => {
+  await app.seed();
+  await inboxLink(page).click();
+  const test3 = row(page, "Unread", "TEST-3");
+  await expect(test3).toContainText("Status updated by Sam");
+  await expect(test3).not.toContainText("→");
+  // Jira's both names stay on the row: the hover title of its sentence, and the status icon's own.
+  await expect(test3.getByText("Status updated by Sam")).toHaveAttribute("title", "Doing → Done");
+});
+
+test("60. a mention Jira put in the description says where it was, with no dangling colon", async ({ page, app }) => {
+  await app.seed();
+  await app.pushInbox({
+    n: 3,
+    key: "TEST-3",
+    title: "Browser fixture 3",
+    type: "mentioned",
+    message: "Sam mentioned you on a task",
+  });
+  await inboxLink(page).click();
+  const test3 = row(page, "Unread", "TEST-3");
+  await expect(test3).toContainText("Sam mentioned you in the task description");
+  await expect(test3).not.toContainText("mentioned you:");
+});
+
+test("59. a time tracking change reads with Jira's own field names, never their ids", async ({ page, app }) => {
+  const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const sam = { id: "sam", name: "Sam" };
+  const time = (field: string) => ({ field, fieldId: field, from: null, fromText: null, to: "10800", toText: "3h" });
+  await app.seed({
+    history: {
+      "TEST-2": [{ id: "h1", at: at(5 * 60_000 + 400), actor: sam, items: [time("timeoriginalestimate"), time("timeestimate")] }],
+    },
+  });
+  await inboxLink(page).click();
+  const test2 = row(page, "Unread", "TEST-2");
+  await expect(test2).toContainText("Sam set the original estimate to 3h and set the remaining estimate to 3h");
+  await expect(test2).toHaveAccessibleName(/set the original estimate to 3h/);
+  await expect(test2).not.toContainText("timeoriginalestimate");
+  await expect(test2).not.toContainText("timeestimate");
+});

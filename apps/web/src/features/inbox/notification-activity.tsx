@@ -1,7 +1,7 @@
 import { fetchApi } from "../../lib/profile";
 import { useEffect, useState } from "react";
 import { Button, ButtonLink } from "../../components/button";
-import type { NotificationActivityPage } from "@localboard/shared/notification-activity";
+import { activityLine, type NotificationActivityPage } from "@localboard/shared/notification-activity";
 
 async function readActivity(before: number | null, signal: AbortSignal): Promise<NotificationActivityPage> {
   const path = before === null ? "/api/inbox/activity" : `/api/inbox/activity?before=${before}`;
@@ -59,7 +59,7 @@ export function NotificationActivityScreen() {
                       {new Date(event.seenAt).toLocaleString()}
                     </time>
                   </div>
-                  <p>{[event.actor, event.message].filter(Boolean).join(" ")}</p>
+                  <p>{activityLine(event)}</p>
                   {event.preview && <p className="text-fg-3">{event.preview}</p>}
                   <p className="mt-1 text-fg-3">
                     <strong>{event.decision}</strong> · {event.reason}

@@ -228,7 +228,7 @@ export function Row({
                 {enrichment?.mentionsMe && <span className="ml-1 font-medium text-(--editor-link)">· cc you</span>}
               </>
             ) : (
-              <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe(item)} onText={setNamed} />
+              <NoteSentence note={item} issueKey={issue ? item.key : ""} head={item.head} fallback={describe({ ...item, replied: !!enrichment?.reply })} onText={setNamed} />
             )}
           </Text>
           {/* Linear monochrome right-side metadata: muted count + tabular timestamp, zero loud pills. */}
@@ -1273,7 +1273,7 @@ export function InboxNotification({ row }: { row: InboxItem }) {
         {[row.issueType, row.key || row.space, row.status, row.category === "watching" ? "Watching" : "Direct"].filter(Boolean).join(" · ")}
       </Text>
       <Text as="p" variant="small" color="base" className="mt-3">
-        <NoteSentence note={row} issueKey={row.key} head={row.head} fallback={describe({ ...row, preview: "" })} />{" "}
+        <NoteSentence note={row} issueKey={row.key} head={row.head} fallback={describe({ ...row, preview: "", replied: !!row.enrichment?.reply })} />{" "}
         <time dateTime={row.time} title={fullTime(row.time)} className="text-fg-3">
           {shortAgo(row.time)}
         </time>

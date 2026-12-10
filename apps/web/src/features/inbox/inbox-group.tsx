@@ -63,7 +63,7 @@ function useGroupNotes(row: InboxItem) {
 /** One notification as an activity row; a comment's text follows in a card with a link to the comment itself. With the issue
  *  open here the card is three lines at most, as Linear's comment card (`truncate: 3`, `wrap: "pretty"`, small labelBase);
  *  otherwise this pane is the only place to read it, and it reads whole. */
-export function InboxGroupNote({ note, row, mirrored }: { note: InboxNote; row: Pick<InboxItem, "key" | "head">; mirrored: boolean }) {
+export function InboxGroupNote({ note, row, mirrored }: { note: InboxNote; row: Pick<InboxItem, "key" | "head" | "enrichment">; mirrored: boolean }) {
   const anchor = commentAnchor(note);
   // An issue open here links to its comment on this page; otherwise Jira's own link opens the comment in Jira.
   const href = mirrored && anchor ? `#${anchor}` : note.link;
@@ -79,7 +79,7 @@ export function InboxGroupNote({ note, row, mirrored }: { note: InboxNote; row: 
         }
       >
         <span className="text-fg-2">
-          <NoteSentence note={note} issueKey={row.key} head={row.head} fallback={describe({ ...note, preview: "" })} />
+          <NoteSentence note={note} issueKey={row.key} head={row.head} fallback={describe({ ...note, preview: "", replied: note.id === row.head && !!row.enrichment?.reply })} />
         </span>
       </ActivityEntry>
       {note.preview && (

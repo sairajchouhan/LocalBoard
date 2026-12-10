@@ -39,6 +39,8 @@ export type InboxRowEnrichment = {
   mentionsMe?: boolean;
   settled?: boolean;
   suppressedReason?: string;
+  /** The head comment answers another one: Linear reads the row "replied". The parent's author and text, when Jira gave them. */
+  reply?: { author?: string; toYou: boolean; comment?: string };
 };
 
 /** One row: Jira groups notifications per issue (groupId = the issue's ARI), like Linear. The row shows the group's main
@@ -341,7 +343,7 @@ export const statusChangedBy = (who: string) => `Status updated by ${who}`;
 
 /** A notification's sentence: Linear's words (its notification presenters, 2026-11-08), carrying everything Jira's sentence
  *  says: the issue type ("assigned the story to you"), both statuses of a change, and where a mention is. */
-export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status">): string {
+export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status"> & { replied?: boolean }): string {
   const who = note.actor?.name ?? "Someone",
     preview = note.preview ? `: ${note.preview}` : "",
     type = issueTypeOf(note.message).toLowerCase();
@@ -356,7 +358,9 @@ export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "p
         ? `${who} mentioned you in ${type ? `the ${type}` : "an issue"} description`
         : `${who} mentioned you in a comment${preview}`;
     case "comment":
-      return `${who} ${/\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}`;
+      // Jira words a reply "commented on a task": the comment's parent (`replied`) is what makes it a reply, as Linear's
+      // comment notification reads it. A bot's sentence may say "replied" on its own.
+      return `${who} ${note.replied || /\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}`;
     case "reaction":
       return `${who} reacted to${preview || " your comment"}`;
     case "status":

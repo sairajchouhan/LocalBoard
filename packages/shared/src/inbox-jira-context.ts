@@ -39,9 +39,18 @@ export type SummarizeJiraInput = {
   currentUserId?: string;
   currentUserName?: string;
   previousCommentBody?: string;
+  /** The comment this notification is about, when it answers another one (read from Jira by the server). */
+  reply?: JiraReply;
 };
 
+/** A comment notification's comment as Jira holds it: the parent it answers, and the parent's author and text when the issue
+ *  the app already read carries that comment. */
+export type JiraReply = { parentId?: string; authorId?: string; author?: string; comment?: string };
+
 const norm = (s: string | null | undefined) => (s ?? "").trim();
+
+/** How much of the comment a reply answers the pane quotes: three lines of the card, as the comment card itself shows. */
+const REPLY_QUOTE = 140;
 
 function splitLabels(text: string | null | undefined): string[] {
   return norm(text) ? norm(text).split(/\s+/).filter(Boolean) : [];
@@ -288,7 +297,20 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     };
   }
 
-  // --- 6. Comment-edit diff & Reaction emoji ---
+  // --- 6. Reply state (a comment that answers another one) ---
+  // Jira words a reply "commented on a task": only the comment's `parentId` says it answers one. The row says "replied", as
+  // Linear's comment notification does, and the pane names the comment it answered.
+  const replyNote = [...chronoNotes].reverse().find((n) => n.kind === "comment");
+  const reply = input.reply
+    ? {
+        actor: replyNote?.actor?.name ?? item.actor?.name ?? "Someone",
+        ...(input.reply.author ? { author: input.reply.author } : {}),
+        toYou: !!currentUserId && input.reply.authorId === currentUserId,
+        ...(input.reply.comment ? { comment: input.reply.comment.slice(0, REPLY_QUOTE) } : {}),
+      }
+    : undefined;
+
+  // --- 7. Comment-edit diff & Reaction emoji ---
   const commentEditNote = [...chronoNotes].reverse().find((n) => /updated the comment/i.test(n.message) && n.preview);
   const commentDiff =
     commentEditNote && input.previousCommentBody && input.previousCommentBody !== commentEditNote.preview
@@ -302,7 +324,7 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
   const reactionNote = notes.find((n) => n.kind === "reaction");
   const reactionEmoji = reactionNote ? extractReactionEmoji(reactionNote) : undefined;
 
-  // --- 7. Summary line, live state badge, and action hint ---
+  // --- 8. Summary line, live state badge, and action hint ---
   const firstName = (name?: string) => (name?.trim().split(/\s+/)[0] || "Someone");
   const mergedPr = prs.find((p) => /merged/i.test(p.status));
   let summaryLine: string | undefined;
@@ -373,6 +395,7 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     addedChildren: [...addedChildren],
     ...(milestone ? { milestone } : {}),
     ...(mention ? { mention } : {}),
+    ...(reply ? { reply } : {}),
     ...(reactionEmoji ? { reactionEmoji } : {}),
     ...(commentDiff ? { commentDiff } : {}),
     ...(summaryLine ? { summaryLine } : {}),
@@ -396,6 +419,7 @@ export function mergeJiraContexts(base: JiraContext, enriched: JiraContext): Jir
     stateBadge: enriched.stateBadge ?? base.stateBadge,
     actionHint: enriched.actionHint ?? base.actionHint,
     mention: base.mention ? (enriched.mention ?? base.mention) : undefined,
+    reply: base.reply ? (enriched.reply ?? base.reply) : undefined,
     commentDiff: base.commentDiff ? (enriched.commentDiff ?? base.commentDiff) : undefined,
     suppressedReason: base.suppressedReason ? (enriched.suppressedReason ?? base.suppressedReason) : undefined,
     // A milestone card without a status move is the read's alone (an attachment burst): it stays a field-change row, not a

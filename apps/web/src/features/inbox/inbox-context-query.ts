@@ -87,6 +87,7 @@ export function rowJiraContext(item: InboxItem, issue?: Issue): JiraContext {
     currentUserId: ME.id,
     currentUserName: ME.name,
     ...(prevBody ? { previousCommentBody: prevBody } : {}),
+    ...(item.enrichment?.reply ? { reply: item.enrichment.reply } : {}),
   });
 }
 

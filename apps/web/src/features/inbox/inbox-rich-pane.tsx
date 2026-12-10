@@ -623,6 +623,7 @@ export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
     chips.length > 0 ||
     !!ctx.suppressedReason ||
     !!ctx.mention ||
+    !!ctx.reply ||
     !!ctx.milestone ||
     !!ctx.commentDiff ||
     ctx.fieldDiffs.length > 0;
@@ -688,6 +689,17 @@ export function JiraRichCard({ ctx }: { ctx: JiraContext }) {
             </span>
           </div>
           {ctx.mention.comment && <p className="mt-1 text-fg-2">{ctx.mention.comment}</p>}
+        </div>
+      )}
+
+      {ctx.reply && (
+        <div className="rounded border-l-2 border-line bg-col/40 px-2.5 py-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <strong className="font-medium text-fg">
+              {ctx.reply.actor} replied to {ctx.reply.toYou ? "your comment" : ctx.reply.author ? `${ctx.reply.author}'s comment` : "a comment"}
+            </strong>
+          </div>
+          {ctx.reply.comment && <p className="mt-1 text-fg-2 line-clamp-3">"{ctx.reply.comment}"</p>}
         </div>
       )}
 

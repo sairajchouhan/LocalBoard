@@ -9,6 +9,7 @@ const webkitSpecs = [
   "board-views.e2e.ts",
   "issue-detail-navigation.e2e.ts",
   "issue-detail-properties.e2e.ts",
+  "labels-multi-select.e2e.ts",
   "issue-detail-relations.e2e.ts",
   "issue-detail-delete.e2e.ts",
   "comments-journeys.e2e.ts",

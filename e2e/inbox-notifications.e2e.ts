@@ -328,6 +328,18 @@ test("57. a notification that only says a work item was updated names the change
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
 
+test("63. the notification activity names each actor once", async ({ page, app, fixtureUrl }) => {
+  await app.seed();
+  // Reading the inbox is what the activity page records; then it lists what it saw.
+  await inboxLink(page).click();
+  await page.goto(`${fixtureUrl}/inbox?activity=1`);
+  await expect(page.getByRole("heading", { name: "Notification activity" })).toBeVisible();
+  const lines = page.locator("ol > li p");
+  await expect(lines.filter({ hasText: "commented on a task" }).first()).toBeVisible();
+  await expect(page.getByText(/Sam Sam|Kim Kim/)).toHaveCount(0);
+  await expect(lines.getByText("Sam commented on a task", { exact: true }).first()).toBeVisible();
+});
+
 test("62. a Jira reply reads as a reply, and its pane names the comment it answered", async ({ page, app }) => {
   await app.seed();
   // The server seeds a row's reply summary and answers its pane context; both are mocked here, as the fixture keeps no

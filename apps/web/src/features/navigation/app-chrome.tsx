@@ -300,11 +300,11 @@ export const Sidebar = memo(function Sidebar({ boards }: { boards: Board[] }) {
             <SidebarMore prefs={prefs} />
           </div>
           <SidebarSection
-            label="Your spaces"
+            label="Your boards"
             expanded={expanded("boards")}
             onToggle={() => toggle("boards")}
             onToggleAll={toggleAll}
-            action={<SectionAction label="Add space" onPress={() => ui.send({ type: "overlay.open", overlay: "add-board" })} />}
+            action={<SectionAction label="Add board" onPress={() => ui.send({ type: "overlay.open", overlay: "add-board" })} />}
           >
             <Sortable ids={spaces.ids} onMove={spaces.onMove}>
               {spaces.sorted.map((b, index) => (
@@ -442,7 +442,7 @@ const sidebarMoreEntries = (prefs: SidebarPrefs) =>
     // Linear's Members and Teams (`Jp.more_workspace`); a Jira space is Linear's team.
     [
       { name: "Members", icon: "user", shortcut: hotkeyOf("open-user"), run: () => runShortcut("open-user") },
-      { name: "Spaces", icon: "board", shortcut: hotkeyOf("team-open"), run: () => runShortcut("team-open") },
+      { name: "Boards", icon: "board", shortcut: hotkeyOf("team-open"), run: () => runShortcut("team-open") },
     ],
   );
 
@@ -796,7 +796,7 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
   const entries = () => boardEntries(board, hotkeyOf("copy-url"));
   return (
     <div className="sidebar-row" data-menu-open={anchor ? "" : undefined}>
-      <ContextMenu label="Space options" entries={entries}>
+      <ContextMenu label="Board options" entries={entries}>
         <SidebarLink
           row={{ place: { to: "board", board: board.id } }}
           to={{ board: board.id, selected: null, panel: false }}
@@ -807,8 +807,8 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
         </SidebarLink>
       </ContextMenu>
       <IconButton
-        label="Space menu"
-        tooltip="Space options"
+        label="Board menu"
+        tooltip="Board options"
         variant="muted"
         size="small"
         className="sidebar-row-action"
@@ -819,7 +819,7 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
       >
         <Icon name="dots" />
       </IconButton>
-      {anchor && <ActionMenu label="Space options" anchor={anchor} entries={entries()} close={() => setAnchor(null)} />}
+      {anchor && <ActionMenu label="Board options" anchor={anchor} entries={entries()} close={() => setAnchor(null)} />}
     </div>
   );
 }
@@ -1002,7 +1002,7 @@ export const BoardHeader = memo(function BoardHeader() {
           {boardSync && (
             <span
               role="status"
-              aria-label="Syncing space issues"
+              aria-label="Syncing board issues"
               title="Loading remaining issues in the background — active issues are ready to use"
               className="mr-1 inline-flex h-7 items-center gap-1.5 rounded-[5px] border border-line bg-panel/60 px-2 text-[11px] font-medium text-fg-3 tabular-nums"
             >

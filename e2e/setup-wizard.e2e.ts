@@ -25,15 +25,15 @@ test("unconfigured server opens Setup Wizard, validates Jira credentials, picks 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Connected to example.atlassian.net")).toBeVisible();
 
-  const list = page.getByRole("listbox", { name: "Jira spaces" });
+  const list = page.getByRole("listbox", { name: "Jira boards" });
   await expect(list.getByRole("option", { name: /Browser audit/i })).toBeVisible();
   await expect(list.getByRole("option", { name: /Second board/i })).toBeVisible();
 
   // Filter and select both boards.
-  await page.getByRole("textbox", { name: "Search spaces or paste a Jira board link or ID" }).fill("TEST2");
+  await page.getByRole("textbox", { name: "Search boards or paste a Jira board link or ID" }).fill("TEST2");
   await expect(list.getByRole("option")).toHaveCount(1);
   await list.getByRole("option", { name: /Second board/i }).click();
-  await expect(page.getByText("1 space selected")).toBeVisible();
+  await expect(page.getByText("1 board selected")).toBeVisible();
 
   // Launch transitions straight into the live board with no page reload.
   await page.getByRole("button", { name: "Launch LocalBoard" }).click();
@@ -59,7 +59,7 @@ test("a setup screen left open in a second tab moves on once setup finishes in t
     await tab.getByLabel("Atlassian email").fill("dev@example.com");
     await tab.getByLabel("Jira API token").fill("good-token");
     await tab.getByRole("button", { name: "Continue" }).click();
-    await tab.getByRole("listbox", { name: "Jira spaces" }).getByRole("option", { name: /Second board/i }).click();
+    await tab.getByRole("listbox", { name: "Jira boards" }).getByRole("option", { name: /Second board/i }).click();
   }
   await page.getByRole("button", { name: "Launch LocalBoard" }).click();
   await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
@@ -85,7 +85,7 @@ test("an idle setup screen in another tab leaves setup by itself when setup fini
   await page.getByLabel("Atlassian email").fill("dev@example.com");
   await page.getByLabel("Jira API token").fill("good-token");
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("listbox", { name: "Jira spaces" }).getByRole("option", { name: /Second board/i }).click();
+  await page.getByRole("listbox", { name: "Jira boards" }).getByRole("option", { name: /Second board/i }).click();
   await page.getByRole("button", { name: "Launch LocalBoard" }).click();
   await expect(page.getByRole("grid", { name: "Todo" }).getByRole("row").first()).toBeVisible();
 

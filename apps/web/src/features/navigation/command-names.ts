@@ -15,7 +15,7 @@ export const COMMAND_NAMES: Readonly<Record<string, string>> = {
   "open-document": "Open document…",
   "open-user": "Open user…",
   "favorite-open": "Open favorite…",
-  "team-open": "Open space…",
+  "team-open": "Open board…",
   "view-open": "Open view…",
   "epic-open": "Open epic…",
   // The issue's Rename, description focus and subscribers, as live ⌘K lists them.

@@ -144,7 +144,7 @@ const allIssues = (board: Board) => ({ board: board.id, scope: "all", selected: 
 function SpaceCrumb({ board }: { board: Board }) {
   return (
     <Crumb id="space">
-      <ContextMenu label="Space options" entries={() => [boardCopyURL(board, hotkeyOf("copy-url"))]}>
+      <ContextMenu label="Board options" entries={() => [boardCopyURL(board, hotkeyOf("copy-url"))]}>
         <CrumbLink to={allIssues(board)} aria-label={board.name} title={board.name} isDisabled={false} onPress={clearBoardTools} className={CRUMB}>
           <span aria-hidden="true" className={CRUMB_ICON}>
             <span className="grid size-4 place-items-center rounded-[4px] bg-accent text-[9px] font-semibold text-white">{initialOf(board.name)}</span>

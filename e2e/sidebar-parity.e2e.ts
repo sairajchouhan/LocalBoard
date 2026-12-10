@@ -103,7 +103,7 @@ test("section header: hover fill, a caret that turns, a + shown on hover, Alt+cl
   await app.seed();
   const sidebar = nav(page);
   const header = sidebar.locator(".sidebar-section-header").first();
-  const add = header.getByRole("button", { name: "Add space" });
+  const add = header.getByRole("button", { name: "Add board" });
   await page.mouse.move(800, 500);
   expect(await style(add.locator(".."), "opacity")).toEqual(["0"]);
   await header.hover();
@@ -111,13 +111,13 @@ test("section header: hover fill, a caret that turns, a + shown on hover, Alt+cl
   expect(await style(add.locator(".."), "opacity")).toEqual(["1"]);
   const caret = header.locator(".sidebar-section-caret");
   await expect(caret).toHaveCSS("transform", /matrix\(0, 1, -1, 0/);
-  const trigger = sidebar.getByRole("button", { name: "Collapse your spaces section" });
+  const trigger = sidebar.getByRole("button", { name: "Collapse your boards section" });
   await trigger.click();
-  await expect(sidebar.getByRole("button", { name: "Expand your spaces section" })).toHaveAttribute("aria-expanded", "false");
+  await expect(sidebar.getByRole("button", { name: "Expand your boards section" })).toHaveAttribute("aria-expanded", "false");
   await expect(sidebar.getByRole("link", { name: "Browser audit" })).toHaveCount(0);
   await expect(caret).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
   // Alt+click opens every section at once; one step past, they all close together.
-  await sidebar.getByRole("button", { name: "Expand your spaces section" }).click({ modifiers: ["Alt"] });
+  await sidebar.getByRole("button", { name: "Expand your boards section" }).click({ modifiers: ["Alt"] });
   await expect(sidebar.getByRole("button", { name: /^Collapse .* section$/ })).toHaveCount(await sidebar.locator(".sidebar-section").count());
   await sidebar.getByRole("button", { name: "Collapse views section" }).click({ modifiers: ["Alt"] });
   await expect(sidebar.getByRole("button", { name: /^Collapse .* section$/ })).toHaveCount(0);
@@ -152,17 +152,17 @@ test("menus from the sidebar draw Linear's thinPixel lch(25.68) ring, submenus t
     expect(await style(ring, "border-top-width", "border-top-color", "background-color")).toEqual([thin, "lch(25.68 1.93 272)", "lch(12.72 0.85 272)"]);
 });
 
-test("a section header's right-click lists Members, Spaces and Customize sidebar…, as Linear's Members, Teams", async ({ page, app }) => {
+test("a section header's right-click lists Members, Boards and Customize sidebar…, as Linear's Members, Teams", async ({ page, app }) => {
   await app.seed();
-  await nav(page).getByRole("button", { name: /your spaces section/i }).click({ button: "right" });
+  await nav(page).getByRole("button", { name: /your boards section/i }).click({ button: "right" });
   const menu = page.getByRole("menu").filter({ has: page.getByRole("menuitem", { name: /^Members/ }) });
-  await expect(menu.getByRole("menuitem")).toHaveText([/^Members/, /^Spaces/, /^Customize sidebar…/]);
-  await menu.getByRole("menuitem", { name: /^Spaces/ }).click();
+  await expect(menu.getByRole("menuitem")).toHaveText([/^Members/, /^Boards/, /^Customize sidebar…/]);
+  await menu.getByRole("menuitem", { name: /^Boards/ }).click();
   await expect(menu).toHaveCount(0);
-  // One step past: the space picker lists the fixture's space and opens it.
-  await page.getByRole("dialog", { name: "Open space" }).getByRole("menuitem", { name: "Browser audit" }).click();
+  // One step past: the board picker lists the fixture's board and opens it.
+  await page.getByRole("dialog", { name: "Open board" }).getByRole("menuitem", { name: "Browser audit" }).click();
   await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
-  await nav(page).getByRole("button", { name: /your spaces section/i }).click({ button: "right" });
+  await nav(page).getByRole("button", { name: /your boards section/i }).click({ button: "right" });
   await menu.getByRole("menuitem", { name: /^Members/ }).click();
   await expect(page.getByRole("dialog")).toHaveCount(1);
   await page.keyboard.press("Escape");
@@ -184,7 +184,7 @@ test("light: Search stays pressed in Linear's light fill while search is open", 
 test("a space row shows its … on hover, which opens the space menu with Favorite ⌥F", async ({ page, app, browserName }) => {
   await app.seed();
   const row = nav(page).locator(".sidebar-row").filter({ has: page.getByRole("link", { name: "Browser audit" }) });
-  const more = row.getByRole("button", { name: "Space menu" });
+  const more = row.getByRole("button", { name: "Board menu" });
   await page.mouse.move(800, 500);
   await expect(more).toHaveCSS("opacity", "0");
   await row.hover();

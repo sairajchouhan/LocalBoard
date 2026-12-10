@@ -1593,7 +1593,7 @@ const SPACE_SKELETON_ROWS = [
   { name: "50%", meta: "36%" },
 ] as const;
 
-/** Linear's "add team", for Jira boards: browse/search Jira spaces directly or paste a board link or ID; the board mirrors and opens without a reload. */
+/** Linear's "add team", for Jira boards: browse/search Jira boards directly or paste a board link or ID; the board mirrors and opens without a reload. */
 export function AddBoard() {
   const sidebarBoards = useStore((s) => s.boards);
   const canRemove = sidebarBoards.length > 1;
@@ -1711,7 +1711,7 @@ export function AddBoard() {
       setRemoteResult((prev) =>
         prev ? { ...prev, boards: prev.boards.map((b) => (b.id === board.id ? { ...b, added: false } : b)) } : prev,
       );
-      showNotification({ text: `Removed ${board.name}`, detail: "Add it again from Add space." });
+      showNotification({ text: `Removed ${board.name}`, detail: "Add it again from Add board." });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -1723,9 +1723,9 @@ export function AddBoard() {
   const loading = boards === null && !listError;
 
   return (
-    <Dialog label="Add space" close={close} width={480}>
+    <Dialog label="Add board" close={close} width={480}>
       <Dialog.Header>
-        <Dialog.Title>Add space</Dialog.Title>
+        <Dialog.Title>Add board</Dialog.Title>
         <Dialog.Close />
       </Dialog.Header>
       <form
@@ -1747,8 +1747,8 @@ export function AddBoard() {
           <div className="relative">
             <TextInput
               autoFocus
-              aria-label="Search spaces or paste a Jira board link or ID"
-              placeholder="Search spaces, or paste a Jira board link or ID"
+              aria-label="Search boards or paste a Jira board link or ID"
+              placeholder="Search boards, or paste a Jira board link or ID"
               value={value}
               onChange={(e) => {
                 setValue(e.target.value);
@@ -1778,7 +1778,7 @@ export function AddBoard() {
             <div className="mt-2 overflow-hidden rounded-[6px] border border-line bg-panel/40">
               {loading ? (
                 <div role="status" aria-busy className="p-1">
-                  <span className="sr-only">Loading Jira spaces…</span>
+                  <span className="sr-only">Loading Jira boards…</span>
                   {SPACE_SKELETON_ROWS.map((row, index) => (
                     <div key={index} className="flex items-center gap-2.5 px-2.5 py-2">
                       <Skeleton width={20} height={20} rounded={4} className="shrink-0" />
@@ -1813,7 +1813,7 @@ export function AddBoard() {
               ) : visibleBoards.length > 0 ? (
                 <div
                   role="listbox"
-                  aria-label="Jira spaces"
+                  aria-label="Jira boards"
                   className="max-h-[280px] overflow-y-auto p-1"
                 >
                   {visibleBoards.map((board, index) => {
@@ -1898,7 +1898,7 @@ export function AddBoard() {
                     {searching
                       ? "Searching Jira…"
                       : trimmed
-                        ? `No spaces matching "${trimmed}".`
+                        ? `No boards matching "${trimmed}".`
                         : "No Jira boards found for this account."}
                   </Text>
                 </div>
@@ -1913,7 +1913,7 @@ export function AddBoard() {
             </p>
           ) : looksLikeUrl ? (
             <Text className="mt-2" as="p" variant="mini" color="muted">
-              Press Add space to connect this Jira board. LocalBoard only reads it.
+              Press Add board to connect this Jira board. LocalBoard only reads it.
             </Text>
           ) : partial && !listError ? (
             <Text className="mt-2" as="p" variant="mini" color="muted">
@@ -1942,7 +1942,7 @@ export function AddBoard() {
               size="medium"
               icon={busy ? <GridLoader variant="pong" size="small" /> : undefined}
             >
-              {busy ? "Syncing…" : "Add space"}
+              {busy ? "Syncing…" : "Add board"}
             </Button>
           )}
         </Dialog.Footer>

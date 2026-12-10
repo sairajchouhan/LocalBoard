@@ -214,7 +214,7 @@ export function SetupWizard({
           </div>
           <Text variant="small" color="muted">
             {connected
-              ? "Choose which Jira spaces to keep in your sidebar."
+              ? "Choose which Jira boards to keep in your sidebar."
               : "Connect your Jira Cloud account to get started."}
           </Text>
           <ProfileSwitcher />
@@ -227,7 +227,7 @@ export function SetupWizard({
             </span>
             <span className="text-fg-4">/</span>
             <span className={`font-medium ${connected ? "text-fg" : "text-fg-3"}`}>
-              2. Choose spaces
+              2. Choose boards
             </span>
           </div>
 
@@ -351,8 +351,8 @@ export function SetupWizard({
                 <div className="relative">
                   <TextInput
                     autoFocus
-                    aria-label="Search spaces or paste a Jira board link or ID"
-                    placeholder="Search spaces, or paste a Jira board link or ID"
+                    aria-label="Search boards or paste a Jira board link or ID"
+                    placeholder="Search boards, or paste a Jira board link or ID"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     className={`w-full ${searching ? "pr-8" : ""}`}
@@ -416,7 +416,7 @@ export function SetupWizard({
                     {visibleBoards.length > 0 ? (
                       <div
                         role="listbox"
-                        aria-label="Jira spaces"
+                        aria-label="Jira boards"
                         aria-multiselectable="true"
                         className="max-h-[260px] overflow-y-auto p-1"
                       >
@@ -475,7 +475,7 @@ export function SetupWizard({
                           {searching
                             ? "Searching Jira…"
                             : trimmedQuery
-                              ? `No spaces matching "${trimmedQuery}".`
+                              ? `No boards matching "${trimmedQuery}".`
                               : "No Jira boards found — paste a Jira board link or ID above."}
                         </Text>
                       </div>
@@ -514,8 +514,8 @@ export function SetupWizard({
               <div className="flex items-center justify-between gap-2 pt-1">
                 <Text variant="mini" color="muted">
                   {totalSelected === 0
-                    ? "Pick at least one space (you can add more anytime)."
-                    : `${totalSelected} space${totalSelected === 1 ? "" : "s"} selected`}
+                    ? "Pick at least one board (you can add more anytime)."
+                    : `${totalSelected} board${totalSelected === 1 ? "" : "s"} selected`}
                 </Text>
                 <Button
                   type="submit"

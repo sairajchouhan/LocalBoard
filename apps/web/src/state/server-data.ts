@@ -209,7 +209,7 @@ export async function removeBoard(id: number) {
   }
   await refreshBoards();
 }
-/** Lists Jira boards visible to this account so Add space can pick them by name. */
+/** Lists Jira boards visible to this account so Add board can pick them by name. */
 export async function fetchAvailableBoards(options: {
   name?: string;
   refresh?: boolean;

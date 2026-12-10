@@ -259,10 +259,10 @@ const EXITS: Exit[] = [
     trip: { kind: "message:move-in-jira", path: "/browse/:key", issue: "TEST-2" },
   },
   {
-    name: "Add space fallback, which says to copy the board's address from Jira when listing fails",
+    name: "Add board fallback, which says to copy the board's address from Jira when listing fails",
     settings: { availableBoardsFailure: true },
     go: async (page) => {
-      await page.getByRole("button", { name: "Add space" }).click();
+      await page.getByRole("button", { name: "Add board" }).click();
       await expect(page.getByText(JIRA_MESSAGES["board-address"].phrase)).toBeVisible();
     },
     trip: { kind: "message:board-address", path: "/jira/software/projects/:project/boards/:id" },

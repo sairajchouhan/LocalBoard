@@ -460,24 +460,25 @@ export function EstimateMenu({ anchor, board, value, onChange, close }: FieldMen
   const [query, setQuery] = useState("");
   const typed = query.trim() === "" ? NaN : Number(query.trim());
   const custom = Number.isFinite(typed) && typed >= 0 && !ESTIMATES.includes(typed) ? typed : undefined;
-  const unit = board?.estimation?.name.toLowerCase() ?? "points";
+  const plural = board?.estimation?.name.toLowerCase() ?? "points";
+  const unitOf = (n: number) => (n === 1 ? plural.replace(/s$/, "") : plural);
   const values = [...new Set([...ESTIMATES, ...(value === null ? [] : [value])])].sort((a, b) => a - b);
   const pick = (next: number | null) => { onChange(next); close(); };
   return (
     <PropertyMenu label="Set estimate" placeholder="Set estimate to…" hotkey={hotkeyOf("estimate")} anchor={anchor}
-      close={close} query={query} onQuery={setQuery} current={value === null ? "No estimate" : `${value} ${unit}`}>
+      close={close} query={query} onQuery={setQuery} current={value === null ? "No estimate" : `${value} ${unitOf(value)}`}>
       <PickerRow value="No estimate" current={value === null} number={0} icon={<Icon name="estimate-none" />} onSelect={() => pick(null)}>
         No estimate
       </PickerRow>
       {values.map((n, i) => (
-        <PickerRow key={n} value={`${n} ${unit}`} keywords={[String(n)]} current={value === n} number={i < 9 ? i + 1 : undefined}
+        <PickerRow key={n} value={`${n} ${unitOf(n)}`} keywords={[String(n)]} current={value === n} number={i < 9 ? i + 1 : undefined}
           icon={<Icon name="estimate" />} onSelect={() => pick(n)}>
-          {n} {unit}
+          {n} {unitOf(n)}
         </PickerRow>
       ))}
       {custom !== undefined && (
         <PickerRow value={`Set estimate to ${custom}`} keywords={[query]} icon={<Icon name="estimate" />} onSelect={() => pick(custom)}>
-          Set estimate to {custom} {unit}
+          Set estimate to {custom} {unitOf(custom)}
         </PickerRow>
       )}
     </PropertyMenu>

@@ -102,11 +102,27 @@ export async function postDesktopNotification(
   return "window";
 }
 
+/** Linear's failure toast for a refused subscribe: name browser settings, since the prompt never appeared. */
+function subscribeFailed() {
+  showNotification({
+    text: "Error subscribing",
+    detail:
+      "Please go to your browser settings and grant this site permission to post notifications to enable this feature.",
+  });
+}
+
 /** Linear's `subscribeUser`: turning desktop notifications on is what asks the browser, so the prompt follows a click. When
- *  the browser refuses, Linear's "Error subscribing" toast says where to allow it, and the setting stays off. */
+ *  the browser refuses, Linear's "Error subscribing" toast says where to allow it, and the setting stays off. A browser can
+ *  also refuse to ask at all (a policy, or a gesture it does not credit): that rejection is the same refusal, not a crash. */
 export async function enableDesktopNotifications() {
   let permission = pushPermission();
-  if (permission === "default") permission = await Notification.requestPermission();
+  if (permission === "default") {
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      permission = pushPermission();
+    }
+  }
   if (permission === "granted") {
     inbox.changePush({ enabled: true });
     void postDesktopNotification("LocalBoard", {
@@ -115,18 +131,20 @@ export async function enableDesktopNotifications() {
     }).catch(() => {});
     return;
   }
-  showNotification({
-    text: "Error subscribing",
-    detail:
-      "Please go to your browser settings and grant this site permission to post notifications to enable this feature.",
-  });
+  subscribeFailed();
 }
 export const disableDesktopNotifications = () => inbox.changePush({ enabled: false });
 
 /** Fires an immediate OS notification so the user can verify Notification Center delivery. */
 export async function sendTestDesktopNotification() {
   let permission = pushPermission();
-  if (permission === "default") permission = await Notification.requestPermission();
+  if (permission === "default") {
+    try {
+      permission = await Notification.requestPermission();
+    } catch {
+      permission = pushPermission();
+    }
+  }
   if (permission !== "granted") {
     showNotification({
       text: "Notifications blocked",

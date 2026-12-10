@@ -56,7 +56,8 @@ test("completing with a new sprint recovers an uncertain creation and moves only
   expect(await command(op, client, true)).toMatchObject({ error: undefined });
   const carry = fixture.values().filter(({ name }) => name === "Carryover");
   expect(carry).toHaveLength(1);
-  expect(fixture.issues.get("PLAN-1")?.sprintIds).toEqual([30, carry[0]!.id]);
+  // As in Jira: the unfinished issue keeps the closed sprint in its history and joins the new one.
+  expect(fixture.issues.get("PLAN-1")?.sprintIds).toEqual([30, 31, carry[0]!.id]);
   expect(fixture.issues.get("PLAN-2")?.sprintIds).toEqual([31]);
   expect(fixture.values().find(({ id }) => id === 31)).toMatchObject({ state: "closed" });
 });
@@ -69,7 +70,7 @@ test("a foreign sprint cannot be managed and completing to the backlog preserves
   });
   expect(fixture.issues.get("PLAN-6")?.sprintIds).toEqual([33]);
   expect(await command({ action: "complete", id: 31, destination: { kind: "backlog" } })).toMatchObject({ error: undefined });
-  expect(fixture.issues.get("PLAN-1")?.sprintIds).toEqual([30]);
+  expect(fixture.issues.get("PLAN-1")?.sprintIds).toEqual([30, 31]);
   expect(fixture.issues.get("PLAN-2")?.sprintIds).toEqual([31]);
 });
 

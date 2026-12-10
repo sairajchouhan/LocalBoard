@@ -215,7 +215,7 @@ test("creates, edits, starts, completes into a future sprint, and deletes from s
   await expect(dialog.getByRole("button", { name: "Move open issues to: Follow-up sprint" })).toBeFocused();
   await dialog.getByRole("button", { name: "Complete sprint" }).click();
   await expect(page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Launch sprint", exact: true })).toBeVisible();
-  await expect.poll(async () => (await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 32]);
+  await expect.poll(async () => (await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 31, 32]);
   expect((await app.jiraIssue("PLAN-2")).issue.sprintIds).toEqual([31]);
 
   dialog = await open("Follow-up sprint", "Delete sprint");
@@ -223,7 +223,7 @@ test("creates, edits, starts, completes into a future sprint, and deletes from s
   await expect(page.getByRole("button", { name: "Follow-up sprint", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   await expect(page.getByText("Finish onboarding", { exact: true })).toBeVisible();
-  expect((await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30]);
+  expect((await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 31]);
 });
 
 test("an offline sprint command survives reload and is sent through the durable journal once", async ({ app, context, page }) => {
@@ -290,7 +290,8 @@ test("completes into a new sprint and returns its incomplete work to the backlog
   await expect(page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Export carryover", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   await expect(page.getByRole("grid", { name: "Backlog", exact: true }).getByText("Fix late export", { exact: true })).toBeVisible();
-  expect((await app.jiraIssue("PLAN-7")).issue.sprintIds).toEqual([]);
+  // Jira keeps both closed sprints the unfinished issue rolled through; it is in no open sprint.
+  expect((await app.jiraIssue("PLAN-7")).issue.sprintIds).toHaveLength(2);
 });
 
 test("draws sprints as cycles: compact bar, details panel with progress and graph, Sprints rows and backlog header actions", async ({ app, page }) => {

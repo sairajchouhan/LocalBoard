@@ -68,8 +68,9 @@ export async function runSprintCommand({ jira, board, command, create, refuse }:
       });
       break;
     case "complete": {
-      if (sprint.state === "closed") break;
-      if (sprint.state !== "active") refuse("Only an active sprint can be completed.");
+      // Jira's own Complete sprint closes first, so the unfinished issues keep the closed sprint in their history and in its
+      // sprint report, then moves them on. A retry after the close still moves them; moving is idempotent.
+      if (sprint.state === "future") refuse("Only an active sprint can be completed.");
       const destination = command.destination;
       const incomplete = await incompleteIssues(jira, board, id);
       let target = null;
@@ -77,11 +78,11 @@ export async function runSprintCommand({ jira, board, command, create, refuse }:
         const next = await jira<unknown>(`${SPRINT}/${destination.id}`).then(jiraSprint);
         if (next.state !== "future" || next.originBoardId !== board) refuse("Choose a future sprint on this board.");
         target = next.id;
-      } else if (incomplete.length && destination.kind === "new") {
+      } else if (incomplete.length && destination.kind === "new" && sprint.state === "active") {
         target = await create({ name: destination.name, goal: "" });
       }
-      await moveSprintIssues(jira, incomplete, target);
-      await update({ state: "closed" });
+      if (sprint.state === "active") await update({ state: "closed" });
+      if (target !== null) await moveSprintIssues(jira, incomplete, target);
       break;
     }
   }

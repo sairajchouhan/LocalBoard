@@ -51,7 +51,7 @@ jobs:
 
   build-desktop:
     name: Build desktop (macOS arm64)
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
         with:

@@ -882,9 +882,12 @@ function IssueDueMenu({ issue, anchor, close }: IssueMenuProps) {
 export function BoardDetails({
   board,
   issues,
+  header,
 }: {
   board: Board;
   issues: Issue[];
+  /** A sprint board's sprint blocks, above the breakdown tabs. */
+  header?: ReactNode;
 }) {
   const [tab, setTab] = useState<Grouping>("assignee");
   const { filters } = useViewSettings(board.id);
@@ -899,6 +902,7 @@ export function BoardDetails({
       aria-label="Board details"
       className="w-[300px] shrink-0 overflow-y-auto border-l border-line p-3"
     >
+      {header}
       <Tabs value={tab} onValueChange={(value) => setTab(value as Grouping)}>
         <Tabs.List aria-label="Board summary" className="mb-4">
           {tabs.map(([id, label]) => (

@@ -41,7 +41,8 @@ export function sprintFixture() {
     return issue;
   }
   addIssue("Finish onboarding", "doing", 3, [30, 31]);
-  addIssue("Ship welcome screen", "done", 5, [31]);
+  // Finished mid-sprint, so the burn-up graph climbs.
+  addIssue("Ship welcome screen", "done", 5, [31], date(-2));
   addIssue("Add feedback form", "todo", 2, [32]);
   addIssue("Sketch settings page", "todo", 2, []);
   addIssue("Prepare launch checklist", "done", 1, [30]);

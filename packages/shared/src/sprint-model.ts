@@ -29,7 +29,8 @@ export function sprintRange(sprint: Sprint, now: number): string | undefined {
 export function daysLeft(sprint: Sprint, now: number): number | undefined {
   if (sprint.state !== "active" || !sprint.endDate) return undefined;
   const left = Date.parse(sprint.endDate) - now;
-  return left >= 0 ? Math.ceil(left / DAY) : -Math.ceil(-left / DAY);
+  // Whole days overdue: a sprint that ended 7.3 days ago is 7 days overdue, and one that ended an hour ago is 1.
+  return left >= 0 ? Math.ceil(left / DAY) : -Math.max(1, Math.floor(-left / DAY));
 }
 
 /** Linear's cycle status words: Current, Upcoming for the next one and Planned after it, Completed. */

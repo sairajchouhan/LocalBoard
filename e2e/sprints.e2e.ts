@@ -4,13 +4,14 @@ test("opens all active sprints and the whole board, then follows the keyboard fo
   await app.seed({ sprints: true });
   await page.getByText("Delivery board", { exact: true }).first().click();
   await page.getByRole("button", { name: "Active sprints", exact: true }).click();
-  await expect(page.getByRole("progressbar", { name: "Launch sprint progress" })).toHaveAttribute("aria-valuenow", "1");
+  // Progress counts story points: the done issue's 5 of the sprint's scope.
+  await expect(page.getByRole("progressbar", { name: "Launch sprint progress" })).toHaveAttribute("aria-valuenow", "5");
   await expect(page.getByText("7 days overdue")).toBeVisible();
   await expect(page.getByText("Ship welcome screen", { exact: true })).toBeVisible();
   await expect(page.getByText("Finish onboarding", { exact: true })).toBeVisible();
   await expect(page.getByText("Check partner integration", { exact: true })).toBeVisible();
   await expect(page.getByText("Sketch settings page", { exact: true })).toHaveCount(0);
-  await expect(page.getByText("5 pts", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("5 story points", { exact: true })).toBeVisible();
 
   await page.keyboard.press("j");
   await expect(page.locator("[data-focus-visible='true']")).toHaveCount(1);
@@ -286,4 +287,56 @@ test("completes into a new sprint and returns its incomplete work to the backlog
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   await expect(page.getByRole("grid", { name: "Backlog", exact: true }).getByText("Fix late export", { exact: true })).toBeVisible();
   expect((await app.jiraIssue("PLAN-7")).issue.sprintIds).toEqual([]);
+});
+
+test("draws sprints as cycles: compact bar, details panel with progress and graph, Sprints rows and backlog header actions", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByText("Delivery board", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Active sprints", exact: true }).click();
+  const bar = page.locator("[data-sprint-bar='31']");
+  await expect(bar.locator("[data-sprint-range]")).toHaveText(/^[A-Z][a-z]{2} \d{1,2} → [A-Z][a-z]{2} \d{1,2}$/);
+  await expect(bar).toContainText("8 days left");
+  expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(36);
+
+  // `]` opens the details: one block per active sprint, Scope / Started / Completed in story points, and the burn-up graph.
+  await page.keyboard.press("]");
+  const details = page.locator("[data-sprint-details='31']");
+  await expect(page.locator("[data-sprint-details]")).toHaveCount(3);
+  await expect(details).toContainText("Current");
+  await expect(details.locator("[data-progress-legend='scope']")).toContainText("8");
+  await expect(details.locator("[data-progress-legend='started']")).toContainText("3· 38%");
+  await expect(details.locator("[data-progress-legend='completed']")).toContainText("5· 63%");
+  await expect(details.locator("[data-burn-up] [data-series='completed']")).toHaveCount(1);
+  await page.keyboard.press("j");
+  await expect(page.locator("[data-focus-visible='true']")).toHaveCount(1);
+  await page.keyboard.press("]");
+  await expect(page.locator("[data-sprint-details]")).toHaveCount(0);
+
+  // The Sprints page: rows in Current / Upcoming / Past with Linear's status words; j/k walk them and Enter opens one.
+  await page.getByRole("link", { name: "Sprints", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Current sprints" }).locator("[data-sprint-row='31']")).toContainText("Current");
+  await expect(page.getByRole("region", { name: "Upcoming sprints" }).locator("[data-sprint-row='32']")).toContainText("Upcoming");
+  await expect(page.getByRole("region", { name: "Past sprints" }).locator("[data-sprint-row='30']")).toContainText("Completed");
+  await expect(page.locator("[data-sprint-row='32'] [data-sprint-capacity]")).toContainText("% of capacity");
+  await expect(page.locator("[data-sprint-row='31'] [data-burn-up]")).toHaveCount(1);
+  await page.keyboard.press("j");
+  await expect(page.getByRole("button", { name: "Launch sprint", exact: true })).toBeFocused();
+  await page.keyboard.press("j");
+  await page.keyboard.press("k");
+  await expect(page.getByRole("button", { name: "Launch sprint", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/sprint-31$/);
+  await expect(page.getByRole("heading", { name: "Launch sprint" })).toBeVisible();
+
+  // The backlog's next sprint header offers Start sprint and its options on hover, outside the collapse button.
+  await page.keyboard.press("g");
+  await page.keyboard.press("b");
+  const group = page.locator("[data-list-group='Follow-up sprint']");
+  await group.hover();
+  await expect(group.getByRole("button", { name: "Start sprint", exact: true })).toBeVisible();
+  await expect(group.getByRole("button", { name: "Collapse Follow-up sprint" }).getByRole("button")).toHaveCount(0);
+  await group.getByRole("button", { name: "Start sprint", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Start sprint" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });

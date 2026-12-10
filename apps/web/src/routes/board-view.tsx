@@ -77,7 +77,8 @@ import { Text } from "../components/text";
 import { EntityIdentifier } from "../components/entity-identifier";
 import { dropAll, dropPlan } from "./board-drop";
 import "./board-column.css";
-import { SprintCatalog, SprintDates, SprintSummary } from "../features/sprints/sprint-view";
+import { SprintBar, SprintCatalog, SprintDetails, SprintRange } from "../features/sprints/sprint-view";
+import { SprintActions, StartSprint } from "../features/sprints/sprint-controls";
 import { onBoard } from "@localboard/shared/board-membership";
 import { issueKeyURL } from "../features/issue/issue-urls";
 /** How long the j/k selection rests before its details and its neighbours' load: stepping through cards fires no reads. */
@@ -522,9 +523,9 @@ export const BoardView = memo(function BoardView({
     <div className={`${shown ? "flex" : "hidden"} min-w-0 min-h-0 flex-1`}>
       <div className="relative flex min-w-0 min-h-0 flex-1 flex-col" data-layout={d.layout}>
         {(selectedSprint || (prefs.scope === "active" && activeSprints.length > 0)) && (
-          <div className="flex shrink-0 flex-wrap gap-2 border-t border-line p-2">
+          <div className="flex shrink-0 flex-col border-t border-line">
             {(selectedSprint ? [selectedSprint] : activeSprints).map((sprint) => (
-              <SprintSummary key={sprint.id} board={board} sprint={sprint} issues={universe} clickable={!selectedSprint} />
+              <SprintBar key={sprint.id} board={board} sprint={sprint} issues={universe} clickable={!selectedSprint} />
             ))}
           </div>
         )}
@@ -545,6 +546,7 @@ export const BoardView = memo(function BoardView({
                   display={d}
                   milestone={milestones?.get(c.id)}
                   sprintMeta={sprintBacklog && c.id !== "$none" ? <BacklogSprintMeta board={board} id={c.id} issues={c.issues} /> : undefined}
+                  sprintActions={sprintBacklog && c.id !== "$none" ? <BacklogSprintActions board={board} id={c.id} /> : undefined}
                   collapsed={collapsed.includes(c.id)}
                   selected={sections.some((sec) => holding(sec.rows, keyedRowKey, selected)) ? selected : null}
                   shown={active ? shownVersion : false}
@@ -688,7 +690,8 @@ export const BoardView = memo(function BoardView({
           <Button variant="borderless" size="small" onClick={() => ui.send({ type: "toolbar.open", toolbar: "display" })}>Show options</Button>
         </div>}
       </div>
-      {active && shown && showDetails && (detailView ? <ViewDetails view={detailView} issues={visible} /> : <BoardDetails board={board} issues={visible} />)}
+      {active && shown && showDetails && (detailView ? <ViewDetails view={detailView} issues={visible} /> : <BoardDetails board={board} issues={visible} header={(selectedSprint ? [selectedSprint] : prefs.scope === "active" ? activeSprints : [])
+        .map((sprint) => <SprintDetails key={sprint.id} board={board} sprint={sprint} issues={universe} />)} />)}
     </div>
   );
 });
@@ -727,15 +730,7 @@ export function HiddenColumns({
           onClick={toggle}
           className="ml-px flex h-6 items-center gap-1 rounded-full border-[0.5px] border-transparent pr-2 pl-1 text-[12px] font-medium text-fg-2 hover:bg-(--control-tertiary-hover)"
         >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 16 16"
-            fill="currentColor"
-            className={`text-fg-3 transition-transform ${open ? "rotate-90" : ""}`}
-          >
-            <path d="M6.75194 10.6239C6.41861 10.8183 6 10.5779 6 10.192V5.80802C6 5.42212 6.41861 5.18169 6.75194 5.37613L10.5096 7.56811C10.8404 7.76105 10.8404 8.23895 10.5096 8.43189L6.75194 10.6239Z" />
-          </svg>
+          <Disclosure open={open} size={18} />
           Hidden columns
         </button>
       </div>
@@ -803,6 +798,7 @@ const ListGroup = memo(function ListGroup({
   display: d,
   milestone,
   sprintMeta,
+  sprintActions,
   collapsed,
   selected,
   shown,
@@ -814,6 +810,7 @@ const ListGroup = memo(function ListGroup({
   display: Display;
   milestone?: MilestoneSummary;
   sprintMeta?: ReactNode;
+  sprintActions?: ReactNode;
   collapsed: boolean;
   selected: string | null;
   /** The board shows: each list measures its window again as it does (a version number that bumps on false -> true). */
@@ -833,6 +830,7 @@ const ListGroup = memo(function ListGroup({
         display={d}
         milestone={milestone}
         sprintMeta={sprintMeta}
+        sprintActions={sprintActions}
         collapsed={collapsed}
         toggle={() => actions.collapse(c.id)}
         toggleAll={() => actions.collapseAll(c.id)}
@@ -883,6 +881,7 @@ function GroupHeading({
   create,
   milestone,
   sprintMeta,
+  sprintActions,
   bucketIssues,
 }: {
   bucket: GroupMeta;
@@ -890,6 +889,8 @@ function GroupHeading({
   display: Display;
   milestone?: MilestoneSummary;
   sprintMeta?: ReactNode;
+  /** A backlog sprint's hover actions, beside "+" and outside the collapse button. */
+  sprintActions?: ReactNode;
   onDropIssues: (keys: string[]) => void;
   collapsed: boolean;
   toggle: () => void;
@@ -910,24 +911,29 @@ function GroupHeading({
     });
   return (
     <ContextMenu label={`Group ${bucket.name}`} entries={entries}>
-      <GroupDrop aria-label={bucket.name} onDropIssues={onDropIssues} data-list-group={bucket.name} className="sticky top-0 z-[2] mb-0.5 flex h-9 items-center gap-2 border-y border-line bg-col px-5 text-[12px] font-medium text-fg-2">
+      <GroupDrop aria-label={bucket.name} onDropIssues={onDropIssues} data-list-group={bucket.name} className="group/header sticky top-0 z-[2] mb-0.5 flex h-9 items-center gap-2 border-y border-line bg-col px-5 text-[12px] font-medium text-fg-2">
         <button
           aria-label={`${collapsed ? "Expand" : "Collapse"} ${bucket.name}`}
           aria-expanded={!collapsed}
           onClick={(e) => collapseClick(e, toggle, toggleAll)}
-          className="flex flex-1 items-center gap-2 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
         >
           {/* Linear's tooltip sits on the chevron only (CollapseListGroupButton `v`). */}
           <span title={collapseTip(collapsed)} className="flex">
-            <Icon name={collapsed ? "chevron" : "down"} />
+            <Disclosure open={!collapsed} />
           </span>
           {bucket.status && <StatusIcon status={bucket.status} />}
-          {display.columns === "milestone" && <GroupIcon bucket={bucket} by="milestone" />}
+          {(display.columns === "milestone" || display.columns === "sprint") && <GroupIcon bucket={bucket} by={display.columns} />}
           <span>{bucket.name}</span>
           <span className="text-fg-3">{count}</span>
           {milestone && <MilestoneSummaryText summary={milestone} />}
           {sprintMeta}
         </button>
+        {sprintActions && (
+          <span className="flex items-center gap-1 opacity-0 group-hover/header:opacity-100 focus-within:opacity-100" data-group-actions>
+            {sprintActions}
+          </span>
+        )}
         <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create}>
           <Icon name="plus" />
         </IconButton>
@@ -936,13 +942,36 @@ function GroupHeading({
   );
 }
 
+/** Linear's disclosure triangle, pointing right when closed and down when open. */
+function Disclosure({ open, size = 16 }: { open: boolean; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="currentColor" aria-hidden
+      className={`shrink-0 text-fg-3 transition-transform ${open ? "rotate-90" : ""}`}>
+      <path d="M6.75194 10.6239C6.41861 10.8183 6 10.5779 6 10.192V5.80802C6 5.42212 6.41861 5.18169 6.75194 5.37613L10.5096 7.56811C10.8404 7.76105 10.8404 8.23895 10.5096 8.43189L6.75194 10.6239Z" />
+    </svg>
+  );
+}
+
+function BacklogSprintActions({ board, id }: { board: Board; id: string }) {
+  const sprint = board.sprints?.find((sprint) => String(sprint.id) === id);
+  if (!sprint) return null;
+  const next = board.sprints?.find(({ state }) => state === "future");
+  return (
+    <>
+      {next?.id === sprint.id && <StartSprint board={board} sprint={sprint} />}
+      <SprintActions board={board} sprint={sprint} />
+    </>
+  );
+}
+
 function BacklogSprintMeta({ board, id, issues }: { board: Board; id: string; issues: Issue[] }) {
+  const clock = useStore((s) => s.clock);
   const sprint = board.sprints?.find((sprint) => String(sprint.id) === id);
   if (!sprint) return null;
   const points = issues.reduce((sum, issue) => sum + (boardEstimate(issue, board) ?? 0), 0);
   return (
     <span className="flex min-w-0 items-center gap-3 text-fg-3">
-      <SprintDates sprint={sprint} />
+      <SprintRange sprint={sprint} now={clock} />
       {board.estimation && <span>{points} {board.estimation.name.toLowerCase()}</span>}
       {sprint.goal && <span className="truncate" title={sprint.goal}>{sprint.goal}</span>}
     </span>
@@ -1376,7 +1405,7 @@ function IssueProperties({ issue, display: d, labels }: { issue: Issue; display:
       {show("milestone") &&
         issue.milestones?.map((v) => <MilestoneBadge key={v.id} issue={issue} milestone={v} />)}
       {sprint && <Badge><Badge.Text>{sprint.name}</Badge.Text></Badge>}
-      {points !== undefined && <Badge title={`${points} ${board?.estimation?.name.toLowerCase()}`}><Badge.Text>{points} pts</Badge.Text></Badge>}
+      {points !== undefined && <Badge title={`${points} ${board?.estimation?.name.toLowerCase()}`}><Badge.Icon><Icon name="estimate" /></Badge.Icon><Badge.Text>{points}</Badge.Text></Badge>}
       {show("labels") && <IssueLabels issue={issue} max={labels} />}
       {show("pullRequests") && hasPullRequests(issue) && <PullRequestBadge issue={issue} layout={d.layout} />}
       {show("links") && <LinkBadges issue={issue} />}

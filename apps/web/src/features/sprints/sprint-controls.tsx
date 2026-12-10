@@ -33,6 +33,19 @@ export function CreateSprint({ board }: { board: Board }) {
   );
 }
 
+/** The backlog's "Start sprint" on the next future sprint's group header. */
+export function StartSprint({ board, sprint }: { board: Board; sprint: Sprint }) {
+  const writable = useStore((s) => s.writable);
+  const [open, show] = useState(false);
+  if (!writable || sprint.originBoardId !== board.id) return null;
+  return (
+    <>
+      <Button variant="secondary" size="small" onClick={() => show(true)}>Start sprint</Button>
+      {open && <SprintDialog board={board} action="start" sprint={sprint} close={() => show(false)} />}
+    </>
+  );
+}
+
 export function SprintActions({ board, sprint }: { board: Board; sprint: Sprint }) {
   const writable = useStore((s) => s.writable);
   const [menu, openMenu] = useState<HTMLElement | null>(null);

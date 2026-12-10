@@ -1,4 +1,5 @@
 import { isSidebarNarrow } from "./sidebar-layout";
+import { stepSprintRows } from "../sprints/sprint-view";
 import { spaceAtSlot } from "./sidebar-order";
 import { newSubIssueDraft } from "../issue/sub-issue-draft";
 import { hasLocalDraft, RESUME_EDITING } from "../issue/composer-local-draft";
@@ -149,6 +150,7 @@ const order = () => visibleOrder(get(), ME.id);
 function move(direction: number, horizontal = false) {
   noteKeyStep();
   if (get().inbox && !horizontal) return moveRow(direction);
+  if (!horizontal && stepSprintRows(direction)) return;
   if (epicsShown(get())) {
     const shown = getSurfaceOrder("epics");
     const cur = getFocus().active?.surface === "epics" ? getFocus().active!.id : null;

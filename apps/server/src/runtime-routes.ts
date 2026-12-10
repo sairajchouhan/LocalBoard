@@ -175,6 +175,8 @@ export type RuntimeRoutesDeps<Index> = {
   syncStats?: () => unknown;
   inbox: {
     activity?: ReturnType<typeof createNotificationActivity>;
+    /** Refreshes what the activity page says each source covers (runtime.ts checks Confluence on a slow cadence). */
+    checkCoverage?: () => Promise<void>;
     keptFirstPage: (kind?: "direct" | "watching") => InboxFeed | undefined;
     feed: (kind?: "direct" | "watching", after?: string) => Promise<InboxFeed>;
     firstPage: (kind?: "direct" | "watching") => Promise<InboxFeed>;
@@ -362,7 +364,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     }),
     "/api/sync": localOnly(() => Response.json(deps.syncHealth())),
     "/api/sync/stats": localOnly(() => Response.json(deps.syncStats?.() ?? {})),
-    "/api/inbox/activity": notificationActivityRoutes(deps.inbox.activity),
+    "/api/inbox/activity": notificationActivityRoutes(deps.inbox.activity, deps.inbox.checkCoverage),
     "/api/inbox/catch-up": notificationCatchUpRoutes(deps.inbox.activity, deps.clientInfo, () => deps.inbox.firstPage()),
     "/api/inbox": {
       GET: localOnly(async (req: Request) => {

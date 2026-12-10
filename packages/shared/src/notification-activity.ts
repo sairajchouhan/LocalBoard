@@ -28,7 +28,8 @@ export type NotificationActivity = NotificationObservation & {
 export type NotificationCoverage = {
   source: NotificationSource;
   checkedAt: number;
-  status: "connected" | "degraded";
+  /** `unavailable`: this account has no access to the source at all, so nothing from it can arrive (not a fault to retry). */
+  status: "connected" | "degraded" | "unavailable";
   detail: string;
 };
 

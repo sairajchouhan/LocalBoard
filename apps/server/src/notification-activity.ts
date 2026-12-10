@@ -115,15 +115,20 @@ export function createNotificationActivity(db: Database, now = Date.now) {
   };
 }
 
-export function notificationActivityRoutes(activity?: ReturnType<typeof createNotificationActivity>) {
+export function notificationActivityRoutes(
+  activity?: ReturnType<typeof createNotificationActivity>,
+  ensureCoverage?: () => Promise<void>,
+) {
   return {
-    GET: localOnly((req: Request) => {
+    GET: localOnly(async (req: Request) => {
       if (!activity) return new Response(null, { status: 404 });
       const param = new URL(req.url).searchParams.get("before");
       const before = param === null ? null : Number(param);
       if (before !== null && (!Number.isSafeInteger(before) || before < 1)) {
         return new Response("Invalid cursor", { status: 400 });
       }
+      // The page says what is covered as of now, not as of the last bell read (D6).
+      await ensureCoverage?.();
       return Response.json(activity.page(before), { headers: { "Cache-Control": "no-store" } });
     }),
     POST: localOnly(async (req: Request) => {

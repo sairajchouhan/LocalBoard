@@ -1,5 +1,26 @@
 import { mapNote, notificationSource, type InboxFeed, type InboxNote } from "@localboard/shared/inbox-model";
-import type { NotificationObservation } from "@localboard/shared/notification-activity";
+import type { NotificationCoverage, NotificationObservation } from "@localboard/shared/notification-activity";
+
+/** What the activity page says about Confluence. The bell both sources are read from is Jira's, so a site with no Confluence
+ *  would count as covered; its own wiki API is asked instead, and a refusal is said in words (D6). */
+export async function confluenceCoverage(
+  read: (path: string) => Promise<unknown>,
+): Promise<Pick<NotificationCoverage, "status" | "detail">> {
+  try {
+    await read("/wiki/api/v2/spaces?limit=1");
+    return { status: "connected", detail: "Shared Atlassian bell. Email-only events are outside this feed." };
+  } catch (error) {
+    const status = (error as { status?: number } | null)?.status;
+    if (status === 401 || status === 403)
+      return {
+        status: "unavailable",
+        detail: `This account has no Confluence access (Jira answered ${status}), so no Confluence notification can arrive.`,
+      };
+    if (status === 404)
+      return { status: "unavailable", detail: "This site has no Confluence, so no Confluence notification can arrive." };
+    return { status: "degraded", detail: "Couldn't check whether this site has Confluence." };
+  }
+}
 
 export function groupActivity(
   { source, thread, title, url }: Pick<NotificationObservation, "source" | "thread" | "title" | "url">,

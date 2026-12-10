@@ -10,13 +10,16 @@ import { createJiraBoardCatalog } from "./jira-boards";
 import { createJiraIssueSearch } from "./jira-issue-search";
 import { searchMentionPeople } from "./jira-people";
 import { createNotifications, NoAnswer } from "./notifications";
-import { groupActivity } from "./atlassian-notification-activity";
+import { confluenceCoverage, groupActivity } from "./atlassian-notification-activity";
 import { createInboxContextService } from "./inbox-context";
 import { createRuntimeRoutes, type IssueAttachmentFallback } from "./runtime-routes";
 import { connectJiraAccount } from "./setup-service";
 import { TOKEN_PAGE } from "./jira-problem";
 import { tripLog } from "./trip-log";
 import type { ServerLifetime } from "./server-lifetime";
+
+/** How long what the activity page says about Confluence is trusted before it is asked again. */
+const CONFLUENCE_CHECK_MS = 60_000;
 
 /** Starts the Jira mirror and inbox prefetch, then returns the full configured route table for `Bun.serve`. */
 export async function startRuntime(
@@ -52,12 +55,27 @@ export async function startRuntime(
       return (boards.find(({ id }) => held.includes(id)) ?? boards[0])?.id;
     },
   });
+  /** What the activity page says about Confluence: its own wiki API, asked when the page is read, at most once a minute. The
+   *  bell is Jira's, so a site with no Confluence must say so rather than count as covered (D6). */
+  let confluenceCheckedAt = 0,
+    confluenceCheck: Promise<void> | undefined;
+  function checkCoverage(): Promise<void> {
+    if (confluenceCheck) return confluenceCheck;
+    if (Date.now() - confluenceCheckedAt < CONFLUENCE_CHECK_MS) return Promise.resolve();
+    confluenceCheckedAt = Date.now();
+    const pending = confluenceCoverage((path) => jira(path))
+      .then(({ status, detail }) => mirror.notificationActivity.check("Confluence", status, detail))
+      .catch(() => {})
+      .finally(() => {
+        if (confluenceCheck === pending) confluenceCheck = undefined;
+      });
+    return (confluenceCheck = pending);
+  }
   inbox.setInboxActivityObserver(
     (events) => {
       mirror.notificationActivity.observe(events);
-      for (const source of ["Jira", "Confluence"] as const) {
-        mirror.notificationActivity.check(source, "connected", "Shared Atlassian bell. Email-only events are outside this feed.");
-      }
+      mirror.notificationActivity.check("Jira", "connected", "Shared Atlassian bell. Email-only events are outside this feed.");
+      void checkCoverage();
     },
     (id, notes) => {
       const context = mirror.notificationActivity.groupContext(id);
@@ -131,6 +149,7 @@ export async function startRuntime(
     syncStats: mirror.syncStats,
     inbox: {
       activity: mirror.notificationActivity,
+      checkCoverage,
       keptFirstPage: (kind) => {
         const page = inbox.keptFirstPage(kind);
         return page ? inboxContext.decorateFeed(page) : undefined;
@@ -138,9 +157,7 @@ export async function startRuntime(
       feed: async (kind, after) => inboxContext.decorateFeed(await inbox.feed(kind, after)),
       firstPage: async (kind) => {
         return inbox.firstPage(kind).then(inboxContext.decorateFeed).catch((error: unknown) => {
-          for (const source of ["Jira", "Confluence"] as const) {
-            mirror.notificationActivity.check(source, "degraded", "The shared Atlassian bell could not be read.");
-          }
+          mirror.notificationActivity.check("Jira", "degraded", "The shared Atlassian bell could not be read.");
           throw error;
         });
       },

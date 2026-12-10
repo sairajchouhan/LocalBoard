@@ -151,6 +151,79 @@ async function setupDesktopNotifications(page: Page, app: App, fixtureUrl: strin
   await expect.poll(() => swNotifications(page)).toEqual([]);
 }
 
+/** Opens Inbox → Notification actions → Desktop notifications, as a user does. */
+async function openPushPanel(page: Page) {
+  await inboxLink(page).click();
+  await page.getByRole("button", { name: "Notification actions" }).click();
+  await page.getByRole("menuitem", { name: "Desktop notifications" }).click();
+  await expect(page.getByRole("switch", { name: "Enable desktop notifications" })).toBeVisible();
+}
+
+/**
+ * Turns the page's Notification API into one that has not asked yet (`default`), and counts every ask: Chrome's own
+ * state cannot be reset from a page, and the granted path is otherwise only reachable through a prompt.
+ */
+async function askOnce(page: Page, answer: NotificationPermission | "reject") {
+  await page.evaluate((answer) => {
+    const w = window as unknown as { asks: number; granted: boolean; active: boolean | null };
+    w.asks = 0;
+    w.granted = false;
+    w.active = null;
+    Object.defineProperty(Notification, "permission", {
+      configurable: true,
+      get: () => (w.granted ? "granted" : "default"),
+    });
+    Notification.requestPermission = async () => {
+      w.asks++;
+      w.active = navigator.userActivation?.isActive ?? null;
+      if (answer === "reject") throw new TypeError("Notification permission can only be requested from a user gesture");
+      w.granted = true;
+      return answer as NotificationPermission;
+    };
+  }, answer);
+}
+
+const asked = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { asks: number; active: boolean | null };
+    return { asks: w.asks, active: w.active };
+  });
+
+test("the desktop notifications switch asks the browser from the click and turns on once granted", async ({ page, app }) => {
+  await app.seed({ writable: true });
+  await openPushPanel(page);
+  const toggle = page.getByRole("switch", { name: "Enable desktop notifications" });
+  await expect(toggle).not.toBeChecked();
+  await askOnce(page, "granted");
+
+  // The row's label takes the click, as Linear's whole switch row does.
+  await page.getByText("Enable desktop notifications", { exact: true }).click();
+  await expect.poll(() => asked(page)).toEqual({ asks: 1, active: true });
+  await expect(toggle).toBeChecked();
+  // Granted is visible: the switch is on, the test row it unlocks appears, and the choice persisted.
+  await expect(page.getByRole("button", { name: "Send test" })).toBeVisible();
+  expect(await page.evaluate(() => Object.entries(localStorage).some(([k, v]) =>
+    k.startsWith("localboard:inbox-push:v1:") && v.includes('"enabled":true')))).toBe(true);
+});
+
+test("when the browser refuses to ask, the panel says so instead of doing nothing", async ({ page, app }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await app.seed({ writable: true });
+  await openPushPanel(page);
+  const toggle = page.getByRole("switch", { name: "Enable desktop notifications" });
+  await askOnce(page, "reject");
+
+  await page.getByText("Enable desktop notifications", { exact: true }).click();
+  await expect(page.getByText("Error subscribing")).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  expect(errors, "a refused ask is handled, not thrown at the page").toEqual([]);
+  // One step past: the panel still works and still explains itself on a second try.
+  await page.getByText("Enable desktop notifications", { exact: true }).click();
+  await expect.poll(() => asked(page)).toEqual({ asks: 2, active: true });
+  await expect(page.getByText("Error subscribing")).toBeVisible();
+});
+
 test("desktop notifications fire via Service Worker when focused on a board (Case A)", async ({ page, app, fixtureUrl }) => {
   await setupDesktopNotifications(page, app, fixtureUrl);
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { boardColumns, boardIssues, defaultPreferences, sprintPreferences, sprintScope } from "./view-model";
+import { boardColumns, boardIssues, boardView, defaultPreferences, sprintPreferences, sprintScope } from "./view-model";
 import type { Board, Issue } from "./issue-model";
 
 const board: Board = {
@@ -34,4 +34,13 @@ test("active and closed sprint views use membership, including done and rolled-o
   expect(list(sprintScope(1))).toEqual(["A", "C"]);
   expect(list("all")).toEqual(["A", "B", "C", "D"]);
   expect(boardIssues(issues, { ...board, sprints: [] }, { ...prefs, scope: "active" }, false, "", "").visible).toEqual([]);
+});
+
+test("the backlog's board view is the same object while its inputs are, so store selectors settle", () => {
+  const prefs = { ...defaultPreferences(), scope: "backlog" as const };
+  expect(sprintPreferences(board, prefs)).toBe(sprintPreferences(board, prefs));
+  const state = { boards: [board], board: 1, issues: new Map(issues.map((i) => [i.key, i])), preferences: { 1: prefs }, mine: false, query: "" } as any;
+  const first = boardView(state, "me");
+  expect(first?.columns.map(({ name }) => name)).toEqual(["Next", "Empty future sprint", "Backlog"]);
+  expect(boardView(state, "me")).toBe(first);
 });

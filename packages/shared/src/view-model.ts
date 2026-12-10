@@ -123,14 +123,21 @@ export function boardEstimate(issue: Issue, board: Board): number | undefined {
   return board.estimation ? issue.estimatesByField?.[board.estimation.fieldId] : undefined;
 }
 
-/** Backlog planning has one ranked section per future sprint and one for unplanned work. */
+/** Backlog planning has one ranked section per future sprint and one for unplanned work. The same preferences give the same
+ *  object back, so `boardView`'s cache (and every store selector reading it) holds across renders. */
+const planning = new WeakMap<Preferences, Preferences>();
 export function sprintPreferences(board: Board, prefs: Preferences): Preferences {
   if (!board.sprints || prefs.scope !== "backlog") return prefs;
-  return {
-    ...prefs,
-    display: { ...prefs.display, layout: "list", columns: "sprint", rows: "none", ordering: "manual",
-      descending: false, completedRecency: false, emptyGroups: true, nested: "none" },
-  };
+  let planned = planning.get(prefs);
+  if (!planned) {
+    planned = {
+      ...prefs,
+      display: { ...prefs.display, layout: "list", columns: "sprint", rows: "none", ordering: "manual",
+        descending: false, completedRecency: false, emptyGroups: true, nested: "none" },
+    };
+    planning.set(prefs, planned);
+  }
+  return planned;
 }
 /** Group ids per column grouping: the hidden or collapsed groups of each grouping (Linear's `hiddenColumns`), or its
  *  group order (Linear's `columnOrderBoard`). */

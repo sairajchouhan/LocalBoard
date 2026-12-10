@@ -27,6 +27,7 @@ import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { boardEstimation, readSprints, refreshOpenSprints } from "./jira-sprints";
+import { siteFieldReader } from "./site-fields";
 import { keptChildren, keptIssues } from "./kept-issues";
 import {
   cadence,
@@ -444,10 +445,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
 
   async function loop() {
     while (!lifetime.signal.aborted) {
-      if (Date.now() >= nextFieldRead) {
-        projection = issueProjection(await readSiteFields(), boardEstimates);
-        ESTIMATES = projection.estimates;
-      }
+      if (siteFields.due(missingSprintField())) await readProjection();
       const due = boardSchedule.due(BOARDS);
       const changed = await Promise.all(
         due.map(async (b) => {
@@ -569,25 +567,25 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     }
   }
 
-  let nextFieldRead = 0;
-  async function readSiteFields() {
-    const fields = await jira<unknown[]>("/rest/api/3/field").catch(() => null);
-    if (fields) {
-      setMeta("issue-fields", JSON.stringify(fields));
-      nextFieldRead = Infinity;
-      return fields;
-    }
-    nextFieldRead = Date.now() + 60_000;
-    const cached: unknown[] | null = JSON.parse(getMeta("issue-fields") ?? "null");
-    return cached;
+  const siteFields = siteFieldReader({
+    read: () => jira<unknown[]>("/rest/api/3/field"),
+    cached: () => JSON.parse(getMeta("issue-fields") ?? "null"),
+    save: (fields) => setMeta("issue-fields", JSON.stringify(fields)),
+  });
+  /** A board with a sprint catalog on a site whose field list had no Sprint field yet (see site-fields.ts). The new
+   *  projection changes `fieldVersion`, so every board reads its issues in full again with the field. */
+  const missingSprintField = () =>
+    !projection.sprint && BOARDS.some((board) => (getMeta(`sprints:${board}`) ?? "null") !== "null");
+  async function readProjection() {
+    projection = issueProjection(await siteFields.read(), boardEstimates);
+    ESTIMATES = projection.estimates;
   }
   /** Discovers the site fields, re-projects the cache, then starts polling Jira. */
   async function start() {
     for (const board of boards()) {
       if (board.estimation) boardEstimates.add(board.estimation.fieldId);
     }
-    projection = issueProjection(await readSiteFields(), boardEstimates);
-    ESTIMATES = projection.estimates;
+    await readProjection();
     // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
     if (getMeta("slim-version") !== SLIM_VERSION) {
       db.transaction(() => {
@@ -635,6 +633,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     }
     try {
       await jira(`/rest/agile/1.0/board/${id}`);
+      // The site's first Scrum board may come with its Sprint field: read the field list before the board's first page.
+      if (!projection.sprint) await readProjection();
       // The board is added once its first page is in, and the rest streams in (BJ-338). A later page that fails is the
       // board's sync error, and the loop reads the board in full again.
       await new Promise<void>((added, failed) => {

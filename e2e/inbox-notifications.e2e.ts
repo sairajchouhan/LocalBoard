@@ -327,3 +327,55 @@ test("57. a notification that only says a work item was updated names the change
     (await app.requests()).filter((r) => r.method === "GET" && r.path.endsWith("/history")).map((r) => r.path);
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
+
+test("D1. a notification whose issue was deleted in Jira becomes the notification, not a live issue", async ({ page, app, fixtureUrl }) => {
+  await app.seed({ writable: true });
+  await inboxLink(page).click();
+  await row(page, "Unread", "TEST-1").click();
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Rich browser fixture");
+
+  await app.changeInJira({ key: "TEST-1", delete: true });
+
+  // The pane says why, with no issue page and no composer behind it, and no reload needed.
+  await expect(page.getByText("Jira has no such issue, or you can't see it. It may have been deleted.")).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveCount(0);
+  // The issue left the mirror too, not only the pane.
+  await expect
+    .poll(async () => {
+      const issues = (await (await fetch(`${fixtureUrl}/api/issues`)).json()) as { key: string }[];
+      return issues.some((issue) => issue.key === "TEST-1");
+    })
+    .toBe(false);
+});
+
+test("D8. a comment deleted after Jira sent its notification says so, and opens no missing anchor", async ({ page, app }) => {
+  await app.seed({ writable: true });
+  // Jira keeps the notification of a comment its author deleted afterwards; the issue's comments are the only word on it.
+  await app.pushInbox({
+    n: 4,
+    key: "TEST-4",
+    title: "Browser fixture 4",
+    type: "comment",
+    message: "Sam commented on a task",
+    comment: "Looks good to me",
+    commentId: "99999",
+  });
+  await page.route("**/api/inbox", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as { items?: { id: string }[] };
+    body.items = (body.items ?? []).map((item) =>
+      item.id === group(4) ? { ...item, enrichment: { commentDeleted: true } } : item,
+    );
+    await route.fulfill({ response, body: JSON.stringify(body) });
+  });
+  await inboxLink(page).click();
+
+  const deleted = row(page, "Unread", "TEST-4");
+  await expect(deleted).toContainText("Sam commented (comment deleted)");
+  await expect(deleted).not.toContainText("Looks good to me");
+
+  await deleted.click();
+  await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 4");
+  expect(new URL(page.url()).hash).not.toContain("#comment-");
+});

@@ -263,6 +263,20 @@ test("prod parity #9/#13: a comment notification keeps Jira's link to the commen
   expect(commentAnchor(item({}))).toBe("");
 });
 
+test("D8: a notification whose comment was deleted says so, and has no anchor to open", () => {
+  const deleted = item({
+    kind: "comment",
+    message: "Ana commented on a task",
+    preview: "the comment's text",
+    commentId: "10101",
+    enrichment: { commentDeleted: true },
+  });
+  expect(describe(deleted)).toBe("Ana commented (comment deleted)");
+  expect(commentAnchor(deleted)).toBe("");
+  const mention = item({ kind: "mentioned", message: "Ana mentioned you in a comment", commentId: "10101", enrichment: { commentDeleted: true } });
+  expect(describe(mention)).toBe("Ana mentioned you in a comment (comment deleted)");
+});
+
 test("prod parity #11: the row's accessible name carries the type, status and group", () => {
   expect(rowLabel(item({ issueType: "Task", status: "Review", count: 3, others: [{ name: "Bo" }, { name: "Cy" }] }))).toBe(
     "Unread KAN-1 T · Task, Review Ana updated a task · +2 updates from Bo and others",

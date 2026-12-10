@@ -74,15 +74,12 @@ test("a visible tab heats the boards when it returns, not when it switches its i
 });
 
 describe("createOpenIssueSchedule", () => {
-  test("backs off quiet open issues, throttles remote-link reads to 60s, and heats on inbox wake", () => {
+  test("checks a newly opened issue at once, backs quiet open issues off, and throttles remote-link reads to 60s", () => {
     let now = 1_000;
     const schedule = createOpenIssueSchedule(() => now, LEGACY_POLICY.openIssueBackoffMs, LEGACY_POLICY.remoteLinkCadenceMs);
     const open = new Set(["VB-1"]);
 
-    expect(schedule.due(open)).toEqual([]);
-    expect(schedule.msUntilNext(open)).toBe(5_000);
-
-    now += 5_000;
+    // The first check reads the issue from Jira right away: an issue Jira no longer has is gone a moment after it opens (D1).
     expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: true }]);
     schedule.record("VB-1", false, false);
     expect(schedule.msUntilNext(open)).toBe(10_000);
@@ -117,20 +114,17 @@ test("an open issue checked only locally (a board reads it) still has its own re
   let now = 0;
   const schedule = createOpenIssueSchedule(() => now, SYNC_POLICY.openIssueBackoffMs, SYNC_POLICY.remoteLinkCadenceMs);
   const open = new Set(["VB-1"]);
-  schedule.syncOpen(open);
-  now = 5_000;
-  expect(schedule.due(open)).toEqual([{ key: "VB-1", checkRemoteLinks: false, readDue: true }]);
-  schedule.record("VB-1", false, false);
   const reads: number[] = [];
   while (now < 200_000) {
-    now += schedule.msUntilNext(open);
     for (const { key, readDue } of schedule.due(open)) {
       if (readDue) reads.push(now);
       schedule.record(key, false, false, readDue);
     }
+    now += schedule.msUntilNext(open);
   }
+  // The first check reads at once, then no more than the slowest step apart.
+  expect(reads[0]).toBe(0);
   expect(reads.slice(1).map((at, i) => at - reads[i]!)).toEqual([45_000, 45_000, 45_000, 45_000]);
-  expect(reads[0]).toBe(50_000);
 });
 
 describe("createSyncTelemetry", () => {

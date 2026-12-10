@@ -293,4 +293,31 @@ describe("inbox-context & inbox-jira-context", () => {
     expect(merged.stateBadge?.label).toBe("Ready to Deploy · PR merged");
     expect(merged.actionHint).toBe("Settled — no action needed.");
   });
+
+  test("a comment deleted after Jira sent its notification is said to be gone", () => {
+    const live = summarizeJiraGroup({
+      item: baseItem({ kind: "comment", message: "Hitesh commented on a task", commentId: "10101" }),
+      notes: [],
+      history: [],
+      issue: { key: "VB-2870", comments: [{ id: "10101", created: "2026-12-03T12:17:30Z" }] },
+    });
+    expect(live.commentDeleted).toBe(false);
+
+    const deleted = summarizeJiraGroup({
+      item: baseItem({ kind: "comment", message: "Hitesh commented on a task", commentId: "10101" }),
+      notes: [],
+      history: [],
+      issue: { key: "VB-2870", comments: [] },
+    });
+    expect(deleted.commentDeleted).toBe(true);
+
+    // An issue whose comments couldn't be read says nothing either way.
+    const unknown = summarizeJiraGroup({
+      item: baseItem({ kind: "comment", message: "Hitesh commented on a task", commentId: "10101" }),
+      notes: [],
+      history: [],
+      issue: { key: "VB-2870" },
+    });
+    expect(unknown.commentDeleted).toBe(false);
+  });
 });

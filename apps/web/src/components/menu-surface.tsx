@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Popover as AriaPopover } from "react-aria-components";
-import { anchoredPlacement, asBox, menuRoom, settledBox, type MenuBox } from "./menu-geometry";
+import { anchoredPlacement, asBox, MENU, menuRoom, settledBox, type MenuBox } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
 import { isFocusReturn, useFocusLayer } from "./focus-dom";
 import type { FocusLayer } from "../lib/focus-store";
@@ -326,12 +326,27 @@ export function Popover({
   const style = usePlacement(
     popup,
     anchor,
-    (r) =>
-      !r
-        ? { visibility: "hidden" }
-        : placement === "bottom-left"
-          ? { top: Math.round(r.bottom + 4), left: Math.round(r.left) }
-          : { top: r.bottom + 6, right: innerWidth - r.right },
+    (r, node) => {
+      if (!r) return { visibility: "hidden" };
+      // The one view-options panel: under the anchor's start edge, or its end edge in a list pane, kept inside the window on
+      // both axes like every popup (live Linear at 600px: the inbox's Display options sits inside the right edge, its labels
+      // whole). `anchoredPlacement` is the height rule the menus use: below when it fits, else above, else as low as fits.
+      const width = node.getBoundingClientRect().width,
+        height = node.scrollHeight + node.offsetHeight - node.clientHeight,
+        place = anchoredPlacement({
+          trigger: { top: r.top, bottom: r.bottom, width: r.width },
+          height,
+          windowHeight: innerHeight,
+          gap: placement === "bottom-left" ? 4 : 6,
+        }),
+        edge = MENU.VIEWPORT_PADDING,
+        wanted = placement === "bottom-left" ? r.left : r.right - width;
+      return {
+        top: place.top,
+        left: Math.round(Math.max(edge, Math.min(wanted, innerWidth - width - edge))),
+        maxHeight: Math.min(place.maxHeight, Math.max(100, innerHeight - place.top - edge)),
+      };
+    },
     placement,
   );
   const elevation = useElevation();
@@ -348,7 +363,7 @@ export function Popover({
         {...placedProps(style, 40)}
         {...elevation.props}
         // The box focus starts on (POPOVER_FOCUS) shows no ring: Tab moves to the first control, which does.
-        className="max-w-[calc(100vw-24px)] outline-none [&_[role=dialog]]:outline-none"
+        className="max-w-[calc(100vw-24px)] overflow-y-auto outline-none [&_[role=dialog]]:outline-none"
       >
         {/* React Aria's Popover takes no key handlers; its own Escape covers the popover itself while it holds focus. */}
         <div

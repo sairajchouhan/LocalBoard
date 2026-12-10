@@ -1,6 +1,6 @@
 import { Sortable } from "../../components/sortable";
 import { useSidebarOrder } from "./sidebar-order";
-import { isSprintScope, sprintScope, type Scope } from "@localboard/shared/view-model";
+import { isSprintScope, sprintForScope, sprintScope, type Scope } from "@localboard/shared/view-model";
 import { CreateSprint } from "../sprints/sprint-controls";
 import { AppLink } from "./app-link";
 import { type Board } from "@localboard/shared/issue-model";
@@ -796,6 +796,7 @@ export function StorageNotice() {
 /** A space row (Linear's team row): its menu opens from a right-click or from the `…` its hover shows at the right. */
 function SpaceRow({ board, index }: { board: Board; index: number }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const sprintRow = useSprintRow(board);
   const entries = () => boardEntries(board, hotkeyOf("copy-url"));
   return (
     <div>
@@ -804,6 +805,7 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
         <SidebarLink
           row={{ place: { to: "board", board: board.id } }}
           to={{ board: board.id, selected: null, panel: false }}
+          inactive={!!sprintRow}
           {...spaceTip(board.name, index)}
         >
           <SpaceIcon name={board.name} />
@@ -825,31 +827,62 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
       </IconButton>
       {anchor && <ActionMenu label="Board options" anchor={anchor} entries={entries()} close={() => setAnchor(null)} />}
       </div>
-      {board.sprints && <SprintSidebar board={board} />}
+      {board.sprints && <SprintSidebar board={board} lit={sprintRow} />}
     </div>
   );
 }
 
-function SprintSidebar({ board }: { board: Board }) {
-  const current = useStore((s) => s.board === board.id && !s.activeViewId && !s.inbox && !s.epics && !s.mine ? s.preferences[board.id]?.scope : undefined);
+type SprintRow = "sprints" | "current" | "upcoming";
+/** The sprint row the screen shows, as Linear lights only the exact Cycles / Current / Upcoming row: none on an issue page
+ *  or on the board's other lists (they light the board row). */
+function useSprintRow(board: Board): SprintRow | undefined {
+  return useStore((s) => {
+    if (s.board !== board.id || s.panel || s.activeViewId || s.inbox || s.epics || s.mine || !board.sprints) return undefined;
+    const scope = s.preferences[board.id]?.scope;
+    if (!scope) return undefined;
+    if (scope === "active") return "current";
+    if (scope === "sprints") return "sprints";
+    const sprint = sprintForScope(board, scope);
+    if (!sprint) return undefined;
+    if (sprint.id === board.sprints.find(({ state }) => state === "future")?.id) return "upcoming";
+    return "sprints";
+  });
+}
+
+const parseOpen = (raw: unknown) => raw !== false;
+
+/** Linear's team Cycles row: a disclosure that keeps its state, with Current (while a sprint runs) and Upcoming under it. */
+function SprintSidebar({ board, lit }: { board: Board; lit: SprintRow | undefined }) {
+  const [open, setOpen] = useStoredState(profileKey(`localboard:sprint-sidebar:v1:${board.id}`), parseOpen, true);
   const upcoming = board.sprints?.find(({ state }) => state === "future");
-  const next = upcoming ? sprintScope(upcoming.id) : "sprints";
-  const links: [Scope, string, string][] = [
-    ["sprints", "Sprints", "sprints"],
-    ["active", "Current sprints", "sprint-current"],
-    [next, "Upcoming sprint", "sprint-upcoming"],
-  ];
+  const current = board.sprints?.some(({ state }) => state === "active");
+  const children: [SprintRow, Scope, string, string][] = [];
+  if (current) children.push(["current", "active", "Current", "sprint-current"]);
+  if (upcoming) children.push(["upcoming", sprintScope(upcoming.id), "Upcoming", "sprint-upcoming"]);
+  const link = (row: SprintRow, scope: Scope, label: string, shortcut: string, className: string, icon?: ReactNode) => (
+    <AppLink key={row} to={{ board: board.id, scope, selected: null, panel: false, favorite: null }}
+      aria-current={lit === row ? "page" : undefined} className={sidebarRowClass(lit === row, className)}
+      {...sidebarTip(label === "Sprints" ? label : `${label} sprint`, hotkeyOf(shortcut))}>
+      {icon}
+      <span className="truncate">{label}</span>
+    </AppLink>
+  );
   return (
-    <div className="ml-4 flex flex-col">
-      {links.map(([scope, label, shortcut], i) => (
-        <AppLink key={shortcut} to={{ board: board.id, scope, selected: null, panel: false, favorite: null }}
-          aria-current={current === scope && (i !== 2 || scope !== "sprints") ? "page" : undefined}
-          className={sidebarRowClass(current === scope && (i !== 2 || scope !== "sprints"), i === 0 ? "" : "ml-4")}
-          {...sidebarTip(label, hotkeyOf(shortcut))}>
-          {i === 0 && <Icon name="clock" />}
-          {label}
-        </AppLink>
-      ))}
+    <div className="ml-4 flex flex-col" data-sprint-sidebar={board.id}>
+      <div className="flex items-center">
+        {link("sprints", "sprints", "Sprints", "sprints", "min-w-0 flex-1", <Icon name="cycle" />)}
+        {children.length > 0 && (
+          <IconButton label={`${open ? "Collapse" : "Expand"} sprints`} variant="muted" size="small" aria-expanded={open}
+            className="-ml-7 mr-1" onClick={() => setOpen(!open)}>
+            <span className={`flex transition-transform ${open ? "rotate-90" : ""}`}><Icon name="chevron" /></span>
+          </IconButton>
+        )}
+      </div>
+      {open && children.length > 0 && (
+        <div className="relative ml-[15px] flex flex-col border-l border-line pl-1.5">
+          {children.map(([row, scope, label, shortcut]) => link(row, scope, label, shortcut, ""))}
+        </div>
+      )}
     </div>
   );
 }

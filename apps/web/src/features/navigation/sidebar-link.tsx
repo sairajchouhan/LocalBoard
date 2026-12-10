@@ -44,8 +44,12 @@ export const sidebarTip = (name: string, keys: Keys) =>
 type RowProps = { row: SidebarRow } & Omit<ComponentProps<"a">, "aria-current">;
 
 /** A sidebar row that goes to a destination, opened from its favorite or from none (Linear's link `state.favoriteId`). */
-export function SidebarLink({ row, to, className, ...props }: RowProps & { to: Destination }) {
-  const active = useSidebarActive(row);
+export function SidebarLink({ row, to, className, inactive = false, ...props }: RowProps & {
+  to: Destination;
+  /** A child row holds the highlight (a sprint board's Sprints rows), so this one stays unlit. */
+  inactive?: boolean;
+}) {
+  const active = useSidebarActive(row) && !inactive;
   return (
     <AppLink
       to={{ ...to, favorite: row.favorite ?? null }}

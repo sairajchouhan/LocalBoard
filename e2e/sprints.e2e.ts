@@ -27,7 +27,7 @@ test("opens all active sprints and the whole board, then follows the keyboard fo
 
 test("plans in backlog, reads closed sprint membership, and returns to upcoming from the sidebar", async ({ app, page }) => {
   await app.seed({ sprints: true });
-  await page.getByRole("link", { name: "Upcoming sprint", exact: true }).click();
+  await page.getByRole("link", { name: "Upcoming", exact: true }).click();
   await expect(page).toHaveURL(/sprint-32$/);
   await expect(page.getByText("Improve onboarding.", { exact: true })).toBeVisible();
   await expect(page.getByText("Add feedback form", { exact: true })).toBeVisible();
@@ -46,7 +46,11 @@ test("plans in backlog, reads closed sprint membership, and returns to upcoming 
   await page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Launch prep", exact: true }).click();
   await expect(page).toHaveURL(/sprint-30$/);
   await expect(page.getByText("Prepare launch checklist", { exact: true })).toBeVisible();
+  // Sprints lights alone on the sprint page (not the board row too), and nothing in the sprint rows on an issue page.
+  await expect(page.locator("[data-sprint-sidebar] [aria-current='page']")).toHaveText("Sprints");
+  await expect(page.locator(".sidebar-content [aria-current='page']")).toHaveCount(1);
   await page.getByText("Finish onboarding", { exact: true }).click();
+  await expect(page.locator("[data-sprint-sidebar] [aria-current='page']")).toHaveCount(0);
   await expect(page.locator("#prop-sprint")).toHaveText("Launch sprint");
   await expect(page.locator("#prop-sprint-30")).toHaveText("Launch prep");
 });
@@ -81,7 +85,7 @@ test("adds a Scrum board in Add board and opens its active sprint", async ({ app
 
 test("moves an issue to a sprint with Shift+C and returns it using the issue's Sprint property", async ({ app, page }) => {
   await app.seed({ sprints: true, writable: true });
-  await page.getByRole("link", { name: "Upcoming sprint", exact: true }).click();
+  await page.getByRole("link", { name: "Upcoming", exact: true }).click();
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+C");
   // Linear's cycle picker: No sprint on 0, then each open sprint with its dates and status word.
@@ -135,7 +139,7 @@ test("reads and edits an issue's estimate through the board's estimation field",
 
 test("moves and ranks backlog issues by dragging, then creates directly in a future sprint", async ({ app, page }) => {
   await app.seed({ sprints: true, writable: true, createSuccess: true });
-  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.getByRole("link", { name: "Current", exact: true }).click();
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   const section = page.locator("[data-list-group='Follow-up sprint']");
   await page.getByText("Sketch settings page", { exact: true }).dragTo(section);
@@ -244,7 +248,7 @@ test("an offline sprint command survives reload and is sent through the durable 
 
 test("moves a right-clicked backlog issue and opens the current sprint from the command palette", async ({ app, page }) => {
   await app.seed({ sprints: true, writable: true });
-  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.getByRole("link", { name: "Current", exact: true }).click();
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   await page.getByRole("row", { name: "PLAN-9 Review help copy" }).click({ button: "right", position: { x: 25, y: 16 } });
   const menu = page.getByRole("dialog", { name: "Issue options" });
@@ -339,4 +343,15 @@ test("draws sprints as cycles: compact bar, details panel with progress and grap
   await expect(page.getByRole("dialog", { name: "Start sprint" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  // The sidebar's Sprints row keeps its open state across reloads, as Linear's team rows do.
+  const sidebar = page.locator("[data-sprint-sidebar='3']");
+  await expect(sidebar.getByRole("link", { name: "Current", exact: true })).toBeVisible();
+  await sidebar.getByRole("button", { name: "Collapse sprints" }).click();
+  await expect(sidebar.getByRole("link", { name: "Current", exact: true })).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Sprints", exact: true })).toBeVisible();
+  await expect(page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Current", exact: true })).toHaveCount(0);
+  await page.locator("[data-sprint-sidebar='3']").getByRole("button", { name: "Expand sprints" }).click();
+  await expect(page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Upcoming", exact: true })).toBeVisible();
 });

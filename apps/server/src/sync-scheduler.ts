@@ -219,12 +219,13 @@ export function createOpenIssueSchedule(
     for (const key of openKeys) {
       if (!entries.has(key)) {
         // Opening an issue already reads details + remote links via `details.read`, so remote links wait a full cadence.
-        // Its first check reads it: a tab reopening its stream (a moment away) may not read the details again.
+        // Its first check reads the issue from Jira, and runs at once: an issue Jira no longer has (deleted there, or moved
+        // off every board) leaves the mirror a moment after it opens rather than one step later (D1).
         entries.set(key, {
           step: 0,
-          nextCheckAt: t + (steps[0] ?? 5_000),
+          nextCheckAt: t,
           nextRemoteLinksAt: t + remoteLinkCadenceMs,
-          nextReadAt: t + (steps[0] ?? 5_000),
+          nextReadAt: t,
         });
       }
     }

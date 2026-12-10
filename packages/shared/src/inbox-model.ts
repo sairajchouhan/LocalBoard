@@ -39,6 +39,8 @@ export type InboxRowEnrichment = {
   mentionsMe?: boolean;
   settled?: boolean;
   suppressedReason?: string;
+  /** The comment this row's head notification is about is gone from the issue in Jira: its author deleted it afterwards. */
+  commentDeleted?: boolean;
 };
 
 /** One row: Jira groups notifications per issue (groupId = the issue's ARI), like Linear. The row shows the group's main
@@ -187,9 +189,10 @@ const actorOf = (a: any): InboxActor | null =>
 export const commentIdOf = (link: string) =>
   link.match(/[?&]focusedCommentId=(\d+)/)?.[1] ?? link.match(/#comment-(\d+)/)?.[1] ?? "";
 
-/** The issue page's id for the comment a notification is about: Linear links a comment as `#comment-<id>`. */
-export const commentAnchor = (note: Pick<InboxNote, "commentId">) =>
-  note.commentId ? `comment-${note.commentId}` : "";
+/** The issue page's id for the comment a notification is about: Linear links a comment as `#comment-<id>`. A row whose
+ *  enrichment says the comment was deleted has no anchor to open: its issue opens at its top instead (D8). */
+export const commentAnchor = (note: Pick<InboxNote, "commentId"> & { enrichment?: Pick<InboxRowEnrichment, "commentDeleted"> }) =>
+  note.commentId && !note.enrichment?.commentDeleted ? `comment-${note.commentId}` : "";
 
 /** One `InfluentsNotificationItem` (a feed head or a group child); null when it can't be read. */
 export function mapNote(raw: any): InboxNote | null {
@@ -337,9 +340,17 @@ export function groupSummary(item: Pick<InboxItem, "count" | "others">): string 
 
 /** A notification's sentence: Linear's words (its notification presenters, 2026-11-08), carrying everything Jira's sentence
  *  says: the issue type ("assigned the story to you"), both statuses of a change, and where a mention is. */
-export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status">): string {
+export function describe(
+  note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status"> & {
+    enrichment?: Pick<InboxRowEnrichment, "commentDeleted">;
+  },
+): string {
   const who = note.actor?.name ?? "Someone",
-    preview = note.preview ? `: ${note.preview}` : "",
+    // Jira keeps the notification and the comment's text after its author deleted it: the text is not shown as if it were
+    // still there, and the row says why there is none (D8).
+    gone = !!note.enrichment?.commentDeleted,
+    preview = !gone && note.preview ? `: ${note.preview}` : "",
+    deleted = gone ? " (comment deleted)" : "",
     type = issueTypeOf(note.message).toLowerCase();
   switch (note.kind) {
     case "assigned":
@@ -350,9 +361,9 @@ export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "p
       // Jira says "mentioned you on a task" for a description mention and "in a comment" for a comment.
       return /\bmentioned you on\b/i.test(note.message)
         ? `${who} mentioned you in ${type ? `the ${type}` : "an issue"} description`
-        : `${who} mentioned you in a comment${preview}`;
+        : `${who} mentioned you in a comment${preview}${deleted}`;
     case "comment":
-      return `${who} ${/\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}`;
+      return `${who} ${/\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}${deleted}`;
     case "reaction":
       return `${who} reacted to${preview || " your comment"}`;
     case "status": {

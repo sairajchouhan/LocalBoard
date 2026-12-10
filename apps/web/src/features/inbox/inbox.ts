@@ -88,15 +88,22 @@ function openInboxRow(item: InboxItem, open: "side" | "page") {
     });
     // Hand the notification target (comment or non-comment activity + stacked unread notes) to the issue view
     // so Activity auto-expands, scrolls to, and highlights the exact event (Linear's IssueCommentsAndHistory).
+    // A comment Jira no longer has has nothing to show: the row's sentence says it was deleted (D8).
+    const gone = !!item.enrichment?.commentDeleted;
     const unreadNotes = (item.group?.notes.length ? item.group.notes.filter((n) => n.unread) : [item]).map((n) => ({
       kind: n.kind,
       actorName: n.actor?.name,
       time: n.time,
-      commentId: n.commentId,
+      commentId: n.id === item.head && gone ? undefined : n.commentId,
     }));
     setNotificationReveal(
       issue.key,
-      { kind: item.kind, actorName: item.actor?.name, time: item.time, commentId: item.commentId },
+      {
+        kind: item.kind,
+        actorName: item.actor?.name,
+        time: item.time,
+        commentId: gone ? undefined : item.commentId,
+      },
       unreadNotes,
     );
     const anchor = commentAnchor(item);
@@ -187,12 +194,17 @@ export const inbox = createInboxStore({
 /** The issue open in the inbox's pane, if any. */
 const paneIssue = (s: State) => (s.inbox && s.panel ? s.selected : null);
 /** The pane's issue closed some other way than Escape (Back to the inbox's root), or the inbox was left: its row is no longer
- *  selected either, so the inbox shows its root ("N unread notifications"), not the row as a notification on its own (D1). */
+ *  selected either, so the inbox shows its root ("N unread notifications"), not the row as a notification on its own (D1).
+ *  A pane whose issue left the mirror while it showed (deleted in Jira, or moved off every board) keeps its row selected, so the
+ *  pane becomes the notification itself with why its issue isn't here, instead of an empty pane and a reload to find out. */
 export function followPane(before: State, after: State, store: { selectedRow: () => InboxItem | undefined; forgetSelection: () => void }) {
   if (!before.inbox) return;
-  const was = paneIssue(before);
-  const closed = !!was && !paneIssue(after) && !after.selected && store.selectedRow()?.key === was;
-  if (!after.inbox || closed) store.forgetSelection();
+  const was = paneIssue(before),
+    row = store.selectedRow();
+  const closed = !!was && !paneIssue(after) && !after.selected && row?.key === was;
+  if (!after.inbox) store.forgetSelection();
+  else if (closed && row && was && !after.issues.has(was)) keepRowInUrl(row.id);
+  else if (closed) store.forgetSelection();
 }
 let seen = get();
 onStore(() => {

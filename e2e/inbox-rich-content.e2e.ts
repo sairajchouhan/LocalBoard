@@ -140,6 +140,7 @@ test("rich inbox content renders Confluence section diffs, inline Q&A sweep, AI 
       stateBadge: { label: "Ready to Deploy · PR merged", tone: "ok" },
       actionHint: "Settled — no action needed.",
       suppressedNoteIds: [],
+      commentDeleted: false,
     },
   };
 

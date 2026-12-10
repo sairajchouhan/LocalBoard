@@ -349,8 +349,18 @@ test("D1. a notification whose issue was deleted in Jira becomes the notificatio
 });
 
 test("D8. a comment deleted after Jira sent its notification says so, and opens no missing anchor", async ({ page, app }) => {
-  await app.seed({ writable: true });
   // Jira keeps the notification of a comment its author deleted afterwards; the issue's comments are the only word on it.
+  // The row's enrichment is what says so, so every feed read here carries it (the server computes it in the same words).
+  await page.route("**/api/inbox*", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = (await response.json()) as { items?: { id: string }[] };
+    body.items = (body.items ?? []).map((item) =>
+      item.id === group(4) ? { ...item, enrichment: { commentDeleted: true } } : item,
+    );
+    await route.fulfill({ response, body: JSON.stringify(body) });
+  });
+  await app.seed({ writable: true });
   await app.pushInbox({
     n: 4,
     key: "TEST-4",
@@ -359,15 +369,6 @@ test("D8. a comment deleted after Jira sent its notification says so, and opens 
     message: "Sam commented on a task",
     comment: "Looks good to me",
     commentId: "99999",
-  });
-  await page.route("**/api/inbox", async (route) => {
-    if (route.request().method() !== "GET") return route.continue();
-    const response = await route.fetch();
-    const body = (await response.json()) as { items?: { id: string }[] };
-    body.items = (body.items ?? []).map((item) =>
-      item.id === group(4) ? { ...item, enrichment: { commentDeleted: true } } : item,
-    );
-    await route.fulfill({ response, body: JSON.stringify(body) });
   });
   await inboxLink(page).click();
 

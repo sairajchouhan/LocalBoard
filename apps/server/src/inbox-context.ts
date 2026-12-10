@@ -40,6 +40,7 @@ function toRowEnrichment(ctx: InboxContext): InboxRowEnrichment {
     ...(ctx.mention && !ctx.mention.repliedByMe && !ctx.mention.issueSettled ? { mentionsMe: true } : {}),
     ...(ctx.settled ? { settled: true } : {}),
     ...(ctx.suppressedReason ? { suppressedReason: ctx.suppressedReason } : {}),
+    ...(ctx.commentDeleted ? { commentDeleted: true } : {}),
   };
 }
 

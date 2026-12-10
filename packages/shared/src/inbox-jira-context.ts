@@ -89,6 +89,9 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     SETTLED_STATUS_RE.test(norm(issue?.resolution));
   const prs = issue?.prs ?? [];
   const hasMergedPr = prs.some((p) => /merged/i.test(p.status));
+  // Jira keeps the notification of a comment its author deleted, and sends none for the deletion itself: the comments Jira
+  // still has are the only word on it (D8). Nothing is said when they couldn't be read.
+  const commentDeleted = !!item.commentId && !!issue?.comments && !issue.comments.some((c) => c.id === item.commentId);
 
   // --- 1. Net status delta & net-zero bounce detection ---
   const statusNotes = chronoNotes.filter((n) => n.kind === "status");
@@ -373,6 +376,7 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     ...(actionHint ? { actionHint } : {}),
     ...(suppressedReason ? { suppressedReason } : {}),
     suppressedNoteIds,
+    commentDeleted,
   };
 }
 

@@ -1278,11 +1278,15 @@ export function InboxNotification({ row }: { row: InboxItem }) {
           {shortAgo(row.time)}
         </time>
       </Text>
-      {row.preview && (
+      {row.preview && !row.enrichment?.commentDeleted ? (
         <CommentCard href={row.link || undefined} whole className="mt-3">
           {row.preview}
         </CommentCard>
-      )}
+      ) : row.enrichment?.commentDeleted ? (
+        <Text as="p" variant="small" color="muted" className="mt-3" data-comment-deleted>
+          This comment was deleted.
+        </Text>
+      ) : null}
       <InboxRichPane row={row} siblingPages={siblingPages} />
       <div className="mt-4">
         <InboxGroupUpdates key={row.id} row={row} mirrored={false} />

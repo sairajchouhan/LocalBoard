@@ -133,6 +133,8 @@ export type JiraContext = {
   actionHint?: string;
   suppressedReason?: string;
   suppressedNoteIds: string[];
+  /** The comment this notification is about is no longer in the issue Jira holds (its author deleted it after Jira sent it). */
+  commentDeleted: boolean;
 };
 
 export type InboxContext = ConfluenceContext | JiraContext;

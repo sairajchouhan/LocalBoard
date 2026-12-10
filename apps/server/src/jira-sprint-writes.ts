@@ -21,16 +21,15 @@ async function incompleteIssues(jira: JiraRequest, board: number, sprint: number
   );
   const done = new Set(columnConfig.columns.at(-1)?.statuses.map(({ id }) => id));
   const incomplete = new Set<string>();
-  let nextPageToken: string | undefined;
-  do {
-    const query = new URLSearchParams({ fields: "status", maxResults: "100" });
-    if (nextPageToken) query.set("nextPageToken", nextPageToken);
-    const result = await jira<{ issues: SprintIssue[]; nextPageToken?: string }>(`/rest/software/1.0/sprint/${sprint}/issue?${query}`);
+  for (let startAt = 0; ; ) {
+    const query = new URLSearchParams({ fields: "status", startAt: String(startAt), maxResults: "100" });
+    const result = await jira<{ issues: SprintIssue[]; total?: number }>(`${SPRINT}/${sprint}/issue?${query}`);
     for (const issue of result.issues) {
       if (!done.has(issue.fields.status.id)) incomplete.add(issue.key);
     }
-    nextPageToken = result.nextPageToken;
-  } while (nextPageToken);
+    startAt += result.issues.length;
+    if (!result.issues.length || result.total === undefined || startAt >= result.total) break;
+  }
   return [...incomplete];
 }
 

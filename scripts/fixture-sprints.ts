@@ -146,9 +146,6 @@ export function sprintFixture() {
       }
       return empty();
     }
-    const enhanced = /^\/rest\/software\/1.0\/sprint\/(\d+)\/issue$/.exec(pathname);
-    if (enhanced && get)
-      return paged([...issues.values()].filter((issue) => issue.sprintIds.includes(Number(enhanced[1]))).sort(rank));
     const sprintPath = /^\/rest\/agile\/1\.0\/sprint(?:\/(\d+)(\/issue)?)?$/.exec(pathname);
     if (!sprintPath) return undefined;
     const [, id, members] = sprintPath;

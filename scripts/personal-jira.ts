@@ -14,9 +14,13 @@ import { credentialProfileKey, readCredentials } from "@localboard/server/creden
 import { DEV_HOME } from "./dev-home";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
+/** The dev server's sandbox profile: `personal` when the dev home has one, else its default profile (the dev server's only
+ *  workspace is the personal sandbox). `personalAuth` refuses the work Jira either way. */
+const devProfile = (instance: string) => resolveInstancePaths({ instance, home: DEV_HOME }).instanceDir;
 export const PERSONAL = process.env.REAL_JIRA_HOME
   ? path.resolve(process.env.REAL_JIRA_HOME)
-  : resolveInstancePaths({ instance: "personal", home: DEV_HOME }).instanceDir;
+  : existsSync(path.join(devProfile("personal"), "settings.json")) ? devProfile("personal") : devProfile("default");
+const WORK_SITES = new Set(["contentstack.atlassian.net"]);
 
 function readPersonalSettings(): Record<string, any> {
   const settingsPath = path.join(PERSONAL, "settings.json");
@@ -46,6 +50,7 @@ export async function personalAuth(): Promise<JiraAuth> {
     settings,
   );
   const pinned = process.env.REAL_JIRA_SITE?.trim() ? siteURL(process.env.REAL_JIRA_SITE.trim()) : SITE;
+  if (WORK_SITES.has(new URL(auth.site).hostname)) throw new Error("refusing: that profile is the work Jira, which is read-only");
   if (!pinned || auth.site !== pinned) {
     throw new Error(`refusing: personal instance is on ${new URL(auth.site).hostname}, expected ${pinned || "REAL_JIRA_SITE"}`);
   }

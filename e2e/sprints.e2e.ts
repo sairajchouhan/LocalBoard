@@ -192,7 +192,22 @@ test("creates, edits, starts, completes into a future sprint, and deletes from s
   await expect(current.getByRole("button", { name: "Options for Partner sprint" })).toHaveCount(0);
 
   dialog = await open("Launch sprint", "Complete sprint");
-  await dialog.getByRole("combobox", { name: "Move incomplete issues to" }).selectOption({ label: "Follow-up sprint" });
+  await expect(dialog.locator("[data-sprint-summary]")).toHaveText("This sprint contains 1 completed issue and 1 open issue.");
+  // Escape closes the open list first, then the dialog, and focus returns to the sprint's options button.
+  const destination = dialog.getByRole("button", { name: "Move open issues to: Backlog" });
+  await destination.click();
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("listbox")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(destination).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Options for Launch sprint", exact: true })).toBeFocused();
+  dialog = await open("Launch sprint", "Complete sprint");
+  await dialog.getByRole("button", { name: "Move open issues to: Backlog" }).click();
+  await page.getByRole("option", { name: "Follow-up sprint" }).click();
+  await expect(dialog.getByRole("button", { name: "Move open issues to: Follow-up sprint" })).toBeFocused();
   await dialog.getByRole("button", { name: "Complete sprint" }).click();
   await expect(page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Launch sprint", exact: true })).toBeVisible();
   await expect.poll(async () => (await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 32]);
@@ -255,7 +270,9 @@ test("completes into a new sprint and returns its incomplete work to the backlog
     return page.getByRole("dialog", { name: action });
   };
   let dialog = await command("Overdue sprint", "Complete sprint");
-  await dialog.getByRole("combobox", { name: "Move incomplete issues to" }).selectOption("new");
+  await expect(dialog.locator("[data-sprint-summary]")).toHaveText("This sprint contains 0 completed issues and 1 open issue.");
+  await dialog.getByRole("button", { name: "Move open issues to: Backlog" }).click();
+  await page.getByRole("option", { name: "New sprint" }).click();
   await dialog.getByRole("textbox", { name: "New sprint name" }).fill("Export carryover");
   await dialog.getByRole("button", { name: "Complete sprint", exact: true }).click();
   await expect(page.getByRole("region", { name: "Upcoming sprints" }).getByRole("button", { name: "Export carryover", exact: true })).toBeVisible();

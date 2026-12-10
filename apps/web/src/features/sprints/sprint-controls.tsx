@@ -1,4 +1,8 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { inSprint, sprintProgress } from "@localboard/shared/sprint-model";
+import { AutoResizingTextArea, TextInput } from "../../components/field";
+import { Select } from "../../components/select";
+import { Text } from "../../components/text";
 import type { Board, Sprint } from "@localboard/shared/issue-model";
 import type { SprintCommand, SprintDestination } from "@localboard/shared/jira-ops";
 import { ActionMenu, type ActionEntry } from "../../components/action-menu";
@@ -33,6 +37,7 @@ export function SprintActions({ board, sprint }: { board: Board; sprint: Sprint 
   const writable = useStore((s) => s.writable);
   const [menu, openMenu] = useState<HTMLElement | null>(null);
   const [dialog, openDialog] = useState<Exclude<Action, "create"> | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!writable || sprint.originBoardId !== board.id) return null;
   const entries = (actions: Exclude<Action, "create">[]): ActionEntry[] => actions.map((action) => ({
     name: labels[action],
@@ -40,24 +45,40 @@ export function SprintActions({ board, sprint }: { board: Board; sprint: Sprint 
   }));
   return (
     <>
-      <IconButton label={`Options for ${sprint.name}`} variant="muted" size="small" className="ml-auto shrink-0"
+      <IconButton ref={trigger} label={`Options for ${sprint.name}`} variant="muted" size="small" className="ml-auto shrink-0"
         onClick={(event) => openMenu(event.currentTarget)}>
         <Icon name="dots" />
       </IconButton>
       {menu && <ActionMenu label={`Options for ${sprint.name}`} anchor={menu} close={() => openMenu(null)}
         entries={entries(sprint.state === "future" ? ["edit", "start", "delete"] : sprint.state === "active" ? ["edit", "complete"] : ["edit"])} />}
-      {dialog && <SprintDialog board={board} action={dialog} sprint={sprint} close={() => openDialog(null)} />}
+      {dialog && <SprintDialog board={board} action={dialog} sprint={sprint} close={() => {
+        openDialog(null);
+        // The dialog opened from a menu that closed first, so it has no focus of its own to restore.
+        requestAnimationFrame(() => {
+          if (document.activeElement === document.body) trigger.current?.focus();
+        });
+      }} />}
     </>
   );
 }
 
-const inputClass = "rounded border border-line bg-app px-2 py-1.5 text-fg-1";
 function localTime(value?: string) {
   if (!value) return "";
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 const toIso = (value: string) => value ? new Date(value).toISOString() : undefined;
+
+/** A labelled control in the dialog, as the setup form lays its fields out. */
+function Labelled({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label htmlFor={id}><Text variant="miniPlus" color="base">{label}</Text></label>
+      {children}
+    </div>
+  );
+}
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function SprintDialog({ board, action, sprint, close }: {
   board: Board; close: () => void;
@@ -74,6 +95,13 @@ function SprintDialog({ board, action, sprint, close }: {
   const dates = action === "start" || (details && sprint?.state !== "closed");
   const requiredDates = action === "start";
   const future = board.sprints?.filter((item) => item.state === "future" && item.originBoardId === board.id) ?? [];
+  const issues = useStore((s) => s.issues);
+  const summary = useMemo(() => {
+    if (action !== "complete") return { completed: 0, open: 0 };
+    const members = inSprint(sprint, [...issues.values()]);
+    const completed = members.filter((issue) => sprintProgress(board, sprint, issue) === "completed").length;
+    return { completed, open: members.length - completed };
+  }, [action, board, sprint, issues]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const startDate = toIso(start), endDate = toIso(end);
@@ -112,27 +140,46 @@ function SprintDialog({ board, action, sprint, close }: {
     <Dialog label={label} close={close} width={480}>
       <Dialog.Header><Dialog.Title>{label}</Dialog.Title><Dialog.Close /></Dialog.Header>
       <form onSubmit={submit}>
-        <Dialog.Body className="grid gap-3 text-[13px]">
+        <Dialog.Body className="grid gap-4 text-[13px]">
           {details && <>
-            <label className="grid gap-1">Name<input data-autofocus required className={inputClass} value={name} onChange={(e) => setName(e.currentTarget.value)} /></label>
-            <label className="grid gap-1">Goal<textarea rows={3} className={inputClass} value={goal} onChange={(e) => setGoal(e.currentTarget.value)} /></label>
+            <Labelled id="sprint-name" label="Name">
+              <TextInput id="sprint-name" data-autofocus required className="w-full" value={name} onChange={(e) => setName(e.currentTarget.value)} />
+            </Labelled>
+            <Labelled id="sprint-goal" label="Goal">
+              <AutoResizingTextArea id="sprint-goal" className="w-full" value={goal} onChange={(e) => setGoal(e.currentTarget.value)} />
+            </Labelled>
           </>}
-          {dates && <div className="grid gap-2 sm:grid-cols-2">
-            <label className="grid gap-1">Start date<input type="datetime-local" required={requiredDates} className={inputClass} value={start} onChange={(e) => setStart(e.currentTarget.value)} /></label>
-            <label className="grid gap-1">End date<input type="datetime-local" required={requiredDates} className={inputClass} value={end} onChange={(e) => setEnd(e.currentTarget.value)} /></label>
+          {dates && <div className="grid gap-4 sm:grid-cols-2">
+            <Labelled id="sprint-start" label="Start date">
+              <TextInput id="sprint-start" type="datetime-local" required={requiredDates} className="w-full" value={start} onChange={(e) => setStart(e.currentTarget.value)} />
+            </Labelled>
+            <Labelled id="sprint-end" label="End date">
+              <TextInput id="sprint-end" type="datetime-local" required={requiredDates} className="w-full" value={end} onChange={(e) => setEnd(e.currentTarget.value)} />
+            </Labelled>
           </div>}
           {action === "complete" && <>
-            <label className="grid gap-1">Move incomplete issues to
-              <select data-autofocus className={inputClass} value={next} onChange={(e) => setNext(e.currentTarget.value)}>
-                <option value="backlog">Backlog</option>
-                {future.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                <option value="new">New sprint</option>
-              </select>
-            </label>
-            {next === "new" && <label className="grid gap-1">New sprint name<input required className={inputClass} value={nextName} onChange={(e) => setNextName(e.currentTarget.value)} /></label>}
+            {/* Jira's complete dialog: what the sprint holds, then where its open issues go. */}
+            <Text as="p" variant="regular" color="base" data-sprint-summary>
+              This sprint contains {plural(summary.completed, "completed issue")} and {plural(summary.open, "open issue")}.
+            </Text>
+            {summary.open > 0 && (
+              <div className="flex items-center justify-between gap-3">
+                <Text variant="miniPlus" color="base">Move open issues to</Text>
+                <Select label="Move open issues to" value={next} onValueChange={setNext} align="end">
+                  <Select.Option value="backlog" icon={<Icon name="cycle-none" />}>Backlog</Select.Option>
+                  {future.map((item) => <Select.Option key={item.id} value={String(item.id)} icon={<Icon name="cycle" />}>{item.name}</Select.Option>)}
+                  <Select.Option value="new" icon={<Icon name="plus" />}>New sprint</Select.Option>
+                </Select>
+              </div>
+            )}
+            {summary.open > 0 && next === "new" && (
+              <Labelled id="sprint-next-name" label="New sprint name">
+                <TextInput id="sprint-next-name" required className="w-full" value={nextName} onChange={(e) => setNextName(e.currentTarget.value)} />
+              </Labelled>
+            )}
           </>}
-          {action === "delete" && <p>Delete {sprint.name}? Its issues will return to the backlog.</p>}
-          {error && <p role="alert" className="text-red-400">{error}</p>}
+          {action === "delete" && <Text as="p" color="base">Delete {sprint.name}? Its issues will return to the backlog.</Text>}
+          {error && <Text as="p" role="alert" color="inherit" className="text-[var(--red-base)]">{error}</Text>}
         </Dialog.Body>
         <Dialog.Footer>
           <Button variant="secondary" type="button" onClick={close}>Cancel</Button>

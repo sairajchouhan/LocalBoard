@@ -543,10 +543,8 @@ export function VideoPlayer({
           <div
             className="video-controls"
             aria-label="Video controls"
-            onPointerMove={(event) => {
-              event.stopPropagation();
-              reveal();
-            }}
+            // React Aria's sliders drag on `pointermove` listeners at the window, so a move may not be stopped on its way up.
+            onPointerMove={reveal}
           >
             <IconButton
               ref={playButton}

@@ -315,11 +315,15 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     actionHint = "No action needed.";
   } else if (mention) {
     const who = firstName(mention.actor);
+    // A mention's own sentence says where it was ("in the description", "in a comment") when Jira's notification carries no
+    // comment text, so no summary is made up here: `describe` words it, with the issue's type.
     summaryLine = mention.repliedByMe
       ? `${who} mentioned you · replied`
       : mention.issueSettled
         ? `${who} mentioned you · ${currentStatus || "Done"}`
-        : `${who} mentioned you: ${mention.comment.slice(0, 70)}`;
+        : mention.comment
+          ? `${who} mentioned you: ${mention.comment.slice(0, 70)}`
+          : undefined;
     stateBadge = mention.repliedByMe
       ? { label: "Replied", tone: "ok" }
       : mention.issueSettled

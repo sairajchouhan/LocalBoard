@@ -46,6 +46,11 @@ export async function startRuntime(
     workflowPlace: mirror.workflowPlace,
     sprintBoard: (id) => !!mirror.boards().find((board) => board.id === id)?.sprints,
     sprintsChanged: mirror.sprintsChanged,
+    estimationBoard: (key, field) => {
+      const held = mirror.boardsOf(key);
+      const boards = mirror.boards().filter((board) => board.estimation?.fieldId === field);
+      return (boards.find(({ id }) => held.includes(id)) ?? boards[0])?.id;
+    },
   });
   inbox.setInboxActivityObserver(
     (events) => {

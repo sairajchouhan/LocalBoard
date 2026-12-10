@@ -182,6 +182,8 @@ type JiraWritesDependencies = Pick<ReturnType<typeof createMirror>, "refresh" | 
   ledger: WriteLedger;
   sprintBoard?: (id: number) => boolean;
   sprintsChanged?: (id: number) => Promise<void>;
+  /** The board that estimates `key` with `field` (its configuration's estimation field), for Jira's estimation API. */
+  estimationBoard?: (key: string, field: string) => number | undefined;
 };
 
 export function createJiraWrites({
@@ -192,6 +194,7 @@ export function createJiraWrites({
   workflowPlace,
   sprintBoard,
   sprintsChanged,
+  estimationBoard,
 }: JiraWritesDependencies) {
   let linkTypes: Promise<{ name: string; inward: string; outward: string }[]> | undefined;
   /** Jira's link type for an app relation kind; a type missing from the cached list is looked up once more. */
@@ -563,6 +566,16 @@ export function createJiraWrites({
       case "sprint":
         await moveSprintIssues(jira, [key], op.sprint);
         return;
+      case "estimate": {
+        const board = estimationBoard?.(key, op.field);
+        if (board === undefined) throw new UserError(`${key} is not on a board that estimates with this field.`);
+        // Jira's body is a string ("8.0"); an empty value clears the estimate.
+        await jira(`/rest/agile/1.0/issue/${encodeURIComponent(key)}/estimation?boardId=${board}`, {
+          method: "PUT",
+          body: JSON.stringify({ value: op.value === null ? "" : String(op.value) }),
+        });
+        return;
+      }
       case "sprint.manage":
         if (key !== sprintWriteKey(op.board)) throw new UserError("Invalid sprint request.");
         return manageSprint(op);

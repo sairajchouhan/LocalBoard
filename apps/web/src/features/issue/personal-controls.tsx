@@ -1,4 +1,5 @@
 import { issueSprint } from "@localboard/shared/view-model";
+import { NO_SPRINT } from "@localboard/shared/sprint-model";
 import { compareText } from "@localboard/shared/compare";
 import { EntityIdentifier } from "../../components/entity-identifier";
 import { type Board, type Issue, type IssueDraft, type JiraOptions, type User } from "@localboard/shared/issue-model";
@@ -57,9 +58,10 @@ import {
   ProjectMenu,
   MilestoneMenu,
   SprintMenu,
+  EstimateMenu,
   DueMenu,
 } from "./property-menu";
-import { usePeople, get, set, useStore, issueBoardId, issueBoard, sprintBoardFor } from "../../state/store";
+import { usePeople, get, set, useStore, issueBoardId, issueBoard, sprintBoardFor, estimationBoardFor } from "../../state/store";
 import { actions, beginCreate, keepComposerFiles } from "../../state/issue-actions";
 import { addBoard, fetchAvailableBoards, removeBoard } from "../../state/server-data";
 import { filterAvailableBoards, type AvailableBoard } from "@localboard/shared/available-board";
@@ -549,8 +551,8 @@ export function CreateIssue() {
             }}
           />
           {board.sprints && (
-            <PropertyPill label="Sprint" current={sprint?.name ?? "Backlog"}
-              value={sprint?.name} icon={<Icon name="clock" size={14} />}
+            <PropertyPill label="Sprint" current={sprint?.name ?? NO_SPRINT}
+              value={sprint?.name} icon={<Icon name={sprint ? "cycle" : "cycle-none"} size={14} />}
               menu={SprintMenu} menuProps={{ board, value: sprint?.id ?? null,
                 onChange: (id: number | null) => setDraft({ ...draft, sprintIds: id === null ? [] : [id] }) }} />
           )}
@@ -692,6 +694,7 @@ export type IssueField =
   | "project"
   | "milestone"
   | "sprint"
+  | "estimate"
   | "due";
 type IssueMenuProps = {
   issue: Issue;
@@ -707,6 +710,7 @@ const issueFieldMenus = {
   project: IssueProjectMenu,
   milestone: IssueMilestoneMenu,
   sprint: IssueSprintMenu,
+  estimate: IssueEstimateMenu,
   due: IssueDueMenu,
 };
 /** The open issue's property button a picker opens beside: the focused label chip for labels, else its `prop-<field>` row.
@@ -839,6 +843,13 @@ function IssueSprintMenu({ issue, anchor, close }: IssueMenuProps) {
   if (!board) return null;
   return <SprintMenu board={board} anchor={anchor} close={close} value={issueSprint(issue, board.sprints)?.id ?? null}
     onChange={(id) => actions.sprint(issue.key, board, id)} />;
+}
+
+function IssueEstimateMenu({ issue, anchor, close }: IssueMenuProps) {
+  const board = useStore((s) => estimationBoardFor(issue, s));
+  if (!board?.estimation) return null;
+  return <EstimateMenu board={board} anchor={anchor} close={close} value={issue.estimatesByField?.[board.estimation.fieldId] ?? null}
+    onChange={(value) => actions.estimate(issue.key, board, value)} />;
 }
 
 function IssueMilestoneMenu({ issue, anchor, close }: IssueMenuProps) {

@@ -678,11 +678,11 @@ const FIELD_ICONS: Partial<Record<PropertyActivity["field"], IconName>> = {
   epic: "layers",
   project: "layers",
   milestone: "calendar",
-  cycle: "clock",
+  cycle: "cycle",
   parent: "branch",
   attachment: "paperclip",
   flag: "flag",
-  estimate: "priority",
+  estimate: "estimate",
 };
 
 /** The row's icon in Linear (RAJ-52): the new status or priority, the label glyph, the assignee, the field's glyph;

@@ -768,6 +768,11 @@ function applyOps(key: string, ops: any[]) {
       const response = scrum.moveIssue(key, op.sprint);
       if (!response.ok) return Response.json({ key, created, others: [], error: "Choose an open sprint.", ...jiraIssue(key) }, { status: 422 });
     }
+    if (op.op === "estimate" && scrum) {
+      const response = scrum.estimate(key, op.value);
+      if (!response.ok || op.field !== scrum.estimation.fieldId)
+        return Response.json({ key, created, others: [], error: "Jira refused the estimate.", ...jiraIssue(key) }, { status: 422 });
+    }
     if (jiraComments && op.op.startsWith("comment")) {
       const id = postComment(key, op);
       if (id) created[op.ref] = id;

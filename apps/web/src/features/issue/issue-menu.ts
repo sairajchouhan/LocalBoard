@@ -1,4 +1,5 @@
 import { issueSprint } from "@localboard/shared/view-model";
+import { sprintChoices } from "@localboard/shared/sprint-model";
 import { type Issue, type IssueDraft } from "@localboard/shared/issue-model";
 import { createElement } from "react";
 import { get, boardOf, ME, issueBoardId, sprintBoardFor } from "../../state/store";
@@ -232,12 +233,14 @@ export function issueMenuEntries(
   const sprintBoard = sprintBoardFor(issue);
   const current = issueSprint(issue, sprintBoard?.sprints);
   const sprintEntries: ActionEntry[] = get().writable && sprintBoard ? [
-    property("Sprint", "clock", "sprint", {
+    property("Sprint", "cycle", "sprint", {
       placeholder: "Move to sprint…",
-      children: [{ id: null, name: "Backlog" }, ...(sprintBoard.sprints ?? []).filter(({ state }) => state !== "closed")].map((sprint) => ({
-        name: sprint.name,
-        selected: (current?.id ?? null) === sprint.id,
-        run: () => { actions.sprint(issue.key, sprintBoard, sprint.id); close(); },
+      children: sprintChoices(sprintBoard).map(({ id, name }, i) => ({
+        name,
+        icon: id === null ? "cycle-none" as const : "cycle" as const,
+        number: i <= 9 ? i : undefined,
+        selected: (current?.id ?? null) === id,
+        run: () => { actions.sprint(issue.key, sprintBoard, id); close(); },
       })),
     }),
   ] : [];

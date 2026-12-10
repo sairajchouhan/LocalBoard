@@ -842,7 +842,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   return {
     BOARDS, estimates: () => ESTIMATES, ledger, notificationActivity, inboxEnrichment, userData, views,
     syncHealth, issues, streamIssues, properties, searchText, syncStats, watch, start, boards, addBoard,
-    removeBoard, sprintsChanged, issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
+    removeBoard, sprintsChanged, boardsOf: (key: string) => store.boardsOf(key), issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
     smartLinkDetails, clientInfo, options,
   };
 }

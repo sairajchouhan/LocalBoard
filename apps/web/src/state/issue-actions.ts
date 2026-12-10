@@ -487,7 +487,7 @@ export const actions = {
       Partial<
         Pick<
           Issue,
-          "links" | "resources" | "relations" | "reactions" | "watchers" | "watchersComplete"
+          "links" | "resources" | "relations" | "reactions" | "watchers" | "watchersComplete" | "estimatesByField"
         >
       >,
   ) {
@@ -501,6 +501,16 @@ export const actions = {
     const next = (issue.sprintIds ?? []).filter((id) => !open.has(id));
     if (destination !== null) next.push(destination);
     if (JSON.stringify(next) !== JSON.stringify(issue.sprintIds ?? [])) actions.patch(key, { sprintIds: next });
+  },
+  /** The issue's estimate on `board` (its estimation field, story points): a number, or null to clear it. */
+  estimate(key: string, board: Board, value: number | null) {
+    const issue = get().issues.get(key);
+    const field = board.estimation?.fieldId;
+    if (!issue || !field || !get().writable || (value !== null && !(Number.isFinite(value) && value >= 0))) return;
+    if ((issue.estimatesByField?.[field] ?? null) === value) return;
+    const { [field]: _old, ...others } = issue.estimatesByField ?? {};
+    const next = value === null ? others : { ...others, [field]: value };
+    actions.patch(key, { estimatesByField: Object.keys(next).length ? next : undefined });
   },
   /** `place` is where the card was dropped in manual order: its rank and the card Jira ranks it beside (routes/board-drop.ts). */
   drop(key: string, boardId: number, groups: { by: Grouping; id: string }[], place?: { rank?: string; rankAnchor?: RankAnchor }) {

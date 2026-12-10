@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { sprintBoard, sprintFixture } from "../../../scripts/fixture-sprints";
-import { sprintWriteKey, type SprintCommand } from "@localboard/shared/jira-ops";
+import { opsFor, sprintWriteKey, type SprintCommand } from "@localboard/shared/jira-ops";
 import { createJiraWrites } from "./jira-writes";
 import { JiraError } from "./jira";
 import { writeLedger } from "./write-ledger";
@@ -71,4 +71,47 @@ test("a foreign sprint cannot be managed and completing to the backlog preserves
   expect(await command({ action: "complete", id: 31, destination: { kind: "backlog" } })).toMatchObject({ error: undefined });
   expect(fixture.issues.get("PLAN-1")?.sprintIds).toEqual([30]);
   expect(fixture.issues.get("PLAN-2")?.sprintIds).toEqual([31]);
+});
+
+test("an estimate is written through the board's estimation API, which Jira accepts where the issue edit refuses it", async () => {
+  using db = new Database(":memory:");
+  const fixture = sprintFixture();
+  const sent: string[] = [];
+  const writes = createJiraWrites({
+    ledger: writeLedger(db), estimates: () => [fixture.estimation.fieldId], refresh: async () => null, workflowPlace: () => undefined,
+    estimationBoard: (key, field) => key.startsWith("PLAN-") && field === fixture.estimation.fieldId ? sprintBoard.id : undefined,
+    jira: async <T>(path: string, init?: RequestInit): Promise<T> => {
+      const url = new URL(path, "http://fixture");
+      const req = new Request(url, init);
+      sent.push(`${req.method} ${url.pathname}${url.search}`);
+      const response = await fixture.route(req, url);
+      if (!response) throw new Error(`Unrouted fixture request: ${req.method} ${path}`);
+      if (!response.ok) throw new JiraError(req.method, path, response.status, await response.text());
+      return response.status === 204 ? undefined as T : response.json();
+    },
+  });
+  // The issue edit Jira refuses: company-managed projects keep the field off the edit screen.
+  expect((await writes.applyOps("PLAN-4", [{ op: "fields", fields: { estimate: 8 } }], 3, false)).error).toBeDefined();
+  expect(fixture.issues.get("PLAN-4")?.estimate).toBe(2);
+
+  expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: 8 }], 3, false)).toMatchObject({ error: undefined });
+  expect(fixture.issues.get("PLAN-4")?.estimate).toBe(8);
+  expect(sent.at(-1)).toBe("PUT /rest/agile/1.0/issue/PLAN-4/estimation?boardId=3");
+  // A resend after a lost answer writes the same value again.
+  expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: 8 }], 3, false, true)).toMatchObject({ error: undefined });
+  expect(fixture.issues.get("PLAN-4")?.estimate).toBe(8);
+
+  expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: null }], 3, false)).toMatchObject({ error: undefined });
+  expect(fixture.issues.get("PLAN-4")?.estimate).toBeUndefined();
+  expect((await writes.applyOps("PLAN-4", [{ op: "estimate", field: "customfield_1", value: 3 }], 3, false)).error).toBe(
+    "PLAN-4 is not on a board that estimates with this field.",
+  );
+});
+
+test("an issue's board estimate edit becomes one estimate op per changed field", () => {
+  const issue = { key: "PLAN-4", boards: [3], status: "todo", labels: [], estimatesByField: { customfield_10482: 2 } } as any;
+  const ops = (estimatesByField?: Record<string, number>) => opsFor({ issue }, { issue: { ...issue, estimatesByField } }, new Map());
+  expect(ops({ customfield_10482: 5 })).toEqual([{ op: "estimate", field: "customfield_10482", value: 5 }]);
+  expect(ops(undefined)).toEqual([{ op: "estimate", field: "customfield_10482", value: null }]);
+  expect(ops({ customfield_10482: 2 })).toEqual([]);
 });

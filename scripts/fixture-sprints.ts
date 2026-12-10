@@ -86,6 +86,17 @@ export function sprintFixture() {
     return empty();
   }
 
+  /** Jira's estimation API: a string number sets the board's field, an empty string clears it. */
+  function estimate(key: string, value: unknown) {
+    const issue = issues.get(key);
+    if (!issue) return missing("Issue");
+    if (typeof value !== "string" || (value.trim() !== "" && !Number.isFinite(Number(value))))
+      return error("The value was in a wrong format.");
+    issue.estimate = value.trim() === "" ? undefined : Number(value);
+    issue.updated = new Date().toISOString();
+    return Response.json({ fieldId: pointField, value: issue.estimate === undefined ? null : String(issue.estimate) });
+  }
+
   async function route(req: Request, url: URL) {
     const { pathname, searchParams } = url;
     const startAt = Number(searchParams.get("nextPageToken") ?? searchParams.get("startAt") ?? 0);
@@ -114,6 +125,19 @@ export function sprintFixture() {
     if (issuePath && get) {
       const issue = issues.get(issuePath[1] ?? "");
       return issue ? Response.json(raw(issue, fields)) : missing("Issue");
+    }
+    // Company-managed projects keep the board's estimation field off the edit screen, as Jira does.
+    if (issuePath && method === "PUT") {
+      const body: { fields?: Record<string, unknown> } = await req.json();
+      if (body.fields && pointField in body.fields)
+        return Response.json({ errorMessages: [], errors: { [pointField]: `Field '${pointField}' cannot be set. It is not on the appropriate screen, or unknown.` } }, { status: 400 });
+      return empty();
+    }
+    const estimationPath = /^\/rest\/agile\/1\.0\/issue\/(PLAN-\d+)\/estimation$/.exec(pathname);
+    if (estimationPath && method === "PUT") {
+      if (searchParams.get("boardId") !== String(sprintBoard.id)) return error("The boardId is required.");
+      const { value }: { value?: unknown } = await req.json();
+      return estimate(estimationPath[1] ?? "", value);
     }
     const boardPath = /^\/rest\/agile\/1\.0\/board\/(\d+)\/(sprint|configuration|issue|backlog)$/.exec(pathname);
     if (boardPath && get) {
@@ -190,6 +214,7 @@ export function sprintFixture() {
       if (id !== null && (!destination || destination.state === "closed")) return error("Choose an open sprint.");
       return move({ issues: [key] }, destination);
     },
+    estimate: (key: string, value: number | null) => estimate(key, value === null ? "" : String(value)),
     estimation: { fieldId: pointField, name: "Story Points" },
     projectIssue: (issue: SprintIssue) => ({
       ...issue, ...(issue.estimate === undefined ? {} : { estimatesByField: { [pointField]: issue.estimate } }),

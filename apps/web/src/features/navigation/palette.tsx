@@ -1202,6 +1202,7 @@ const FIELD_PAGES = {
   project: "project",
   milestone: "milestone",
   sprint: "sprint",
+  estimate: "estimate",
 } as const satisfies Record<string, IssueField>;
 type FieldCommand = keyof typeof FIELD_PAGES | "remind";
 export const isFieldCommand = (id: string): id is FieldCommand => id === "remind" || id in FIELD_PAGES;

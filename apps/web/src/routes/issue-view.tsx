@@ -452,7 +452,7 @@ function RelatedIssue({ relation }: { relation: Relation }) {
   );
 }
 type PropertyOverlay =
-  "status" | "assign" | "priority" | "type" | "labels" | "project" | "milestone" | "sprint" | "due";
+  "status" | "assign" | "priority" | "type" | "labels" | "project" | "milestone" | "sprint" | "estimate" | "due";
 /** A read-only property (Jira can't change it): the trigger's text and icon box without the button. */
 const READ_ONLY =
   "ml-px flex h-7 max-w-full items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-fg-2 [&>:first-child]:grid [&>:first-child]:size-4 [&>:first-child]:place-items-center";
@@ -532,6 +532,8 @@ function Properties({ issue }: { issue: Issue }) {
   const writable = useStore((s) => s.writable);
   const sprintHistory = sprintBoard?.sprints?.filter(({ id }) => issue.sprintIds?.includes(id)) ?? [];
   const openSprint = sprintHistory.find(({ state }) => state !== "closed");
+  const estimation = sprintBoard?.estimation;
+  const estimate = estimation && issue.estimatesByField?.[estimation.fieldId];
   return (
     <div data-properties className="text-[13px] font-medium">
       {/* Linear's sidebar opens with its pull requests (`q_` → "Diffs", `Cg`), above Properties. */}
@@ -582,6 +584,26 @@ function Properties({ issue }: { issue: Issue }) {
             {shortDate(issue.due, undefined, true)}
           </PropertyPill>
         )}
+        {/* Linear keeps the cycle and estimate among the properties; Jira's past sprints follow the current one, read-only. */}
+        {sprintBoard && (
+          <PropertyPill id="prop-sprint" overlay={writable ? "sprint" : undefined} tip={openSprint ? "Move to sprint" : "Add to sprint"}
+            title={writable ? undefined : "Sprint"} state={openSprint ? "value" : "empty"}
+            icon={<Icon name={openSprint ? "cycle" : "cycle-none"} />}>
+            {openSprint?.name ?? <Placeholder wide="Add to sprint" short="Sprint" />}
+          </PropertyPill>
+        )}
+        {sprintHistory.filter(({ state }) => state === "closed").map((sprint) => (
+          <PropertyPill key={sprint.id} id={`prop-sprint-${sprint.id}`} title="Completed sprint" icon={<Icon name="cycle" />}>
+            <span className="text-fg-3">{sprint.name}</span>
+          </PropertyPill>
+        ))}
+        {estimation && (
+          <PropertyPill id="prop-estimate" overlay={writable ? "estimate" : undefined} tip={estimate === undefined ? "Set estimate" : "Change estimate"}
+            title={writable ? undefined : estimation.name} state={estimate === undefined ? "empty" : "value"}
+            icon={<Icon name={estimate === undefined ? "estimate-none" : "estimate"} />}>
+            {estimate === undefined ? <Placeholder wide="Set estimate" short="Estimate" /> : `${estimate} ${estimation.name.toLowerCase()}`}
+          </PropertyPill>
+        )}
       </IssueDetailsSection>
       {/* Linear (RAJ-52): one 25px chip per label, its dot and name, then a round + button; clicking either opens the label menu beside it. */}
       <IssueDetailsSection name="Labels">
@@ -620,16 +642,6 @@ function Properties({ issue }: { issue: Issue }) {
           </PropertyPill>
         )}
       </IssueDetailsSection>
-      {sprintBoard && (
-        <IssueDetailsSection name="Sprint">
-          <PropertyPill id="prop-sprint" overlay={writable ? "sprint" : undefined} tip="Move to sprint" icon={<Icon name="clock" />}>{openSprint?.name ?? "No sprint"}</PropertyPill>
-          {sprintHistory.filter(({ state }) => state === "closed").map((sprint) => (
-            <PropertyPill key={sprint.id} id={`prop-sprint-${sprint.id}`} title="Closed sprint" icon={<Icon name="clock" />}>
-              {sprint.name}
-            </PropertyPill>
-          ))}
-        </IssueDetailsSection>
-      )}
       <IssueDetailsSection name="Epic">
         <ProjectProperty issue={issue} />
         {issue.milestones?.length ? (

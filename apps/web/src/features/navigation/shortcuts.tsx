@@ -22,7 +22,7 @@ import { canHaveSubIssues } from "@localboard/shared/issue-properties";
 import { epicLocked, listsSubIssues, nestable, titleParentOf } from "@localboard/shared/epics";
 import { childrenByParent } from "../issue/sub-issue-model";
 import { getHotkeyManager, PUNCTUATION_CODE_MAP, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
-import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId, sprintBoardFor } from "../../state/store";
+import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId, sprintBoardFor, estimationBoardFor } from "../../state/store";
 import { actions, beginCreate, beginCreateInView } from "../../state/issue-actions";
 import { currentKey } from "../../state/browser-outbox";
 import { redoEdit, undoEdit } from "../../state/undo-actions";
@@ -779,6 +779,15 @@ export const shortcuts: Shortcut[] = [
     issue: true,
     when: (s, issue) => s.writable && !!issue && !!sprintBoardFor(issue, s),
     run: issueOverlay("sprint"),
+  },
+  {
+    id: "estimate",
+    name: "Set estimate…",
+    group: "Issues",
+    hotkey: "Shift+E",
+    issue: true,
+    when: (s, issue) => s.writable && !!issue && !!estimationBoardFor(issue, s),
+    run: issueOverlay("estimate"),
   },
   {
     id: "assign-me",

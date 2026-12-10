@@ -43,6 +43,9 @@ export type Op =
   | { op: "fields"; fields: Fields }
   | { op: "status"; status: string }
   | { op: "sprint"; sprint: number | null }
+  /** A board's estimation field (story points), written through Jira's agile estimation API: company-managed projects keep
+   *  the field off the edit screen, where `PUT /issue` refuses it. The server finds the board that estimates with `field`. */
+  | { op: "estimate"; field: string; value: number | null }
   | SprintWrite
   | { op: "watcher"; id: string; add: boolean }
   | { op: "attachment.add"; id: string; name: string }
@@ -88,6 +91,7 @@ export const JIRA_ISSUE_FIELDS = [
   "milestones",
   "sprintIds",
   "estimate",
+  "estimatesByField",
   "type",
   "typeIcon",
   "project",
@@ -299,6 +303,10 @@ export function opsFor(before: Side, after: Side, issues: Map<string, Issue>): O
   if (!same(a.sprintIds ?? [], b.sprintIds ?? [])) {
     const destination = b.sprintIds?.find((id) => !a.sprintIds?.includes(id)) ?? null;
     ops.push({ op: "sprint", sprint: destination });
+  }
+  for (const field of new Set([...Object.keys(a.estimatesByField ?? {}), ...Object.keys(b.estimatesByField ?? {})])) {
+    const value = b.estimatesByField?.[field] ?? null;
+    if ((a.estimatesByField?.[field] ?? null) !== value) ops.push({ op: "estimate", field, value });
   }
   if (b.rank !== undefined && a.rank !== b.rank) {
     const anchor = rankOp(a, b, issues);

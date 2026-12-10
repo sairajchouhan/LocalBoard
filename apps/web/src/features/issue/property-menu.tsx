@@ -1,4 +1,5 @@
-import { type Board, type Issue, type User } from "@localboard/shared/issue-model";
+import { type Board, type Issue, type Sprint, type User } from "@localboard/shared/issue-model";
+import { NO_SPRINT, sprintChoices, sprintRange, sprintStatus } from "@localboard/shared/sprint-model";
 import { memo, Suspense, use, useEffect, useState } from "react";
 import { useStableCallback } from "../../lib/stable-callback";
 import { useBoardIssues } from "../../state/board-issues";
@@ -51,8 +52,11 @@ export function PropertyMenu({
   onQuery,
   side,
   onKeyDown,
+  width = 206,
   children,
 }: {
+  /** Wider for rows with trailing details (the sprint picker's dates). */
+  width?: number;
   label: string;
   placeholder: string;
   /** The registry chord that opens this menu, drawn at the input's right. */
@@ -72,7 +76,7 @@ export function PropertyMenu({
       defaultValue={current}
       search={query}
       onSearchChange={onQuery}
-      width={target ? "auto" : 206}
+      width={target ? "auto" : width}
       onKeyDown={onKeyDown}
     >
       <Menu.Input
@@ -420,17 +424,62 @@ export function ProjectMenu({
     </PropertyMenu>
   );
 }
+/** Linear's cycle picker: "No cycle" (here No sprint, Jira's backlog) on 0, then each open sprint with its dates and status
+ *  word in muted text at the right ("Dec 10 → Dec 27 · Current"). */
 export function SprintMenu({ anchor, board, value, onChange, close }: FieldMenuProps<number | null>) {
-  const open = board?.sprints?.filter(({ state }) => state !== "closed") ?? [];
+  const clock = useStore((s) => s.clock);
+  const choices = board ? sprintChoices(board) : [];
   return (
-    <PropertyMenu label="Move to sprint" placeholder="Move to sprint…" anchor={anchor} close={close}
-      current={open.find(({ id }) => id === value)?.name ?? "Backlog"}>
-      {[{ id: null, name: "Backlog" }, ...open].map((sprint) => (
-        <PickerRow key={sprint.id ?? "backlog"} value={sprint.name} current={value === sprint.id}
-          icon={<Icon name="clock" />} onSelect={() => { onChange(sprint.id); close(); }}>
-          {sprint.name}
+    <PropertyMenu label="Move to sprint" placeholder="Move to sprint…" hotkey={hotkeyOf("sprint")} anchor={anchor}
+      close={close} width={320} current={choices.find(({ id }) => id === value)?.name ?? NO_SPRINT}>
+      {choices.map(({ id, name, sprint }, i) => (
+        <PickerRow key={id ?? "none"} value={name} current={value === id} number={i}
+          keywords={id === null ? ["backlog"] : undefined}
+          icon={<Icon name={sprint ? "cycle" : "cycle-none"} />}
+          hint={sprint && board ? <SprintHint board={board} sprint={sprint} now={clock} /> : i}
+          onSelect={() => { onChange(id); close(); }}>
+          {name}
         </PickerRow>
       ))}
+    </PropertyMenu>
+  );
+}
+function SprintHint({ board, sprint, now }: { board: Board; sprint: Sprint; now: number }) {
+  // oxlint-disable-next-line react/purity -- the store clock starts at 0 until its first tick; the menu's dates need today.
+  const today = now || Date.now();
+  return (
+    <span data-sprint-hint className="flex items-center gap-1 text-fg-3 tabular-nums">
+      {[sprintRange(sprint, today), sprintStatus(board, sprint)].filter(Boolean).join(" · ")}
+    </span>
+  );
+}
+
+/** Linear's estimate presets; Jira's story points take any number, typed in the search to set it. */
+const ESTIMATES = [1, 2, 3, 5, 8, 13, 21];
+export function EstimateMenu({ anchor, board, value, onChange, close }: FieldMenuProps<number | null>) {
+  const [query, setQuery] = useState("");
+  const typed = query.trim() === "" ? NaN : Number(query.trim());
+  const custom = Number.isFinite(typed) && typed >= 0 && !ESTIMATES.includes(typed) ? typed : undefined;
+  const unit = board?.estimation?.name.toLowerCase() ?? "points";
+  const values = [...new Set([...ESTIMATES, ...(value === null ? [] : [value])])].sort((a, b) => a - b);
+  const pick = (next: number | null) => { onChange(next); close(); };
+  return (
+    <PropertyMenu label="Set estimate" placeholder="Set estimate to…" hotkey={hotkeyOf("estimate")} anchor={anchor}
+      close={close} query={query} onQuery={setQuery} current={value === null ? "No estimate" : `${value} ${unit}`}>
+      <PickerRow value="No estimate" current={value === null} number={0} icon={<Icon name="estimate-none" />} onSelect={() => pick(null)}>
+        No estimate
+      </PickerRow>
+      {values.map((n, i) => (
+        <PickerRow key={n} value={`${n} ${unit}`} keywords={[String(n)]} current={value === n} number={i < 9 ? i + 1 : undefined}
+          icon={<Icon name="estimate" />} onSelect={() => pick(n)}>
+          {n} {unit}
+        </PickerRow>
+      ))}
+      {custom !== undefined && (
+        <PickerRow value={`Set estimate to ${custom}`} keywords={[query]} icon={<Icon name="estimate" />} onSelect={() => pick(custom)}>
+          Set estimate to {custom} {unit}
+        </PickerRow>
+      )}
     </PropertyMenu>
   );
 }

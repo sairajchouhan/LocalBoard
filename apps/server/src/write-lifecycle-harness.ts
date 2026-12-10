@@ -18,6 +18,7 @@ export const ALL_OP_KINDS = {
   rank: true,
   sprint: true,
   "sprint.manage": true,
+  estimate: true,
   create: true,
   delete: true,
   comment: true,

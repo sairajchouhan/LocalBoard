@@ -83,17 +83,53 @@ test("moves an issue to a sprint with Shift+C and returns it using the issue's S
   await page.getByRole("link", { name: "Upcoming sprint", exact: true }).click();
   await page.keyboard.press("j");
   await page.keyboard.press("Shift+C");
-  await page.getByRole("menuitem", { name: "Launch sprint", exact: true }).click();
+  // Linear's cycle picker: No sprint on 0, then each open sprint with its dates and status word.
+  const rows = page.getByRole("menuitem");
+  await expect(rows.first()).toContainText("No sprint");
+  await expect(rows.filter({ hasText: "Launch sprint" }).locator("[data-sprint-hint]")).toHaveText(/^\w{3} \d{1,2} → \w{3} \d{1,2} · Current$/);
+  await expect(rows.filter({ hasText: "Follow-up sprint" }).locator("[data-sprint-hint]")).toHaveText("Upcoming");
+  await rows.filter({ hasText: "Launch sprint" }).click();
   await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.sprintIds).toEqual([31]);
   await expect(page.getByText("Add feedback form", { exact: true })).toHaveCount(0);
-  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.keyboard.press("g");
+  await page.keyboard.press("v");
   await page.getByText("Add feedback form", { exact: true }).click();
   const sprint = page.locator("#prop-sprint");
   await expect(sprint).toHaveText("Launch sprint");
   await sprint.click();
-  await page.getByRole("menuitem", { name: "Backlog", exact: true }).click();
+  await page.getByRole("menuitem").filter({ hasText: "No sprint" }).click();
   await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.sprintIds).toEqual([]);
-  await expect(sprint).toHaveText("No sprint");
+  // The empty property offers the action, as Linear's "Add to cycle"; the picker names the same choice "No sprint".
+  await expect(sprint).toContainText("Add to sprint");
+  await page.keyboard.press("Shift+C");
+  await expect(page.getByRole("menuitem").filter({ hasText: "No sprint" }).locator(".menu-checkmark")).toHaveCount(1);
+  await expect(page.locator(".menu-checkmark")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await expect(sprint).toBeVisible();
+});
+
+test("reads and edits an issue's estimate through the board's estimation field", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByText("Delivery board", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  await page.getByText("Sketch settings page", { exact: true }).click();
+  const estimate = page.locator("#prop-estimate");
+  await expect(estimate).toHaveText("2 story points");
+  await page.keyboard.press("Shift+E");
+  const input = page.getByPlaceholder("Set estimate to…");
+  await expect(input).toBeFocused();
+  await input.fill("4");
+  await page.keyboard.press("Enter");
+  await expect.poll(async () => (await app.jiraIssue("PLAN-4")).issue.estimatesByField).toEqual({ customfield_10482: 4 });
+  await expect(estimate).toHaveText("4 story points");
+  // One step on: the picker is closed, and Shift+E opens it again with the new value checked, 0 clears it.
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await page.keyboard.press("Shift+E");
+  await expect(page.getByRole("menuitem").filter({ hasText: "4 story points" }).locator(".menu-checkmark")).toHaveCount(1);
+  await page.keyboard.press("0");
+  await expect.poll(async () => (await app.jiraIssue("PLAN-4")).issue.estimatesByField).toBeUndefined();
+  await expect(estimate).toContainText("Set estimate");
 });
 
 test("moves and ranks backlog issues by dragging, then creates directly in a future sprint", async ({ app, page }) => {
@@ -197,7 +233,9 @@ test("moves a right-clicked backlog issue and opens the current sprint from the 
   await page.getByRole("row", { name: "PLAN-9 Review help copy" }).click({ button: "right", position: { x: 25, y: 16 } });
   const menu = page.getByRole("dialog", { name: "Issue options" });
   await menu.getByRole("menuitem", { name: "Sprint", exact: true }).hover();
-  await page.getByRole("dialog", { name: "Sprint", exact: true }).getByRole("menuitem", { name: "Launch sprint", exact: true }).click();
+  const submenu = page.getByRole("dialog", { name: "Sprint", exact: true });
+  await expect(submenu.getByRole("menuitem").first()).toContainText("No sprint");
+  await submenu.getByRole("menuitem").filter({ hasText: "Launch sprint" }).click();
   await expect(menu).toHaveCount(0);
   await expect.poll(async () => (await app.jiraIssue("PLAN-9")).issue.sprintIds).toEqual([31]);
   await page.keyboard.press("ControlOrMeta+k");

@@ -38,6 +38,7 @@ export type Overlay =
   | "project"
   | "milestone"
   | "sprint"
+  | "estimate"
   | "due"
   | "options"
   | "relations"
@@ -389,6 +390,11 @@ export const issueBoard = (issue: Pick<Issue, "boards"> | undefined, s: Pick<Sta
 export const sprintBoardFor = (issue: Pick<Issue, "boards">, s: Pick<State, "board" | "boards"> = get()) =>
   s.boards.find((board) => board.id === s.board && board.sprints && issue.boards.includes(board.id))
     ?? s.boards.find((board) => board.sprints && issue.boards.includes(board.id));
+/** The sprint board that estimates the issue (its configuration's story point field), whose estimate the issue shows. */
+export const estimationBoardFor = (issue: Pick<Issue, "boards">, s: Pick<State, "board" | "boards"> = get()) => {
+  const board = sprintBoardFor(issue, s);
+  return board?.estimation ? board : undefined;
+};
 /** `issueBoard` for a mirrored issue. */
 export const boardOf = (key: string) => {
   const issue = get().issues.get(key);

@@ -116,6 +116,7 @@ test("exhaustive op inventory and systematic write-lifecycle pairs hold under fa
     "comment.edit",
     "create",
     "delete",
+    "estimate",
     "fields",
     "link",
     "rank",

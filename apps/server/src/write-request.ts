@@ -54,6 +54,8 @@ function op(value: unknown): value is Op {
     case "fields": return fields(value.fields);
     case "create": return fields(value.fields) && optionalText(value.client);
     case "sprint": return value.sprint === null || positiveId(value.sprint);
+    case "estimate": return typeof value.field === "string" && /^customfield_\d+$/.test(value.field) &&
+      (value.value === null || (typeof value.value === "number" && Number.isFinite(value.value) && value.value >= 0));
     case "status": return typeof value.status === "string";
     case "watcher": return typeof value.id === "string" && typeof value.add === "boolean";
     case "attachment.add": return typeof value.id === "string" && typeof value.name === "string";

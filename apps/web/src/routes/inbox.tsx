@@ -28,6 +28,7 @@ import { TIME_PLACEHOLDER, TimeOptionRows } from "../features/time-options/time-
 import { snoozedFor } from "@localboard/shared/time-options";
 import { SnoozedLine, UnsnoozedMark } from "../features/inbox/snooze-marks";
 import { fullTime } from "../features/issue/issue-dates";
+import { dueLabel } from "../lib/due-date";
 import { copyIssue, type CopyKind } from "../features/issue/issue-copy";
 import { Menu } from "../components/menu";
 import { MenuSurface } from "../components/menu-surface";
@@ -128,6 +129,7 @@ export function Row({
 } & SnoozeMarks) {
   const issue = useStore((s) => s.issues.get(item.key));
   const status = issue && statusOf(issue.key);
+  const dueText = issue && dueLabel(issue.due, new Date(now));
   const enrichment = item.enrichment;
   // Linear BDn: `f || n ? oY.titlePrimary : oY.titleMuted` (bright when unread OR active/selected; uniform muted when read).
   const ink = item.unread || selected ? "title" : "muted";
@@ -180,7 +182,7 @@ export function Row({
         e.preventDefault();
         onMenu(item, { x: e.clientX, y: e.clientY });
       }}
-      className={`mx-2 flex gap-3 rounded-lg px-2 ${snoozedUntil ? "h-[77px]" : "h-[55px]"} ${selected ? "bg-sel" : "hover:bg-(--row-hover) data-menu:bg-(--row-hover)"}`}
+      className={`group/row relative mx-2 flex gap-3 rounded-lg px-2 ${snoozedUntil ? "h-[77px]" : "h-[55px]"} ${selected ? "bg-sel" : "hover:bg-(--row-hover) data-menu:bg-(--row-hover)"}`}
     >
       <Actor item={item} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 py-2.5">
@@ -203,17 +205,25 @@ export function Row({
             {item.unread && (
               <span
                 data-unread-dot
-                className="size-2 rounded-full bg-accent"
+                className="size-2 rounded-full bg-accent transition-opacity duration-150 ease-[ease] group-hover/row:opacity-0"
                 aria-hidden
               />
             )}
-            {/* Linear BDn topRight: StatusIcon for issues, Document icon for Confluence pages. */}
+            {/* Linear BDn topRight: StatusIcon for issues, Document icon for Confluence pages. The row's hover toolbar
+                (its delete button) sits over this corner, so the marks fade out under it. */}
             {status || item.status ? (
-              <span title={status?.name ?? item.status} data-inbox-status>
+              <span
+                title={status?.name ?? item.status}
+                data-inbox-status
+                className="transition-opacity duration-150 ease-[ease] group-hover/row:opacity-0"
+              >
                 <StatusIcon status={status ?? { name: item.status, category: "" }} />
               </span>
             ) : isConfluence ? (
-              <span title="Confluence page" className="grid size-[14px] place-items-center text-fg-3">
+              <span
+                title="Confluence page"
+                className="grid size-[14px] place-items-center text-fg-3 transition-opacity duration-150 ease-[ease] group-hover/row:opacity-0"
+              >
                 <Icon name="file" size={14} />
               </span>
             ) : null}
@@ -243,6 +253,17 @@ export function Row({
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
             {unsnoozedAt && <UnsnoozedMark at={unsnoozedAt} now={now} />}
+            {dueText && (
+              <>
+                <Text variant="mini" color={ink} numeric="tabular" className="shrink-0" data-inbox-due>
+                  {dueText}
+                </Text>
+                {/* A faint middot keeps the due label from reading as part of the age beside it ("Overdue 1d"). */}
+                <span aria-hidden className="text-fg-4">
+                  ·
+                </span>
+              </>
+            )}
             <Text variant="mini" color="muted" className="tabular-nums">
               <time dateTime={item.time} title={fullTime(item.time)}>
                 {shortAgo(item.time, now)}
@@ -252,6 +273,23 @@ export function Row({
         </span>
         {snoozedUntil && <SnoozedLine until={snoozedUntil} now={now} />}
       </span>
+      {/* Linear's row toolbar (`se`, InboxActionControls): the delete button alone, over the row's top-right corner on
+          hover. It takes no space, so a hover never shifts the row, and clicking it deletes the notification, not the row. */}
+      <button
+        type="button"
+        aria-label="Delete notification"
+        title="Delete notification"
+        data-inbox-row-delete
+        className="absolute top-1.5 right-3 hidden size-6 place-items-center rounded-full text-fg-3 transition-[color,background-color] duration-150 ease-[ease] hover:bg-(--control-tertiary-hover) hover:text-fg group-hover/row:grid"
+        onClick={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          deleteRow(item);
+        }}
+        onKeyDown={(e) => e.stopPropagation()}
+      >
+        <Icon name="notification-delete" size={16} />
+      </button>
     </a>
   );
 }

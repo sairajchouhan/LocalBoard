@@ -74,3 +74,16 @@ export function dueQualifier(due: string | null | undefined, now = new Date(), r
   if (done) return days >= 0 ? "none" : "overdue";
   return days > 7 ? "due" : days > 0 ? "dueSoon" : days === 0 ? "dueToday" : "overdue";
 }
+
+/** Linear's inbox row due label (`KZn` in startup-root): "Overdue" once the day is past, "Due today" on it, a day
+ *  count inside the next week ("1 day", "3 days"), and the short date beyond it. */
+export function dueLabel(due: string | null | undefined, now = new Date()): string | null {
+  const qualifier = dueQualifier(due, now);
+  if (qualifier === "none") return null;
+  if (qualifier === "overdue") return "Overdue";
+  if (qualifier === "dueToday") return "Due today";
+  if (qualifier === "due") return shortDate(due!, now);
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(due!) ? `${due}T00:00:00` : due!);
+  const days = Math.round((midnight(date) - midnight(now)) / 86_400_000);
+  return days === 1 ? "1 day" : `${days} days`;
+}

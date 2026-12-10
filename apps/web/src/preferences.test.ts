@@ -323,8 +323,13 @@ describe("hidden settings migration", () => {
       filters: { type: ["Mentions"], bogusField: ["x"] },
       negated: ["type", "bogusField"],
       staleHiddenKey: true,
+      // The removed display option's key, if a browser stored one: the header eye owns unread-only.
+      showRead: false,
+      unreadOnly: true,
     }) as Record<string, unknown>;
     expect("staleHiddenKey" in inboxView).toBe(false);
+    expect("showRead" in inboxView).toBe(false);
+    expect(inboxView.unreadOnly).toBe(true);
     expect(inboxView.ordering).toBe("newest");
     expect(inboxView.tab).toBe("watching");
     expect(inboxView.filters).toEqual({ type: ["Mentions"] });

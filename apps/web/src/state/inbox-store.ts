@@ -37,6 +37,8 @@ export type Feed = InboxFeed & { writable: boolean };
 export type Category = "all" | "direct" | "watching";
 /** What a read write needs of a row: its Jira group and its head notification. Rows on unloaded pages have only these. */
 export type InboxRow = Pick<InboxItem, "id" | "head">;
+/** An unread group as Jira's bell lists it: its weight is how many of its notifications are unread. */
+export type UnreadRow = { id: string; head: string; count: number };
 /** Linear's confirmation for the bulk deletes: a title and a description, confirmed with a red "Delete all". */
 export type DeleteConfirmation = { title: string; description: string };
 export type InboxPorts = {
@@ -283,12 +285,29 @@ export function createInboxStore(ports: InboxPorts) {
     refetchInterval: 5 * 60_000, // backstop; the server's unseen-count poll pushes changes sooner
     refetchIntervalInBackground: true,
   });
+  /** Rows a mark made unread again, with the weight Jira's bell gave each. Jira applies a mark one group at a time and its
+   *  bell page can lag for half a minute: an undo restores them here at once, so the badge comes back the moment Z does and
+   *  stays right while Jira catches up (D9). */
+  const restoring = new Map<string, UnreadRow>();
+  const restoredUnread = () => [...restoring.values()];
+  function restoreUnread(rows: UnreadRow[]) {
+    for (const row of rows) restoring.set(row.head, row);
+  }
+  /** Drops the restored rows Jira's own page now lists unread: it has caught up, and its count is the one to trust. */
+  function settleRestore(page: Feed) {
+    if (!restoring.size) return;
+    const listed = new Set((page.unread ?? []).map((u) => u.head));
+    for (const head of restoring.keys()) if (listed.has(head)) restoring.delete(head);
+  }
   // Persist only pages accepted by the cache. A cancelled, pre-mark read cannot overwrite the reload seed.
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== "updated" || event.action.type !== "success" || event.query.queryKey[0] !== "inbox") return;
     const [_, category] = event.query.queryKey;
     const page = queryClient.getQueryData<InfiniteData<Feed, string>>(event.query.queryKey)?.pages[0];
     if (page) save(`feed-${category}`, page);
+    // A page Jira itself returned is Jira's answer, unlike the store's own optimistic patch: the rows it lists unread need
+    // no restore here any more.
+    if (page && !event.action.manual) settleRestore(page);
   });
   // One subscription lifecycle (and polling timer) per category, shared by every view.
   const feeds = new Map<Category, InfiniteQueryObserver<Feed, Error, InfiniteData<Feed, string>, string[], string>>();
@@ -320,12 +339,12 @@ export function createInboxStore(ports: InboxPorts) {
       .catch(() => {});
   }
   /** Every loaded page's rows, and this browser's delivered reminders; a row Jira repeats on a later page keeps its first
-   *  place. */
+   *  place. A row a mark restored as unread counts as unread until Jira's bell lists it unread again (`restoreUnread`). */
   function itemsOf(data?: InfiniteData<Feed, string>) {
     const seen = new Set<string>();
-    return [...Object.values(reminderState()), ...(data?.pages ?? []).flatMap((p) => p.items)].filter(
-      (i) => !seen.has(i.id) && !!seen.add(i.id),
-    );
+    return [...Object.values(reminderState()), ...(data?.pages ?? []).flatMap((p) => p.items)]
+      .filter((i) => !seen.has(i.id) && !!seen.add(i.id))
+      .map((i) => (!i.unread && restoring.has(i.head) ? { ...i, unread: true } : i));
   }
   const firstPage = () =>
     queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"])
@@ -465,6 +484,16 @@ export function createInboxStore(ports: InboxPorts) {
         if (due.length) await send({ action: value ? "read" : "unread", groups: due });
       });
   }
+  /** Stops every inbox read already started, so one begun before Jira's answer cannot land after it. `cancelQueries` would
+   *  revert the query to the state before the read, which, for a page read cancelled while another read was in flight, says
+   *  a page is still on its way; the list then waits for one nobody asked for (D2). A cancelled read leaves its query idle
+   *  here instead, and the end of the list asks again. */
+  function cancelReads() {
+    for (const query of queryClient.getQueryCache().findAll({ queryKey: ["inbox"] })) {
+      void query.cancel({ silent: true });
+      if (query.state.fetchStatus !== "idle") query.setState({ fetchStatus: "idle" });
+    }
+  }
   /** Per group: the newest read state asked for, and its queue of sends. A group's sends run one at a time and a stale one is skipped,
    *  so rapid U presses end where the last one did, here and in Jira; sent together they could land out of order (R2-inbox-D1). */
   const wanted = new Map<string, boolean>(),
@@ -539,6 +568,7 @@ export function createInboxStore(ports: InboxPorts) {
     label: string | undefined,
     groups: string[],
     all?: { except: string[] },
+    restore?: UnreadRow[],
   ): Promise<void> {
     const mine = items.filter((i) => isReminder(i.id)),
       rest = items.filter((i) => !isReminder(i.id)),
@@ -546,25 +576,37 @@ export function createInboxStore(ports: InboxPorts) {
     if (label)
       remember(label, () => {
         readReminders(mine, !value);
-        void markRead(rest, !value, undefined, jira);
+        void markRead(rest, !value, undefined, jira, undefined, restore);
       });
     readReminders(mine, value);
-    return markRead(rest, value, undefined, jira, all);
+    return markRead(rest, value, undefined, jira, all, restore);
+  }
+  /** The weights Jira's bell gives the rows a read mark covers: what its undo restores, so the badge comes back at once. */
+  function unreadWeights(items: InboxRow[]): UnreadRow[] {
+    const listed = new Map((firstPage()?.unread ?? []).map((u) => [u.head, u]));
+    return items.flatMap((item) => {
+      const u = listed.get(item.head);
+      return u ? [{ id: u.id, head: u.head, count: u.count ?? 1 }] : [];
+    });
   }
   /** Shown at once; on a writable site Jira takes it and the local override goes once the feed agrees, or at once if Jira refuses.
    *  A `label` makes it undoable. `all` marks Jira's whole feed read but for its `except` heads (snoozed rows), and the groups
-   *  Jira changed join `groups` for the undo. */
+   *  Jira changed join `groups` for the undo. `restore` is what the undo brings back unread, with Jira's weights. */
   async function markRead(
     items: InboxRow[],
     value: boolean,
     label?: string,
     groups = items.map((i) => i.id),
     all?: { except: string[] },
+    restore?: UnreadRow[],
   ) {
     if (!items.length) return;
-    if (items.some((i) => isReminder(i.id))) return markWithReminders(items, value, label, groups, all);
+    if (items.some((i) => isReminder(i.id))) return markWithReminders(items, value, label, groups, all, restore);
+    // A read wins over a restored unread: the user asked for it after the undo.
+    if (value) for (const item of items) restoring.delete(item.head);
+    const back = value ? unreadWeights(items) : restore;
     if (label)
-      remember(label, () => void markRead(items, !value, undefined, groups));
+      remember(label, () => void markRead(items, !value, undefined, groups, undefined, back));
     const heads = items.map((i) => i.head),
       mark = ++marks;
     // A read-only site keeps the mark for good, with its group, so new activity on the issue can end it (`tidyLocal`).
@@ -578,6 +620,7 @@ export function createInboxStore(ports: InboxPorts) {
     });
     const mine = [...groups];
     for (const group of mine) wanted.set(group, value);
+    const undoRestore = !value && back?.length ? back : undefined;
     const job = Promise.all(mine.map((g) => queues.get(g))).then(async () => {
       if (all) {
         const changed =
@@ -592,8 +635,9 @@ export function createInboxStore(ports: InboxPorts) {
           )?.groups ?? [];
         groups.push(...changed.filter((g) => !groups.includes(g)));
       } else await sendGroups(value, mine);
+      if (undoRestore) restoreUnread(undoRestore);
       // Join cancellation and the confirmed patch to the ordered write. A read started before Jira's answer cannot land after it.
-      await queryClient.cancelQueries({ queryKey: ["inbox"] });
+      cancelReads();
       applyConfirmedRead(items, groups, value);
     });
     const queued = job.catch(() => {});
@@ -816,6 +860,23 @@ export function createInboxStore(ports: InboxPorts) {
       result = await observer.fetchNextPage({ cancelRefetch: false });
     return result;
   }
+  /** Whether every unread group Jira's bell lists has a row loaded; a feed without its unread list (a bell tab) has none to
+   *  wait for. */
+  function unreadLoaded(data?: InfiniteData<Feed, string>) {
+    const listed = data?.pages[0]?.unread;
+    if (!listed?.length) return true;
+    const have = new Set(itemsOf(data).map((i) => i.id));
+    return listed.every((u) => have.has(u.id));
+  }
+  /** Unread-only shows every unread row, as Linear's feed does: older pages keep loading while an unread group Jira counts has
+   *  no row yet (D11). Bounded by `wholeFeed` like every other drain here. */
+  async function loadUnread(category: Category) {
+    const observer = feed(category);
+    let result = observer.getCurrentResult();
+    while (!wholeFeed(result.data) && !unreadLoaded(result.data) && result.hasNextPage && !result.isError)
+      result = await observer.fetchNextPage({ cancelRefetch: false });
+    return result;
+  }
   /** Linear's Delete all, Delete all read and Delete all completed (`zEn`, `LEn`, `FEn`): every notification in the inbox, or
    *  in the priority inbox's open tab (`XJ`), whatever the filters, find or unread-only show, as Linear's dialog says ("all
    *  notifications in your inbox", QA round 4, D13). Snoozed rows stay unless Show snoozed is on (`KJ`); "completed" never
@@ -915,7 +976,9 @@ export function createInboxStore(ports: InboxPorts) {
   function bulkApplies(which: "unread" | "all" | "read" | "completed") {
     if (which === "unread") {
       const data = queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"]);
-      return unreadCount(data?.pages[0]?.unread, itemsOf(data), localState(), get().clock) > 0;
+      return (
+        unreadCount([...(data?.pages[0]?.unread ?? []), ...restoredUnread()], itemsOf(data), localState(), get().clock) > 0
+      );
     }
     const now = get().clock;
     return shownRows().some((r) =>
@@ -996,6 +1059,9 @@ export function createInboxStore(ports: InboxPorts) {
     wakeAt,
     tidyLocal,
     loadAll,
+    loadUnread,
+    unreadLoaded,
+    restoredUnread,
     hasSelectedRow,
     bulkApplies,
     leaveRow,

@@ -327,3 +327,93 @@ test("57. a notification that only says a work item was updated names the change
     (await app.requests()).filter((r) => r.method === "GET" && r.path.endsWith("/history")).map((r) => r.path);
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
+
+test("8. unread-only holds every unread row Jira counts, not just the first page", async ({ page, app }) => {
+  await app.seed({ writable: true, inboxExtra: 40, inboxExtraUnread: true });
+  await inboxLink(page).click();
+  // 5 fixture rows and the 40 older ones, more than the 20 rows of a page.
+  await expect(page.getByRole("heading", { name: "45 unread notifications" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Show unreads only" }).click();
+
+  const unread = page.getByRole("region", { name: "Inbox" }).getByRole("link", { name: /^Unread / });
+  await expect(unread).toHaveCount(45);
+  await expect(inboxLink(page)).toHaveAccessibleName("Inbox 45");
+});
+
+test("45. a read write that cancels a page read never leaves the inbox loading forever", async ({ page, app }) => {
+  // Every feed read takes 400 ms and the read-all write 1 s, so the write's cancellation lands on a page read in flight.
+  await app.seed({ writable: true, inboxExtra: 40, inboxDelay: 400, inboxWriteDelays: [1_000] });
+  await inboxLink(page).click();
+  await expect(row(page, "Unread", "TEST-1")).toBeVisible();
+  const list = page.locator('[data-scroll-restoration-id="inbox-list"]');
+  const toEnd = () => list.evaluate((el) => void (el.scrollTop = el.scrollHeight));
+
+  await toEnd();
+  await page.getByRole("button", { name: "Notification actions" }).click();
+  await page.getByRole("menuitem", { name: /Mark all as read/ }).click();
+  await toEnd();
+
+  await page.getByRole("button", { name: "Show unreads only" }).click();
+  await expect(page.getByText("No unreads")).toBeVisible();
+  await expect(page.getByText("Loading notifications…")).toHaveCount(0);
+
+  // The cancelled page read left nothing waiting: the end of the list still brings the older pages in.
+  await page.getByRole("button", { name: "Show read" }).click();
+  await expect
+    .poll(async () => {
+      await toEnd();
+      return page.locator("[data-inbox-row]").count();
+    })
+    .toBeGreaterThan(40);
+  await expect(row(page, "Read", "OLD-40")).toBeVisible();
+});
+
+test("53. undo after mark all as read brings the count back at once, while Jira's bell still reads empty", async ({ page, app, fixtureUrl }) => {
+  await app.seed({ writable: true });
+  await inboxLink(page).click();
+  await expect(row(page, "Unread", "TEST-1")).toBeVisible();
+  await expect(inboxLink(page)).toHaveAccessibleName("Inbox 5");
+
+  await page.getByRole("button", { name: "Notification actions" }).click();
+  await page.getByRole("menuitem", { name: /Mark all as read/ }).click();
+  await expect(inboxLink(page)).toHaveAccessibleName("Inbox");
+
+  // Jira applies a read-all in its own time, and its bell page can still answer with every group read after it: from the undo
+  // on, every feed read answers the page from before the undo, until the test lets it through.
+  const stale = (await (await fetch(`${fixtureUrl}/api/inbox`)).json()) as unknown;
+  let lagging = false;
+  await page.route("**/api/inbox**", async (route) => {
+    if (!lagging || route.request().method() !== "GET") return route.fallback();
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(stale) });
+  });
+
+  lagging = true;
+  await page.keyboard.press("z");
+  await expect
+    .poll(async () => (await inboxWrites(app)).filter((w) => w.action === "unread").length, { timeout: 5_000 })
+    .toBeGreaterThan(0);
+  // The badge is back while Jira's page still reads as it did before the undo.
+  for (const key of ["TEST-2", "TEST-1", "TEST-3", "TEST-6", "OUT-9"]) await expect(row(page, "Unread", key)).toBeVisible();
+  await expect(inboxLink(page)).toHaveAccessibleName("Inbox 5");
+
+  // Once the bell catches up, the count is Jira's again and still right.
+  lagging = false;
+  await page.reload();
+  await expect(inboxLink(page)).toHaveAccessibleName("Inbox 5");
+});
+
+test("11. the display options carry no Show read toggle: the header eye is the only switch", async ({ page, app }) => {
+  await app.seed({ writable: true });
+  await inboxLink(page).click();
+  await page.getByRole("button", { name: "Display options" }).click();
+  const display = page.getByRole("dialog", { name: "Display options" });
+  await expect(display).toBeVisible();
+  await expect(display.getByText("Show read", { exact: true })).toHaveCount(0);
+  for (const label of ["Enable priority inbox", "Group unreads by", "Ordering", "Show snoozed", "Show unread first"])
+    await expect(display.getByText(label, { exact: true })).toBeVisible();
+  // The eye is the switch, and the panel follows it.
+  await page.getByRole("button", { name: "Display options" }).press("Escape");
+  await page.getByRole("button", { name: "Show unreads only" }).click();
+  await expect(page.getByRole("button", { name: "Show read" })).toBeVisible();
+});

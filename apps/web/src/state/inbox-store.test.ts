@@ -27,13 +27,15 @@ const row = (n: number, unread: boolean): InboxItem => ({
 
 function harness(opts: {
   send: (body: object) => Promise<{ groups?: string[] } | null>;
-  fetchPage: () => Promise<Feed>;
+  fetchPage: (query: URLSearchParams) => Promise<Feed>;
+  /** The first page the cache and the reload seed hold; the default holds an unread and a read row. */
+  feed?: Feed;
   /** A reload: the browser storage an earlier store wrote. */
   storage?: Map<string, string>;
 }) {
   const storage = opts.storage ?? new Map<string, string>();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const initialFeed: Feed = {
+  const initialFeed: Feed = opts.feed ?? {
     unseen: 0,
     items: [row(1, true), row(4, false)],
     more: false,
@@ -56,7 +58,7 @@ function harness(opts: {
       return raw ? (JSON.parse(raw) as T) : fallback;
     },
     save: (name, value) => void storage.set(name, JSON.stringify(value)),
-    fetchPage: opts.fetchPage,
+    fetchPage: (query) => opts.fetchPage(query),
     send: opts.send,
     openRow: () => {},
     clearSelection: () => {},
@@ -120,8 +122,7 @@ test("a pre-mark inbox read cannot replace the confirmed page or its reload seed
   }
 });
 
-test("pendingCount tracks unconfirmed offline marks and retryNow wakes waiting retries immediately", async () => {
-  let attempts = 0;
+test("pendingCount tracks unconfirmed offline marks and retryNow wakes waiting retries immediately", async () => {  let attempts = 0;
   const { store } = harness({
     send: async () => {
       attempts++;
@@ -149,6 +150,100 @@ test("pendingCount tracks unconfirmed offline marks and retryNow wakes waiting r
   await promise;
   expect(attempts).toBe(2);
   expect(store.pendingCount()).toBe(0);
+});
+
+test("the unread count comes back the moment ⌥U is undone, and stays right while Jira's bell catches up", async () => {
+  const page = (read: boolean, unread: NonNullable<Feed["unread"]>): Feed => ({
+    unseen: 0,
+    items: [row(1, !read), row(2, !read), row(4, false)],
+    more: false,
+    unread,
+    writable: true,
+  });
+  const listed = [
+    { id: "group-1", head: "head-1", count: 3 },
+    { id: "group-2", head: "head-2", count: 1 },
+  ];
+  // Jira applies a 50-group write one group at a time: for half a minute its bell can still read as it did before the undo.
+  let bell = page(false, listed);
+  const { store, queryClient } = harness({
+    send: async (body) => {
+      const { action, groups = [] } = body as { action: string; groups?: string[] };
+      // A read lands on the bell at once; an undo's unread writes are what Jira's page lags behind here.
+      if (action === "read" || action === "read-all")
+        bell = page(true, action === "read-all" ? [] : (bell.unread ?? []).filter((u) => !groups.includes(u.id)));
+      return action === "read-all" ? { groups: ["group-1", "group-2"] } : {};
+    },
+    fetchPage: async () => bell,
+    feed: page(false, listed),
+  });
+  const unsubscribe = store.feed("all").subscribe(() => {});
+  const total = () => {
+    const data = queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"]);
+    return unreadCount([...(data?.pages[0]?.unread ?? []), ...store.restoredUnread()], store.itemsOf(data), store.localState());
+  };
+  try {
+    await Bun.sleep(5);
+    expect(total()).toBe(4);
+    // ⌥U: Jira's bell says every group is read from the write on; the undo comes before it has applied them.
+    bell = page(true, []);
+    await store.markAllRead();
+    expect(total()).toBe(0);
+
+    store.undoInbox();
+    await Bun.sleep(20);
+    // At once, with Jira's own weights (group 1 holds three unread notifications), not one per row.
+    expect(total()).toBe(4);
+    const stale = queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"])!;
+    expect(store.itemsOf(stale).filter((r) => r.unread).map((r) => r.id)).toEqual(["group-1", "group-2"]);
+
+    // The bell catches up: the count is Jira's again, and nothing is left to restore.
+    bell = page(false, listed);
+    await store.feed("all").refetch();
+    expect(store.restoredUnread()).toEqual([]);
+    expect(total()).toBe(4);
+
+    // Reading one of them after the undo still wins.
+    await store.markRead([{ id: "group-1", head: "head-1" }], true);
+    expect(total()).toBe(1);
+  } finally {
+    unsubscribe();
+  }
+});
+
+test("unread-only loads every unread group Jira counts, not just the first page", async () => {
+  const listed = [1, 2, 3, 4, 5].map((n) => ({ id: `group-${n}`, head: `head-${n}` }));
+  const pages: Feed[] = [
+    { unseen: 0, items: [row(1, true)], more: true, cursor: "1", unread: listed, writable: true },
+    { unseen: 0, items: [row(2, true), row(3, true)], more: true, cursor: "2", writable: true },
+    { unseen: 0, items: [row(4, true), row(5, true)], more: false, writable: true },
+  ];
+  let reads = 0;
+  const { store, queryClient } = harness({
+    send: async () => ({}),
+    fetchPage: async (query) => {
+      reads++;
+      const after = query.get("after");
+      return after === "1" ? pages[1]! : after === "2" ? pages[2]! : pages[0]!;
+    },
+    feed: pages[0],
+  });
+  const unsubscribe = store.feed("all").subscribe(() => {});
+  const data = () => queryClient.getQueryData<InfiniteData<Feed, string>>(["inbox", "all"]);
+  try {
+    await Bun.sleep(5);
+    // Jira counts five unread groups; only the first page's row is loaded.
+    expect(store.unreadLoaded(data())).toBe(false);
+    await store.loadUnread("all");
+    expect(store.unreadLoaded(data())).toBe(true);
+    expect(store.itemsOf(data()).map((r) => r.id)).toEqual(["group-1", "group-2", "group-3", "group-4", "group-5"]);
+    // Nothing left to load: the drain stops instead of asking for another page.
+    const before = reads;
+    await store.loadUnread("all");
+    expect(reads).toBe(before);
+  } finally {
+    unsubscribe();
+  }
 });
 
 const reminder = (key: string, at = "2026-11-30T09:00:00.000Z") =>

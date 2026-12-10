@@ -542,11 +542,6 @@ function InboxDisplayOptions({ close }: { close: () => void }) {
           onChange={() => changeView({ showSnoozed: !v.showSnoozed })}
         />
         <Toggle
-          label="Show read"
-          value={!v.unreadOnly}
-          onChange={() => changeView({ unreadOnly: !v.unreadOnly })}
-        />
-        <Toggle
           label="Show unread first"
           value={v.unreadFirst}
           onChange={() => changeView({ unreadFirst: !v.unreadFirst })}
@@ -815,6 +810,7 @@ export function InboxList() {
     data,
     error,
     isPending,
+    isFetching,
     refetch,
     hasNextPage,
     isFetchingNextPage,
@@ -872,6 +868,12 @@ export function InboxList() {
     if (whole) void inbox.loadAll(category);
     // A Retry after a failed page brings back no new page: the drain starts again once the error clears.
   }, [whole, category, pages, error]);
+  // Unread-only shows every unread row Jira counts, as Linear's feed does: older pages keep loading while an unread group has
+  // no row yet (D11). Filters and the find narrow the list, so there is nothing for the badge to match there.
+  const allUnreads = v.unreadOnly && category === "all" && !hasFilters(v) && !find.term;
+  useEffect(() => {
+    if (allUnreads) void inbox.loadUnread(category);
+  }, [allUnreads, category, pages, error]);
   // A reload keeps the open issue, or a row outside the mirror, in the URL: select its row again, so U, E and H act on it.
   // Read from the location: the Shell hosts the inbox (tree.tsx `InboxHost`), outside any route match `useSearch` needs.
   const rowParam = useRouterState({ select: (s) => (s.location.search as Record<string, string | undefined>)[ROW_PARAM] });
@@ -893,15 +895,17 @@ export function InboxList() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Re-select the issue when its mirror row becomes available, or when an order that waits for the whole feed shows its rows.
   }, [issueKey, rowId, known, loading]);
   useEffect(() => {
-    if (!end.current || !hasNextPage || isFetchingNextPage) return;
-    // A fresh observer reports at once, so a short or fully filtered page keeps loading while the end stays in view.
+    if (!end.current || !hasNextPage) return;
+    // A fresh observer reports at once, so a short or fully filtered page keeps loading while the end stays in view. A page
+    // read the list is already making is joined rather than restarted, and the observer is rebuilt when a read settles, so
+    // a read a write cancelled (`cancelReads`) is asked for again instead of leaving the list waiting (D2).
     const observer = new IntersectionObserver(
-      ([entry]) => entry?.isIntersecting && void fetchNextPage(),
+      ([entry]) => entry?.isIntersecting && void fetchNextPage({ cancelRefetch: false }),
       { root: list.current, rootMargin: "200px" },
     );
     observer.observe(end.current);
     return () => observer.disconnect();
-  }, [hasNextPage, isFetchingNextPage, pages, fetchNextPage]);
+  }, [hasNextPage, isFetching, fetchNextPage, pages]);
   // The selected notification's issue opens in the pane, which reads its history; j moves to the next row's, so that one's
   // history is read ahead, once the selection rests.
   const selectedIndex = rows.findIndex((row) => row.id === selected);
@@ -1065,7 +1069,7 @@ export function InboxList() {
             >
               {error instanceof Unreachable && <p>Something might be wrong with your internet connection.</p>}
             </EmptyState>
-          ) : isPending || isFetchingNextPage || loading ? (
+          ) : isPending || loading ? (
             <LoadingState className="h-full">
               Loading notifications…
             </LoadingState>

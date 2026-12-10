@@ -46,7 +46,7 @@ import { useRouterState } from "@tanstack/react-router";
 import { toggleFavorite } from "../features/navigation/favorites";
 
 import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useReminders, useUnreadCount, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "../features/inbox/inbox";
-import { InboxIssuePane } from "./issue-view";
+import { InboxIssuePane, NARROW_INBOX_PANE } from "./issue-view";
 import { firstKey } from "../state/browser-outbox";
 import { Unreachable } from "../state/jira-media";
 import { SelectRow, Toggle, ViewOptions } from "../components/display-options";
@@ -1240,7 +1240,7 @@ export function InboxPane() {
     const source = notificationSource(row);
     const copyButtons = row.key ? COPY.slice(0, 2) : COPY.slice(1, 2);
     return (
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className={`flex min-w-0 flex-1 flex-col ${NARROW_INBOX_PANE}`}>
         <div className="flex h-11 shrink-0 items-center gap-1.5 border-b border-line px-3">
           <Text variant="mini" color="muted">
             {row.key || row.space || source}

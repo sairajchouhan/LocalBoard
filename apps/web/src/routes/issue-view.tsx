@@ -113,6 +113,13 @@ const closePanel = () => navigate({ panel: false });
 const SIDE =
   "issue-detail flex flex-col bg-panel max-md:absolute max-md:inset-0 max-md:z-20 max-md:w-full";
 
+/**
+ * Below 1024px the inbox's pane takes the whole content area over the list, as Linear does with the issue it opens there
+ * (a page, not a 131px column). The issue pane and the notification pane share this rule, so a window resized into the
+ * width lands on the same layout as one loaded at it.
+ */
+export const NARROW_INBOX_PANE = "max-lg:absolute max-lg:inset-0 max-lg:z-20 max-lg:w-full max-lg:bg-panel";
+
 /** The issue as a full page: breadcrumbs lead the header; `navigation` is the list stepper when it opened from one. */
 export const IssuePage = memo(function IssuePage({ issue, navigation }: { issue: Issue; navigation?: ReactNode }) {
   const propertiesHidden = useStore((s) => s.issuePropertiesHidden);
@@ -171,7 +178,7 @@ export const InboxIssuePane = memo(function InboxIssuePane({
   notificationActions: ReactNode;
 }) {
   return (
-    <aside className={`${SIDE} min-w-0 flex-1`} data-mode="side">
+    <aside className={`${SIDE} ${NARROW_INBOX_PANE} min-w-0 flex-1`} data-mode="side">
       <IssueHeader issue={issue} trailing={notificationActions}>
         <PaneIssueTitle issue={issue} />
       </IssueHeader>

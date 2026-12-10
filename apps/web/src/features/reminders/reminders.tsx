@@ -8,6 +8,7 @@ import { FutureTimeStep } from "./future-time-step";
 import { useEffect, useState } from "react";
 import { nextReminder, reminderDistance } from "./reminder-display";
 import { deliverReminder } from "./reminder-delivery";
+import { armReminder } from "./reminder-timer";
 import { TIME_PLACEHOLDER, TimeOptionRows } from "../time-options/time-option-rows";
 import { ActionMenu, type ActionEntry } from "../../components/action-menu";
 import { Icon } from "../../components/icons";
@@ -168,8 +169,8 @@ export function ReminderControl({ issue }: { issue: Issue }) {
   );
 }
 
-/** A single nearest-deadline timer, including overdue reminders restored after a reload. It re-arms only when the next
- *  reminder changes, not on every poll. */
+/** A single nearest-deadline timer, including overdue reminders restored after a reload. It fires at the reminder's own
+ *  due moment, not at the next tick of the minute clock, and re-arms only when the next reminder changes or the tab wakes. */
 export function ReminderDelivery() {
   const next = useStore((s) => nextReminder(s.issues)),
     toast = useSyncExternalStore(toasts.subscribe, hasConfirmation, hasConfirmation),
@@ -177,20 +178,18 @@ export function ReminderDelivery() {
     clock = useStore((s) => s.clock);
   useEffect(() => {
     if (toast || !canEdit || !next) return;
-    const [at = "", key = "", document] = next.split("\n");
-    let timer: ReturnType<typeof setTimeout>;
-    const check = () => {
-      const remaining = Date.parse(at) - Date.now();
-      timer = setTimeout(
-        () =>
-          remaining > 2147483647
-            ? check()
-            : deliverReminder(key, document || undefined),
-        Math.max(0, Math.min(2147483647, remaining)),
-      );
+    const [at = "", key = "", doc] = next.split("\n");
+    const reminder = armReminder(at, () => deliverReminder(key, doc || undefined));
+    // A tab the browser throttled fires its timer late; delivering at the moment the tab is looked at again is as exact as
+    // a page can be.
+    const wake = () => {
+      if (globalThis.document?.visibilityState === "visible") reminder.check();
     };
-    check();
-    return () => clearTimeout(timer);
+    globalThis.document?.addEventListener("visibilitychange", wake);
+    return () => {
+      reminder.cancel();
+      globalThis.document?.removeEventListener("visibilitychange", wake);
+    };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Clock changes reschedule reminders after the tab wakes.
   }, [next, toast, canEdit, clock]);
   return null;

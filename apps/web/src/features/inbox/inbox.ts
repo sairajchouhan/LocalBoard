@@ -299,7 +299,8 @@ export function useUnreadCount() {
   useReminders();
   const now = useStore((s) => s.clock); // snoozes expire
   return {
-    count: unreadCount(data?.pages[0]?.unread, itemsOf(data), own, now),
+    // An undo's restored rows keep their weights until Jira's own feed lists them unread again (D9).
+    count: unreadCount([...(data?.pages[0]?.unread ?? []), ...inbox.restoredUnread()], itemsOf(data), own, now),
     data,
     own,
     now,

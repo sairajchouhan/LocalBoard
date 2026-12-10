@@ -257,7 +257,7 @@ export type Board = {
   /** Added in the app, so the sidebar can remove it (BJ-24). */
   removable?: boolean;
   /** The Jira project the board is located in (its configuration's `location`), so an empty board can still create. */
-  project?: { key: string; name: string; /** The Jira project's avatar (Linear's team icon); null when Jira gives none. */ avatar?: string | null } | null;
+  project?: { key: string; name: string } | null;
 };
 export type JiraAccount = {
   accountId?: string;

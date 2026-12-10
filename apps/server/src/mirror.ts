@@ -146,12 +146,9 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
    *  The project is the board's location (null for a board kept in a user's space): what an empty board creates in, and whose
    *  issue types the options list. */
   async function boardColumns(board: number) {
-    // The board itself carries its project's avatar (`location.avatarURI`), drawn as the space's icon; optional, so a Jira
-    // that refuses it still syncs the board.
-    const [config, statuses, info] = await Promise.all([
+    const [config, statuses] = await Promise.all([
       jira(`/rest/agile/1.0/board/${board}/configuration`),
       jira<any[]>("/rest/api/3/status"),
-      jira(`/rest/agile/1.0/board/${board}`).catch(() => null),
     ]);
     const byId = new Map(
       statuses.map((s) => [s.id, { id: s.id, name: s.name, category: s.statusCategory.key }]),
@@ -162,7 +159,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
         (s: any) => byId.get(s.id) ?? { id: s.id, name: s.id, category: "indeterminate" },
       ),
     }));
-    return { id: board, name: config.name, columns, project: boardProject(config.location, info?.location?.avatarURI) };
+    return { id: board, name: config.name, columns, project: boardProject(config.location) };
   }
 
   /** While a first sync streams in, open tabs re-read the mirror at most this often. */
@@ -239,9 +236,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     const lastFull = Number(getMeta(`full:${board}`) ?? 0);
     if (getMeta(`fields:${board}`) !== FIELDS || Date.now() - lastFull > FULL_SYNC_EVERY_MS)
       return (await fullSync(board), true);
-    // A board mirrored before its project (or the project's avatar) was kept reads its configuration again, once.
-    const kept = JSON.parse(getMeta(`config:${board}`) ?? "{}") as { project?: object | null };
-    if (!("project" in kept) || (kept.project && !("avatar" in kept.project)))
+    // A board mirrored before its project was kept reads its configuration again, once.
+    if (!("project" in (JSON.parse(getMeta(`config:${board}`) ?? "{}") as object)))
       setMeta(`config:${board}`, JSON.stringify(await boardColumns(board)));
     const keys = await incrementalSync(board);
     if (keys.length) console.log(`[sync] board ${board}: ${keys.join(" ")}`);

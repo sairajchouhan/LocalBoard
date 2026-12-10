@@ -169,31 +169,6 @@ test("a section header's right-click lists Members, Spaces and Customize sidebar
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("a space row draws its Jira project's avatar as the 16px team icon, and its initial when the avatar fails", async ({ page, app }) => {
-  await app.seed();
-  const origin = new URL(page.url()).origin;
-  const withAvatar = (avatar: string) => (route: import("@playwright/test").Route) =>
-    route.fetch().then(async (res) => {
-      const boards = (await res.json()) as { project?: object | null }[];
-      return route.fulfill({ response: res, json: boards.map((b) => ({ ...b, project: { key: "TEST", name: "Audit", avatar } })) });
-    });
-  await page.route("**/api/boards", withAvatar(`${origin}/__avatar/alex.png`));
-  await page.reload();
-  const row = nav(page).getByRole("link", { name: /Browser audit/ });
-  const icon = row.locator("img");
-  await expect(icon).toHaveAttribute("src", /\/api\/avatar\?url=/);
-  await expect.poll(() => icon.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0)).toBe(true);
-  expect(await box(icon)).toMatchObject({ width: 16, height: 16 });
-  // One step past: an avatar that fails falls back to the initial tile, and the row still opens the space.
-  await page.unroute("**/api/boards");
-  await page.route("**/api/boards", withAvatar(`${origin}/__avatar/missing.png`));
-  await page.reload();
-  await expect(row.locator("img")).toHaveCount(0);
-  await expect(row).toContainText("B");
-  await row.click();
-  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
-});
-
 test("light: Search stays pressed in Linear's light fill while search is open", async ({ page, app }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await app.seed();

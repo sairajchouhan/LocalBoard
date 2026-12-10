@@ -802,7 +802,7 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
           to={{ board: board.id, selected: null, panel: false }}
           {...spaceTip(board.name, index)}
         >
-          <SpaceIcon name={board.name} avatar={board.project?.avatar} />
+          <SpaceIcon name={board.name} />
           <span className="truncate">{board.name}</span>
         </SidebarLink>
       </ContextMenu>

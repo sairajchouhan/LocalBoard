@@ -11,6 +11,10 @@ export type StoredInboxEnrichment = {
   enrichment: InboxRowEnrichment;
 };
 
+/** Bump when the words a row's enrichment carries change: a summary stored under another version is computed again,
+ *  so a row never keeps a sentence the app no longer writes. */
+export const ENRICHMENT_VERSION = 2;
+
 export function createInboxEnrichmentStore(db: Database, now = Date.now) {
   db.run(`
     CREATE TABLE IF NOT EXISTS inbox_enrichment (
@@ -41,15 +45,16 @@ export function createInboxEnrichmentStore(db: Database, now = Date.now) {
       const row = readRow.get(groupId, headId);
       if (!row) return undefined;
       try {
-        const enrichment = JSON.parse(row.summary_json) as InboxRowEnrichment;
-        return { updatedAt: row.updated_at, enrichment };
+        const stored = JSON.parse(row.summary_json) as { v?: number; enrichment?: InboxRowEnrichment };
+        if (stored.v !== ENRICHMENT_VERSION || !stored.enrichment) return undefined;
+        return { updatedAt: row.updated_at, enrichment: stored.enrichment };
       } catch {
         return undefined;
       }
     },
     put(groupId: string, headId: string, enrichment: InboxRowEnrichment) {
       const ts = now();
-      writeRow.run(groupId, headId, ts, JSON.stringify(enrichment));
+      writeRow.run(groupId, headId, ts, JSON.stringify({ v: ENRICHMENT_VERSION, enrichment }));
       if (++writes % 100 === 0) {
         pruneOld.run(ts - 30 * 24 * 3_600_000);
       }

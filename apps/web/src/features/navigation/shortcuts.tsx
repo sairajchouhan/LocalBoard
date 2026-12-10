@@ -653,8 +653,8 @@ export const shortcuts: Shortcut[] = [
     id: "team-open",
     name: "Open board",
     group: "Navigation",
-    // Linear's Open team is O then T; ours is O then S.
-    hotkey: ["O", "S"],
+    // Linear's Open team is O then T; ours is O then B, as the sidebar's "Your boards" calls it.
+    hotkey: ["O", "B"],
     run: overlay("boards"),
   },
   { id: "board-add", name: "Add board", group: "Navigation", run: overlay("add-board") },

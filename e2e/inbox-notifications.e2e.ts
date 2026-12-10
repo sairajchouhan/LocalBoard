@@ -535,14 +535,14 @@ test("62. a Jira reply reads as a reply, and its pane names the comment it answe
   await expect(pane).toContainText("Should this ship?");
 });
 
-test("61. a status change reads as Linear words it, and the row still carries the move", async ({ page, app }) => {
+test("61. a status change names the new status, and the row still carries the whole move", async ({ page, app }) => {
   await app.seed();
   await inboxLink(page).click();
   const test3 = row(page, "Unread", "TEST-3");
-  await expect(test3).toContainText("Status updated by Sam");
+  await expect(test3).toContainText("Moved to Done by Sam");
   await expect(test3).not.toContainText("→");
   // Jira's both names stay on the row: the hover title of its sentence, and the status icon's own.
-  await expect(test3.getByText("Status updated by Sam")).toHaveAttribute("title", "Doing → Done");
+  await expect(test3.getByText("Moved to Done by Sam")).toHaveAttribute("title", "Doing → Done");
 });
 
 test("60. a mention Jira put in the description says where it was, with no dangling colon", async ({ page, app }) => {

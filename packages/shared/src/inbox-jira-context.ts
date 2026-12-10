@@ -367,7 +367,7 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     const actor = newestStatus?.actor?.name ?? item.actor?.name ?? "Someone";
     const prTail = mergedPr ? ` · PR ${mergedPr.number} merged` : "";
     const fileTail = !prTail && attachmentsAdded > 0 ? ` · +${attachmentsAdded} file${attachmentsAdded === 1 ? "" : "s"}` : "";
-    summaryLine = `${statusChangedBy(actor)}${prTail}${fileTail}`;
+    summaryLine = `${statusChangedBy(actor, netStatusDelta.to)}${prTail}${fileTail}`;
     stateBadge = settled
       ? { label: hasMergedPr ? `${currentStatus} · PR merged` : currentStatus, tone: "ok" }
       : currentStatus

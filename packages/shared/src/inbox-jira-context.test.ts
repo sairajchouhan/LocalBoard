@@ -106,7 +106,7 @@ describe("inbox-context & inbox-jira-context", () => {
     });
     const ctx = summarizeJiraGroup({ item, notes: [], history: [], issue: { key: "KAN-353", status: "In Progress" } });
     expect(ctx.netStatusDelta).toEqual({ from: "To Do", to: "In Progress" });
-    expect(ctx.summaryLine).toBe("Status updated by Hitesh Shetty");
+    expect(ctx.summaryLine).toBe("Moved to In Progress by Hitesh Shetty");
     expect(ctx.summaryLine).toBe(describeNote(item));
   });
 

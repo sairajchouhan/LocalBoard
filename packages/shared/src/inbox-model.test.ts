@@ -222,14 +222,14 @@ test("describe uses Linear's wording", () => {
   expect(describe(item({}))).toBe("Ana updated a task");
 });
 
-test("prod parity #5/#6: a status change reads as Linear's status notification, whatever the new status", () => {
+test("prod parity #5/#6: a status change leads with the new status, even a name holding ' to '", () => {
   const status = (message: string, to = "") => describe(item({ kind: "status", message, status: to }));
-  // Linear's `IssueStatusChangedAllNotificationPresenter` names the actor, not the new status: the row's status icon and its
-  // hover title carry the move.
-  expect(status("Ana changed a task from Ready to deploy to Done", "Done")).toBe("Status updated by Ana");
-  expect(status("Ana changed a task from To Do to Cancelled", "Cancelled")).toBe("Status updated by Ana");
-  expect(status("Ana changed a task from In Progress to Review", "Review")).toBe("Status updated by Ana");
-  expect(status("Ana changed a task from In Progress to Ready to Deploy", "Ready to Deploy")).toBe("Status updated by Ana");
+  expect(status("Ana changed a task from Ready to deploy to Done", "Done")).toBe("Moved to Done by Ana");
+  expect(status("Ana changed a task from To Do to Cancelled", "Cancelled")).toBe("Moved to Cancelled by Ana");
+  expect(status("Ana changed a task from In Progress to Review", "Review")).toBe("Moved to Review by Ana");
+  expect(status("Ana changed a task from In Progress to Ready to Deploy", "Ready to Deploy")).toBe(
+    "Moved to Ready to Deploy by Ana",
+  );
   expect(status("Ana updated the status")).toBe("Status updated by Ana");
   // The new status may hold " to " too: the status Jira sent splits the sentence.
   expect(statusChange({ message: "Ana changed a bug from Doing to Ready to deploy", status: "Ready to deploy" })).toEqual({
@@ -240,7 +240,9 @@ test("prod parity #5/#6: a status change reads as Linear's status notification, 
     from: "QA",
     to: "Ready to deploy",
   });
-  expect(status("Ana changed a story from QA to Ready to deploy", "READY TO DEPLOY")).toBe("Status updated by Ana");
+  expect(status("Ana changed a story from QA to Ready to deploy", "READY TO DEPLOY")).toBe(
+    "Moved to Ready to deploy by Ana",
+  );
 });
 
 test("prod parity #7/#8/#16: Jira's issue type survives in the words and the row", () => {

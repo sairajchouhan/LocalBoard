@@ -210,7 +210,7 @@ function SprintRow({ board, sprint, issues, capacity, now }: {
       {graph && graph.scope.length > 0 && (
         <div className="grid gap-3 pl-6 md:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
           <BurnUpGraph data={graph} label={`${sprint.name} burn-up`} />
-          <div className="self-center"><ProgressLegend board={board} totals={totals} /></div>
+          <div className="w-full max-w-[360px] self-center"><ProgressLegend board={board} totals={totals} /></div>
         </div>
       )}
       {sprint.goal && <p className="truncate pl-6 text-[12px] text-fg-3" title={sprint.goal}>{sprint.goal}</p>}

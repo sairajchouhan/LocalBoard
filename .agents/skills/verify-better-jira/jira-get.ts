@@ -1,42 +1,16 @@
-/** Read-only GET on the personal sandbox Jira's REST API, authenticated exactly as the app is: from that workspace's own
- *  private credential record (`secrets/`), read into this process only and never printed.
- *  `verify.sh jira` calls this after validating the site, so it can only ever reach the sandbox.
- *    bun .agents/skills/verify-better-jira/jira-get.ts <site> <api-path> */
-import { resolveInstancePaths } from "@localboard/server/cli/env";
-import { credentialProfileKey, readCredentials } from "@localboard/server/credentials";
+/** Read-only GET on the personal sandbox Jira's REST API, authenticated from the dev profile's own private credential
+ *  record, read into this process only and never printed. `personalAuth` refuses the work Jira.
+ *    bun .agents/skills/verify-better-jira/jira-get.ts <api-path> */
+import { personalJira } from "../../../scripts/personal-jira";
 
-const WORK_SITE = "contentstack.atlassian.net";
-
-function refuse(problem: string): never {
-  console.error(`verify: ${problem}`);
+const apiPath = process.argv.slice(2).join(" ");
+if (!apiPath.startsWith("/rest/")) {
+  console.error("verify: usage: jira-get.ts /rest/api/3/...");
   process.exit(1);
 }
-
-const [siteArg, ...rest] = process.argv.slice(2);
-const apiPath = rest.join(" ");
-const site = (siteArg ?? "").replace(/\/+$/, "");
-if (!site || !apiPath.startsWith("/rest/")) {
-  refuse("usage: jira-get.ts <site> /rest/api/3/...");
+try {
+  console.log(JSON.stringify(await personalJira(apiPath), null, 1));
+} catch (error) {
+  console.error(`verify: ${error instanceof Error ? error.message : error}`);
+  process.exit(1);
 }
-const host = new URL(site).hostname;
-if (host === WORK_SITE || !host.endsWith(".atlassian.net")) {
-  refuse(`refusing to read ${host}: only the personal sandbox Jira may be read`);
-}
-
-const { instanceDir } = resolveInstancePaths({ instance: "personal" });
-const stored = await readCredentials(credentialProfileKey(instanceDir), {});
-if (!stored) {
-  refuse(`no credentials stored for the personal workspace (${host}). Reconnect it in the app.`);
-}
-
-const response = await fetch(site + apiPath, {
-  headers: {
-    Authorization: `Basic ${btoa(`${stored.email}:${stored.token}`)}`,
-    Accept: "application/json",
-  },
-});
-const text = await response.text();
-if (!response.ok) {
-  refuse(`Jira GET ${apiPath} answered ${response.status}: ${text.slice(0, 500)}`);
-}
-console.log(JSON.stringify(text ? JSON.parse(text) : null, null, 1));

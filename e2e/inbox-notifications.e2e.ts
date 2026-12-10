@@ -328,6 +328,56 @@ test("57. a notification that only says a work item was updated names the change
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
 
+test("62. a Jira reply reads as a reply, and its pane names the comment it answered", async ({ page, app }) => {
+  await app.seed();
+  // The server seeds a row's reply summary and answers its pane context; both are mocked here, as the fixture keeps no
+  // enrichment pipeline. TEST-4's comment is the reply in the fixture's threaded issue.
+  await page.route("**/api/inbox", async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const res = await route.fetch();
+    const json = (await res.json()) as { items?: any[] };
+    json.items = (json.items ?? []).map((it) =>
+      it.key === "TEST-4" ? { ...it, enrichment: { reply: { toYou: true, author: "Alex", comment: "Looks good to me" } } } : it,
+    );
+    await route.fulfill({ response: res, body: JSON.stringify(json) });
+  });
+  await page.route("**/api/inbox/context", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        kind: "jira",
+        key: "OUT-9",
+        settled: false,
+        prs: [],
+        fieldDiffs: [],
+        attachmentsAdded: 0,
+        addedChildren: [],
+        suppressedNoteIds: [],
+        reply: { actor: "Kim", toYou: false, author: "Alex", comment: "Should this ship?" },
+      }),
+    }),
+  );
+  await app.pushInbox({
+    n: 9,
+    key: "OUT-9",
+    title: "Outside the mirror",
+    type: "updated",
+    message: "Kim commented on a task",
+    comment: "Yes, with the flag",
+    commentId: "500",
+  });
+  await inboxLink(page).click();
+  // The row words the reply as Linear does, from the server's seeded summary.
+  await expect(row(page, "Read", "TEST-4")).toContainText("Sam replied: Looks good to me");
+  await expect(row(page, "Read", "TEST-4")).not.toContainText("Sam commented");
+  // A pane without the issue in the mirror names the comment that was answered.
+  await row(page, "Unread", "OUT-9").click();
+  const pane = page.locator("[data-inbox-notification-pane]");
+  await expect(pane).toContainText("Kim replied to Alex's comment");
+  await expect(pane).toContainText("Should this ship?");
+});
+
 test("61. a status change reads as Linear words it, and the row still carries the move", async ({ page, app }) => {
   await app.seed();
   await inboxLink(page).click();

@@ -187,7 +187,7 @@ test("kindOf reads Jira's messages (live wording)", () => {
   expect(kindOf("updated", "Ana updated a task")).toBe("updated");
 });
 
-const item = (patch: Partial<InboxItem>): InboxItem => ({
+const item = (patch: Partial<InboxItem> & { replied?: boolean }): InboxItem => ({
   id: "g",
   head: "h",
   key: "KAN-1",
@@ -215,6 +215,7 @@ test("describe uses Linear's wording", () => {
     "Ana mentioned you in a comment: hi",
   );
   expect(describe(item({ kind: "comment", preview: "ok" }))).toBe("Ana commented: ok");
+  expect(describe(item({ kind: "comment", preview: "ok", replied: true }))).toBe("Ana replied: ok");
   expect(describe(item({ kind: "comment", message: "Ana replied to a comment", preview: "ok" }))).toBe("Ana replied: ok");
   expect(describe(item({ kind: "reaction" }))).toBe("Ana reacted to your comment");
   expect(describe(item({ kind: "created", actor: null, message: "" }))).toBe("Someone created a new issue");

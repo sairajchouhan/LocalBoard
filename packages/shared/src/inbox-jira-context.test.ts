@@ -72,6 +72,30 @@ describe("inbox-context & inbox-jira-context", () => {
     expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
   });
 
+  test("a comment that answers another one reads as a reply, with the parent it answered", () => {
+    const item = baseItem({
+      kind: "comment",
+      message: "Hitesh commented on a task",
+      preview: "on it now",
+      commentId: "10350",
+      actor: { name: "Hitesh" },
+    });
+    const reply = (authorId: string, author: string) =>
+      summarizeJiraGroup({
+        item,
+        notes: [],
+        history: [],
+        issue: { key: "KAN-16", status: "To Do" },
+        currentUserId: "me",
+        reply: { parentId: "10340", authorId, author, comment: "Can you check this?" },
+      }).reply;
+    expect(reply("me", "cloud sairaj")).toEqual({ actor: "Hitesh", author: "cloud sairaj", toYou: true, comment: "Can you check this?" });
+    expect(reply("sam", "Sairaj Chouhan")).toEqual({ actor: "Hitesh", author: "Sairaj Chouhan", toYou: false, comment: "Can you check this?" });
+    // A comment that answers nothing has no reply: it stays "commented".
+    const plain = summarizeJiraGroup({ item, notes: [], history: [], issue: { key: "KAN-16", status: "To Do" }, currentUserId: "me" });
+    expect(plain.reply).toBeUndefined();
+  });
+
   test("a status change reads the same in the row's seeded summary as in its sentence", () => {
     const item = baseItem({
       kind: "status",

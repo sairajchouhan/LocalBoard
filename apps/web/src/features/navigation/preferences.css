@@ -20,6 +20,17 @@
   margin-top: 8px;
   padding-left: 4px;
 }
+/* The mac desktop window's traffic lights sit in the top 44px, as over the app's sidebar (title-bar.css): that strip drags
+   the window and Back to app starts under it. */
+:root[data-title-bar="mac"] .settings-sidebar::before {
+  content: "";
+  flex-shrink: 0;
+  height: 44px;
+  -webkit-app-region: drag;
+}
+:root[data-title-bar="mac"] .settings-back-row {
+  margin-top: 0;
+}
 .settings-back {
   display: flex;
   align-items: center;

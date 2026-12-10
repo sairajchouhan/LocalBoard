@@ -42,3 +42,23 @@ test("the macOS window's title bar: the sidebar row and page header drag it, and
   await expect(toggle).toBeVisible();
   expect((await toggle.boundingBox())!.x).toBeGreaterThanOrEqual(72);
 });
+
+test("the macOS window's Settings: Back to app starts below the traffic lights, whose strip drags the window", async ({ page, app }) => {
+  await fakeMacShell(page);
+  await app.seed();
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  await page.keyboard.press("g");
+  await page.keyboard.press("s");
+  const settings = page.getByRole("dialog", { name: "Preferences" });
+  const back = settings.getByRole("button", { name: "Back to app" });
+  await expect(back).toBeVisible();
+  // The traffic lights sit 23px down (apps/desktop/src/main.ts); Back to app starts under the 44px strip that holds them.
+  expect((await back.boundingBox())!.y).toBeGreaterThanOrEqual(44);
+  const strip = await page
+    .locator(".settings-sidebar")
+    .evaluate((el) => [getComputedStyle(el, "::before").height, getComputedStyle(el, "::before").getPropertyValue("-webkit-app-region")]);
+  expect(strip).toEqual(["44px", "drag"]);
+  await back.click();
+  await expect(settings).toHaveCount(0);
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+});

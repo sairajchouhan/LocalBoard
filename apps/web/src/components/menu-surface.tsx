@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Popover as AriaPopover } from "react-aria-components";
-import { anchoredPlacement, menuRoom } from "./menu-geometry";
+import { anchoredPlacement, menuRoom, settledTop } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
 import { isFocusReturn, useFocusLayer } from "./focus-dom";
 import type { FocusLayer } from "../lib/focus-store";
@@ -418,6 +418,16 @@ export function MenuSurface({
       (opener && opener !== document.body ? opener : null),
   );
   const anchored = !!anchorId || !!anchor || !!point;
+  // Where this menu settled as it opened, so filtering its list never moves it (settledTop, one opening's memory). The first
+  // measure of an opening has no rows laid out yet (React Aria's list lays them out a pass later, and the menu is still hidden
+  // then), so that measure keeps the placement it would have had and only a measure with rows settles the opening.
+  const settled = useRef<{ row: number; top: number } | null>(null);
+  const settledAt = (node: HTMLElement, row: number, top: number, room: number) => {
+    if (!node.querySelector('[role^="menuitem"], [data-list-row], .menu-empty')) return { top, room };
+    const kept = settledTop(settled.current, row, top, innerHeight);
+    settled.current = kept.settled;
+    return kept;
+  };
   // Command palette geometry depends only on viewport size, so compute it synchronously on Render 1 to avoid
   // an initial top:0 / unmeasured-width frame before usePlacement runs (which caused a top-to-bottom shift on ⌘K).
   const initialCommandStyle: CSSProperties | undefined =
@@ -464,29 +474,34 @@ export function MenuSurface({
         };
       }
       if (anchored && r?.width && innerWidth >= 600) {
-        if (side === "left" && r.left - w - gap >= 12)
+        // Beside the anchor (Linear's label menu), its top level with the anchor's row, decided as it opens: see settledTop.
+        if (side === "left" && r.left - w - gap >= 12) {
+          const top = Math.max(12, Math.min(innerHeight - h - 12, r.top - 5.5));
+          const placed = settledAt(node, r.top, top, innerHeight - 24);
           return {
             position: "fixed",
             width: fit ? undefined : w,
             left: r.left - w - gap,
-            top: Math.max(12, Math.min(innerHeight - h - 12, r.top - 5.5)),
-            maxHeight: innerHeight - 24,
+            top: placed.top,
+            maxHeight: placed.room,
           };
+        }
         // Linear's _3e room on the preferred side (below), the whole window only when that side has under 30% of it; the menu
         // cuts its list to the room (useListHeight), and sits below, else above, else as low as fits.
         const below = rounding === "pixel" ? Math.round(r.bottom) : r.bottom;
-        const { top, maxHeight } = anchoredPlacement({
+        const placement = anchoredPlacement({
           trigger: { top: r.top, bottom: below, width: r.width },
           height: h,
           windowHeight: innerHeight,
           gap,
         });
+        const placed = settledAt(node, r.top, placement.top, placement.maxHeight);
         return {
           position: "fixed",
           width: fit ? undefined : w,
           left: Math.max(12, Math.min(align === "end" ? r.right - w : r.left, innerWidth - w - 12)),
-          top,
-          maxHeight,
+          top: placed.top,
+          maxHeight: Math.min(placement.maxHeight, placed.room),
         };
       }
       return {

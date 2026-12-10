@@ -136,6 +136,25 @@ export function submenuPlacement({
 }
 
 /**
+ * Where an open menu sits, decided once for its opening: Linear holds a menu where its search found it (live: a label menu on an
+ * issue keeps its top at 398 while typing shrinks it 188 to 82, and at 363 in a short window, its list cut at the bottom edge), and
+ * only its list filters. `top` is where the opening would put it now, from its current height, which a top-anchored menu slid
+ * across the window (the labels picker's search row jumping to the top of the window mid-typing): the top this opening settled on
+ * for this anchor position (`row`, the anchor's top) is kept while the anchor stays put, and a list that changes size is cut at the
+ * window's edge below it. Returns the top to use, the room left under it for the menu's own max-height, and the memory to keep.
+ */
+export function settledTop(
+  settled: { row: number; top: number } | null,
+  row: number,
+  top: number,
+  windowHeight: number,
+  edge = 12,
+): { top: number; room: number; settled: { row: number; top: number } } {
+  const kept = settle(settled, row, top);
+  return { top: kept.top, room: Math.max(100, windowHeight - kept.top - edge), settled: kept.settled };
+}
+
+/**
  * Keeps an open submenu where it first settled while its row stays put: typing in its search shrinks its list from the bottom, as
  * in Linear, and re-aligning or un-clamping a shorter list would move the search out from under the pointer. A list that grows past
  * the window from there (its rows arriving after it opened) still moves up to `lowest`, S3e's clamp, and settles there. `settled`

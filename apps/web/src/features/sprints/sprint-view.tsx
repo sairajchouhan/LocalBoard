@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 import type { Board, Issue, Sprint } from "@localboard/shared/issue-model";
 import { sprintScope } from "@localboard/shared/view-model";
 import {
@@ -106,17 +106,18 @@ export function BurnUpGraph({ data, label }: { data: BurnUp; label: string }) {
   const y = (v: number) => H - PAD - (v / data.max) * (H - PAD * 2);
   const path = (values: number[]) => values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const step = n > 1 ? W / (n - 1) : W;
+  const hatch = useId();
   const ticks = [0, Math.floor((n - 1) / 2), n - 1].filter((v, i, all) => all.indexOf(v) === i);
   return (
     <figure className="grid gap-1" aria-label={label} data-burn-up>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-[112px] w-full overflow-visible" role="img" aria-label={label}>
         <defs>
-          <pattern id="sprint-weekend" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+          <pattern id={hatch} width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <line x1="0" y1="0" x2="0" y2="4" stroke="var(--line-2)" strokeWidth="1.5" />
           </pattern>
         </defs>
         {data.weekend.map((weekend, i) => weekend && (
-          <rect key={i} x={Math.max(0, x(i) - step / 2)} y={0} width={step} height={H} fill="url(#sprint-weekend)" />
+          <rect key={i} x={Math.max(0, x(i) - step / 2)} y={0} width={step} height={H} fill={`url(#${CSS.escape(hatch)})`} />
         ))}
         <line x1={0} x2={W} y1={H - PAD} y2={H - PAD} stroke="var(--line-2)" />
         <path d={path(data.target)} fill="none" stroke="var(--st-done)" strokeOpacity=".5" strokeDasharray="2 3" strokeWidth="1.5" />
@@ -166,8 +167,9 @@ const SECTIONS = [
 
 /** j/k and the arrows walk the Sprints page's rows (shortcuts.tsx `move`); Enter opens the focused one. False when it isn't shown. */
 export function stepSprintRows(direction: number): boolean {
-  const page = document.querySelector<HTMLElement>("[data-sprint-catalog]");
-  if (!page || !page.offsetParent) return false;
+  // Every board's view stays mounted, hidden: step the shown one's rows.
+  const page = [...document.querySelectorAll<HTMLElement>("[data-sprint-catalog]")].find((el) => el.offsetParent);
+  if (!page) return false;
   const rows = [...page.querySelectorAll<HTMLElement>("[data-sprint-open]")];
   const at = rows.indexOf(document.activeElement as HTMLElement);
   rows[at < 0 ? 0 : Math.min(rows.length - 1, Math.max(0, at + direction))]?.focus();

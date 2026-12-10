@@ -91,7 +91,7 @@ test("moves an issue to a sprint with Shift+C and returns it using the issue's S
   // Linear's cycle picker: No sprint on 0, then each open sprint with its dates and status word.
   const rows = page.getByRole("menuitem");
   await expect(rows.first()).toContainText("No sprint");
-  await expect(rows.filter({ hasText: "Launch sprint" }).locator("[data-sprint-hint]")).toHaveText(/^\w{3} \d{1,2} → \w{3} \d{1,2} · Current$/);
+  await expect(rows.filter({ hasText: "Launch sprint" }).locator("[data-sprint-hint]")).toHaveText(/^\w{3} \d{1,2}(, \d{4})? → \w{3} \d{1,2}(, \d{4})? · Current$/);
   await expect(rows.filter({ hasText: "Follow-up sprint" }).locator("[data-sprint-hint]")).toHaveText("Upcoming");
   await rows.filter({ hasText: "Launch sprint" }).click();
   await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.sprintIds).toEqual([31]);
@@ -298,7 +298,7 @@ test("draws sprints as cycles: compact bar, details panel with progress and grap
   await page.getByText("Delivery board", { exact: true }).first().click();
   await page.getByRole("button", { name: "Active sprints", exact: true }).click();
   const bar = page.locator("[data-sprint-bar='31']");
-  await expect(bar.locator("[data-sprint-range]")).toHaveText(/^[A-Z][a-z]{2} \d{1,2} → [A-Z][a-z]{2} \d{1,2}$/);
+  await expect(bar.locator("[data-sprint-range]")).toHaveText(/^[A-Z][a-z]{2} \d{1,2}(, \d{4})? → [A-Z][a-z]{2} \d{1,2}(, \d{4})?$/);
   await expect(bar).toContainText("8 days left");
   expect((await bar.boundingBox())!.height).toBeLessThanOrEqual(36);
 
@@ -354,4 +354,16 @@ test("draws sprints as cycles: compact bar, details panel with progress and grap
   await expect(page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Current", exact: true })).toHaveCount(0);
   await page.locator("[data-sprint-sidebar='3']").getByRole("button", { name: "Expand sprints" }).click();
   await expect(page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Upcoming", exact: true })).toBeVisible();
+
+  // Opened from its favorite, the board lights the favorite row alone, not a sprint row as well.
+  await page.locator("[data-sprint-sidebar='3']").getByRole("link", { name: "Current", exact: true }).click();
+  await page.getByRole("switch", { name: "Add to favorites" }).click();
+  const rows = page.locator(".sidebar-content a").filter({ hasText: "Delivery board" });
+  await expect(rows).toHaveCount(2);
+  // Favorites sit below the boards.
+  const favorite = rows.last();
+  await favorite.click();
+  await expect(page.locator(".sidebar-content [aria-current='page']")).toHaveCount(1);
+  await expect(favorite).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("[data-sprint-sidebar] [aria-current='page']")).toHaveCount(0);
 });

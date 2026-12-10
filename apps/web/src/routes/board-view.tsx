@@ -547,6 +547,7 @@ export const BoardView = memo(function BoardView({
                   milestone={milestones?.get(c.id)}
                   sprintMeta={sprintBacklog && c.id !== "$none" ? <BacklogSprintMeta board={board} id={c.id} issues={c.issues} /> : undefined}
                   sprintActions={sprintBacklog && c.id !== "$none" ? <BacklogSprintActions board={board} id={c.id} /> : undefined}
+                  triangle={!!board.sprints}
                   collapsed={collapsed.includes(c.id)}
                   selected={sections.some((sec) => holding(sec.rows, keyedRowKey, selected)) ? selected : null}
                   shown={active ? shownVersion : false}
@@ -799,6 +800,7 @@ const ListGroup = memo(function ListGroup({
   milestone,
   sprintMeta,
   sprintActions,
+  triangle,
   collapsed,
   selected,
   shown,
@@ -811,6 +813,7 @@ const ListGroup = memo(function ListGroup({
   milestone?: MilestoneSummary;
   sprintMeta?: ReactNode;
   sprintActions?: ReactNode;
+  triangle?: boolean;
   collapsed: boolean;
   selected: string | null;
   /** The board shows: each list measures its window again as it does (a version number that bumps on false -> true). */
@@ -831,6 +834,7 @@ const ListGroup = memo(function ListGroup({
         milestone={milestone}
         sprintMeta={sprintMeta}
         sprintActions={sprintActions}
+        triangle={triangle}
         collapsed={collapsed}
         toggle={() => actions.collapse(c.id)}
         toggleAll={() => actions.collapseAll(c.id)}
@@ -882,6 +886,7 @@ function GroupHeading({
   milestone,
   sprintMeta,
   sprintActions,
+  triangle = false,
   bucketIssues,
 }: {
   bucket: GroupMeta;
@@ -891,6 +896,8 @@ function GroupHeading({
   sprintMeta?: ReactNode;
   /** A backlog sprint's hover actions, beside "+" and outside the collapse button. */
   sprintActions?: ReactNode;
+  /** Sprint boards draw Linear's disclosure triangle; other boards keep their arrow until the app-wide header changes. */
+  triangle?: boolean;
   onDropIssues: (keys: string[]) => void;
   collapsed: boolean;
   toggle: () => void;
@@ -920,7 +927,7 @@ function GroupHeading({
         >
           {/* Linear's tooltip sits on the chevron only (CollapseListGroupButton `v`). */}
           <span title={collapseTip(collapsed)} className="flex">
-            <Disclosure open={!collapsed} />
+            {triangle ? <Disclosure open={!collapsed} /> : <Icon name={collapsed ? "chevron" : "down"} />}
           </span>
           {bucket.status && <StatusIcon status={bucket.status} />}
           {(display.columns === "milestone" || display.columns === "sprint") && <GroupIcon bucket={bucket} by={display.columns} />}

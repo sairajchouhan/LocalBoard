@@ -837,7 +837,7 @@ type SprintRow = "sprints" | "current" | "upcoming";
  *  or on the board's other lists (they light the board row). */
 function useSprintRow(board: Board): SprintRow | undefined {
   return useStore((s) => {
-    if (s.board !== board.id || s.panel || s.activeViewId || s.inbox || s.epics || s.mine || !board.sprints) return undefined;
+    if (s.board !== board.id || s.favorite || s.panel || s.activeViewId || s.inbox || s.epics || s.mine || !board.sprints) return undefined;
     const scope = s.preferences[board.id]?.scope;
     if (!scope) return undefined;
     if (scope === "active") return "current";

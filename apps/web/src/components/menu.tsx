@@ -633,7 +633,7 @@ type MenuRootProps = Omit<ComponentProps<"div">, "onChange" | "defaultValue"> & 
  * - Typing ranks the rows best first (menuFilter), as Linear's B3e lists its results, and highlights the first.
  *
  * Its width is `width`: by default measured from its rows as Linear's `k3e` does (useRowWidth); a number is Linear's `fixedWidth`
- * (a property picker's 206px); "auto" also leaves the box around it to set it, for the menus that aren't Linear's `IB` (the command
+ * (a property picker's 206px, widened by a search row with a two-key chord); "auto" also leaves the box around it to set it, for the menus that aren't Linear's `IB` (the command
  * menu's 720px, a Select's list). Every `IB` menu (not "auto") is as tall as Linear's `_3e` allows (useListHeight).
  */
 function MenuRoot({
@@ -926,7 +926,9 @@ function MenuRoot({
                 forward(ref, node);
               }}
               data-width={width === undefined ? "rows" : undefined}
-              style={typeof width === "number" ? { ...style, width } : style}
+              // A fixed width is a floor: the search row (its 148px input and the opening chord) widens it, as Linear's
+              // "Move to project…" grows to 228px for ⇧ P. The rows sit absolutely in the Virtualizer, so only the header counts.
+              style={typeof width === "number" ? { ...style, width, minWidth: "max-content" } : style}
               className={`menu ${className}`}
               onKeyDownCapture={(event) => {
                 props.onKeyDownCapture?.(event);

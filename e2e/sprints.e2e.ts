@@ -137,6 +137,30 @@ test("reads and edits an issue's estimate through the board's estimation field",
   await expect(estimate).toContainText("Set estimate");
 });
 
+test("the estimate picker names one story point in the singular and keeps its ⇧ E hint inside the menu", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByText("Delivery board", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  await page.getByText("Sketch settings page", { exact: true }).click();
+  await page.keyboard.press("Shift+E");
+  const input = page.getByPlaceholder("Set estimate to…");
+  await expect(input).toBeFocused();
+  await expect(page.getByRole("menuitem").filter({ hasText: "1 story point", hasNotText: "points" })).toHaveCount(1);
+  await expect(page.getByRole("menuitem").filter({ hasText: "2 story points" })).toHaveCount(1);
+  // Linear's search row keeps its 148px input and widens the menu for a two-key chord, so the hint ends inside it.
+  const header = page.locator(".menu-input").filter({ has: input });
+  const fit = await header.evaluate((row) => {
+    const hint = row.lastElementChild!.getBoundingClientRect(), box = row.getBoundingClientRect();
+    return { overflow: row.scrollWidth - row.clientWidth, inside: hint.right <= box.right - 12 };
+  });
+  expect(fit).toEqual({ overflow: 0, inside: true });
+  // One step on: 1 picks the first preset, and the property names it in the singular.
+  await page.keyboard.press("1");
+  await expect(page.getByRole("menuitem")).toHaveCount(0);
+  await expect(page.locator("#prop-estimate")).toHaveText("1 story point");
+  await expect.poll(async () => (await app.jiraIssue("PLAN-4")).issue.estimatesByField).toEqual({ customfield_10482: 1 });
+});
+
 test("moves and ranks backlog issues by dragging, then creates directly in a future sprint", async ({ app, page }) => {
   await app.seed({ sprints: true, writable: true, createSuccess: true });
   await page.getByRole("link", { name: "Current", exact: true }).click();

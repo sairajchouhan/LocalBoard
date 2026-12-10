@@ -601,7 +601,7 @@ function Properties({ issue }: { issue: Issue }) {
           <PropertyPill id="prop-estimate" overlay={writable ? "estimate" : undefined} tip={estimate === undefined ? "Set estimate" : "Change estimate"}
             title={writable ? undefined : estimation.name} state={estimate === undefined ? "empty" : "value"}
             icon={<Icon name={estimate === undefined ? "estimate-none" : "estimate"} />}>
-            {estimate === undefined ? <Placeholder wide="Set estimate" short="Estimate" /> : `${estimate} ${estimation.name.toLowerCase()}`}
+            {estimate === undefined ? <Placeholder wide="Set estimate" short="Estimate" /> : `${estimate} ${estimate === 1 ? estimation.name.toLowerCase().replace(/s$/, "") : estimation.name.toLowerCase()}`}
           </PropertyPill>
         )}
       </IssueDetailsSection>

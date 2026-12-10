@@ -383,6 +383,7 @@ test("62. a Jira reply reads as a reply, and its pane names the comment it answe
   // The row words the reply as Linear does, from the server's seeded summary.
   await expect(row(page, "Read", "TEST-4")).toContainText("Sam replied: Looks good to me");
   await expect(row(page, "Read", "TEST-4")).not.toContainText("Sam commented");
+  await expect(row(page, "Read", "TEST-4")).toHaveAccessibleName(/Sam replied: Looks good to me/);
   // A pane without the issue in the mirror names the comment that was answered.
   await row(page, "Unread", "OUT-9").click();
   const pane = page.locator("[data-inbox-notification-pane]");

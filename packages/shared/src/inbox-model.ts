@@ -385,7 +385,7 @@ export const ROW_PREVIEW = 100;
  *  one the row's icon shows (the mirrored issue's current status), so a screen reader hears what the eye sees. The comment is
  *  cut to `ROW_PREVIEW` characters, so a long one doesn't make the row's name a thousand characters long. `sentence` is the one
  *  the row shows when it names the change Jira's sentence leaves out. */
-export const rowLabel = (item: InboxItem, status = item.status, sentence = describe({ ...item, preview: truncate(item.preview, ROW_PREVIEW) })) =>
+export const rowLabel = (item: InboxItem, status = item.status, sentence = describe({ ...item, preview: truncate(item.preview, ROW_PREVIEW), replied: !!item.enrichment?.reply })) =>
   [
     item.unread ? "Unread" : "Read",
     item.key,

@@ -21,7 +21,9 @@ export function NotificationActivityScreen() {
       const data = await readActivity(before, abort.signal).catch(() => null);
       if (abort.signal.aborted) return;
       setResult({ before, data });
-      if (before === null) timer = setTimeout(refresh, 10_000);
+      // Every page re-reads itself, not just the newest: an Older page used to freeze on the rows it first showed while
+      // the feed above it moved on. Its cursor is fixed, so a re-read never shifts a row out from under the reader.
+      timer = setTimeout(refresh, 10_000);
     }
     void refresh();
     return () => {

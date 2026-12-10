@@ -126,3 +126,54 @@ test("47. the image viewer opens on an image and closes with its Close button or
   await expect(viewer).toHaveCount(0);
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 2");
 });
+
+test("48. the video player's scrubber seeks where it is clicked and follows the thumb while it is dragged", async ({
+  page,
+  app,
+}) => {
+  await app.seed({ includeMedia: true, mediaVariant: "long" });
+  await openIssue(page, "TEST-2", "Browser fixture 2");
+  const player = description(page).getByRole("region", { name: "Media player" });
+  await expect(player).toBeVisible();
+  const video = player.locator("video");
+  // The fixture's long clip: 30s, so a 1/5 and a 3/5 of the track are distinct seconds.
+  await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.duration)).toBe(30);
+
+  await player.hover();
+  await expect(player).toHaveAttribute("data-controls-visible", "true");
+  const track = await player.locator(".video-seek .video-slider-track").boundingBox();
+  expect(track).toBeTruthy();
+  const y = track!.y + track!.height / 2;
+  const at = (fraction: number) => track!.x + track!.width * fraction;
+  const time = () => video.evaluate((node: HTMLVideoElement) => node.currentTime);
+  const thumb = () => player.locator(".video-seek .video-slider-thumb").boundingBox();
+
+  // A press on the track seeks there, as every video player does.
+  await page.mouse.click(at(0.2), y);
+  await expect.poll(time).toBeGreaterThan(5.5);
+
+  // Grabbing the thumb and dragging it right follows the pointer instead of staying put.
+  const grabbed = await thumb();
+  await page.mouse.move(grabbed!.x + grabbed!.width / 2, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 10; step++) await page.mouse.move(at(0.2 + 0.04 * step), y);
+  await page.mouse.up();
+  await expect.poll(time).toBeGreaterThan(16.5);
+  const dragged = await thumb();
+  expect(dragged!.x).toBeGreaterThan(track!.x + track!.width * 0.5);
+
+  // And dragging back to the left seeks backwards.
+  await page.mouse.move(dragged!.x + dragged!.width / 2, y);
+  await page.mouse.down();
+  for (let step = 1; step <= 10; step++) await page.mouse.move(at(0.6 - 0.04 * step), y);
+  await page.mouse.up();
+  await expect.poll(time).toBeLessThan(7.5);
+  const back = await time();
+
+  // The slider keeps its arrows: the player's own hotkey seeks 5s each way from the focused thumb.
+  await player.locator(".video-seek input").focus();
+  await page.keyboard.press("ArrowRight");
+  await expect.poll(time).toBeCloseTo(back + 5, 0);
+  await page.keyboard.press("ArrowLeft");
+  await expect.poll(time).toBeCloseTo(back, 0);
+});

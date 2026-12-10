@@ -327,3 +327,20 @@ test("57. a notification that only says a work item was updated names the change
     (await app.requests()).filter((r) => r.method === "GET" && r.path.endsWith("/history")).map((r) => r.path);
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
+
+test("59. a time tracking change reads with Jira's own field names, never their ids", async ({ page, app }) => {
+  const at = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const sam = { id: "sam", name: "Sam" };
+  const time = (field: string) => ({ field, fieldId: field, from: null, fromText: null, to: "10800", toText: "3h" });
+  await app.seed({
+    history: {
+      "TEST-2": [{ id: "h1", at: at(5 * 60_000 + 400), actor: sam, items: [time("timeoriginalestimate"), time("timeestimate")] }],
+    },
+  });
+  await inboxLink(page).click();
+  const test2 = row(page, "Unread", "TEST-2");
+  await expect(test2).toContainText("Sam set the original estimate to 3h and set the remaining estimate to 3h");
+  await expect(test2).toHaveAccessibleName(/set the original estimate to 3h/);
+  await expect(test2).not.toContainText("timeoriginalestimate");
+  await expect(test2).not.toContainText("timeestimate");
+});

@@ -72,6 +72,26 @@ describe("inbox-context & inbox-jira-context", () => {
     expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
   });
 
+  test("names Jira's time tracking fields in the field-change table", () => {
+    const history: HistoryEntry[] = [
+      {
+        id: "h1",
+        at: "2026-12-03T12:15:08Z",
+        actor: { id: "u1", name: "Hitesh" },
+        items: [
+          { field: "timeoriginalestimate", fieldId: "timeoriginalestimate", from: "3600", fromText: "1h", to: "10800", toText: "3h" },
+        ],
+      },
+    ];
+    const ctx = summarizeJiraGroup({
+      item: baseItem({ time: "2026-12-03T12:15:30Z" }),
+      notes: [],
+      history,
+      issue: { key: "VB-2870", status: "QA" },
+    });
+    expect(ctx.fieldDiffs.map((d) => d.field)).toEqual(["Original estimate"]);
+  });
+
   test("suppresses bot-label ping-pong (+/-agent-working) as net-zero noise", () => {
     const history: HistoryEntry[] = [
       {

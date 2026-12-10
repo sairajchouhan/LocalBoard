@@ -8,7 +8,7 @@ description: Drive better-jira the way a user does and prove a change works, on 
 Two surfaces. Pick by what the proof needs.
 
 - **Real Jira (primary).** The dev server on `:4800` serves several workspaces. Its default is the read-only work Jira; the **`personal`** workspace is the sandbox you may write to. Drive it in your own browser tab with the browse MCP. Proves what real Jira does with the app's writes.
-- **Fake Jira.** The Playwright suite in `e2e/` against `scripts/fixture-server.ts`. Use it for states real Jira can't make on demand: refused writes, unanswered writes, a change "made in Jira" mid-test, a dropped connection at an exact moment.
+- **Fake Jira (CI regression only, never the proof).** The Playwright suite in `e2e/` against `scripts/fixture-server.ts`. Add to it only for states real Jira can't make on demand: refused writes, unanswered writes, a change "made in Jira" mid-test, a dropped connection at an exact moment.
 
 ## Where it lives
 
@@ -22,7 +22,7 @@ The dev server runs this checkout's source with its own data in `~/Library/Appli
 
 **Never drive** `/` or `/api/…` without the `/p/personal` prefix, and never start a second server, on another port or from another build. Only the main session starts or stops the dev server.
 
-Worktrees don't drive the real sandbox: they have no server of their own any more. Prove a worktree change on the fake Jira (below), or ask the main session to land it and verify there.
+Worktrees have no `:4800` of their own. Prove a worktree change on the real sandbox with `bun run test:real` (`e2e/*.real.ts`), adding a real journey for the change; the main session also verifies it on `:4800` before landing.
 
 ## Check first
 

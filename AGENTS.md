@@ -34,7 +34,7 @@ This app is a Linear clone on Jira Cloud. Never guess Linear's layout, styling, 
 - `instances/<name>/` is the old dev layout, kept only as a backup and import source.
 - Dev servers run in Rex, never as background shells. Only the main session stops or restarts `:4800`. Never use port 6000, and never bind 4747–4756 (prod and its fallbacks).
 - After making code updates in the main session, automatically rebuild and restart `:4800` in Rex without asking the user to restart it.
-- Never write to a work/production Jira site through any app instance, script, or tool. All write tests use a personal sandbox Jira or the disposable Playwright fixture (`scripts/fixture-server.ts`).
+- Never write to a work/production Jira site through any app instance, script, or tool. Test and prove every change on the user's personal sandbox Jira, never the work Jira: on `:4800` (main session) or with `bun run test:real` (any checkout, including worktrees). The fake Jira (`scripts/fixture-server.ts`) is only the CI regression suite; it is never the proof that a change works.
 
 # Safety
 

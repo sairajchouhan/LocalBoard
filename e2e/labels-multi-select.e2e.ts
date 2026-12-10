@@ -158,8 +158,26 @@ test("26 a held Shift, Cmd, Ctrl or Alt on a label row toggles it and keeps the 
     await expect.poll(() => labels(app)).toEqual([]);
   }
 
+  // The whole list, as the L picker opens on a live workspace: the modifier is the press's, not a filter's.
+  await page.keyboard.press("Escape");
+  await expect(menu).toHaveCount(0);
+  await page.keyboard.press("l");
+  await expect(menu).toBeVisible();
+  await expect(rowOf(menu, "delta")).toBeVisible();
+  const whole = await boxOf(menu);
+  await rowOf(menu, "delta").click({ modifiers: ["Shift"] });
+  await expect(rowOf(menu, "delta"), "⇧-click on the whole list").toHaveAttribute("aria-checked", "true");
+  await expect(menu, "⇧-click on the whole list kept the menu open").toBeVisible();
+  expectHeld(await boxOf(menu), whole, "after a ⇧-click on the whole list");
+  await expect.poll(() => labels(app)).toEqual(["delta"]);
+
   // A plain click and Enter are the two that close it in Linear, and the toggle still reaches Jira.
-  await filterTo(menu, "charlie");
+  await rowOf(menu, "delta").click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(() => labels(app)).toEqual([]);
+
+  await pickLabel(page, "charlie");
+  await expect(menu).toBeVisible();
   await rowOf(menu, "charlie").click();
   await expect(menu).toHaveCount(0);
   await expect.poll(() => labels(app)).toEqual(["charlie"]);

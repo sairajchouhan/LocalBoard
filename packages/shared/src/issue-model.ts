@@ -122,6 +122,8 @@ export type Issue = {
   /** Whether this Jira user watches the issue, from the mirror list; `watchers` wins once loaded (R2-issue-fields-D9). */
   watching?: boolean;
   estimate?: number;
+  estimatesByField?: Record<string, number>;
+  sprintIds?: number[];
   attachments?: {
     id: string;
     name: string;
@@ -178,6 +180,8 @@ export const ISSUE_FIELDS = [
   "watchersComplete",
   "watching",
   "estimate",
+  "estimatesByField",
+  "sprintIds",
   "attachments",
   "reactions",
   "mediaEdits",
@@ -243,6 +247,8 @@ export const MIRRORED_ISSUE_FIELDS = [
   "prStatus",
   "prNumber",
   "estimate",
+  "estimatesByField",
+  "sprintIds",
   "links",
   "relations",
 ] as const;
@@ -250,12 +256,24 @@ export const MIRRORED_ISSUE_FIELDS = [
 export type SlimField = Exclude<(typeof MIRRORED_ISSUE_FIELDS)[number], "prNumber">;
 export type Status = { id: string; name: string; category: string };
 export type Column = { name: string; statuses: Status[] };
+export type Sprint = {
+  id: number;
+  originBoardId: number;
+  name: string;
+  state: "future" | "active" | "closed";
+  goal?: string;
+  startDate?: string;
+  endDate?: string;
+  completeDate?: string;
+};
 export type Board = {
   id: number;
   name: string;
   columns: Column[];
   /** Added in the app, so the sidebar can remove it (BJ-24). */
   removable?: boolean;
+  sprints?: Sprint[];
+  estimation?: { fieldId: string; name: string };
   /** The Jira project the board is located in (its configuration's `location`), so an empty board can still create. */
   project?: { key: string; name: string } | null;
 };

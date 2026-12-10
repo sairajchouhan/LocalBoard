@@ -5,6 +5,7 @@ import { smartLink } from "@localboard/shared/smart-link";
 import { jiraUser } from "@localboard/shared/person-name";
 import type { Issue, SlimField } from "@localboard/shared/issue-model";
 import type { PropertyRow } from "./issue-store";
+import { sprintIds } from "./jira-sprints";
 
 /** Pure: raw Jira records in, the app's issue and property shapes out. No I/O. */
 
@@ -34,7 +35,8 @@ export type RemoteLinks = { remoteLinks: string[]; linkTitles: Record<string, st
  * The projection for one Jira site. Custom field IDs differ per site, so rank and story points are found in the site's
  * `/rest/api/3/field` list by type and name; without that list (Jira unreachable) Jira Cloud's usual IDs stand in.
  */
-export function issueProjection(siteFields: any[] | null) {
+export function issueProjection(siteFields: any[] | null, boardEstimates: ReadonlySet<string> = new Set()) {
+  const sprint: string | undefined = siteFields?.find((f) => f.schema?.custom === "com.pyxis.greenhopper.jira:gh-sprint")?.id;
   const rank: string =
     siteFields?.find((f) => f.schema?.custom === "com.pyxis.greenhopper.jira:gh-lexo-rank")?.id ??
     "customfield_10022";
@@ -46,13 +48,13 @@ export function issueProjection(siteFields: any[] | null) {
     : ["customfield_10023", "customfield_10016"];
   return {
     /** Story point field IDs, the preferred one first. */
-    estimates,
+    estimates, sprint,
     /** Jira's `fields=` list for every issue read the mirror stores: what `slim` reads, plus the detail's description and comments. */
-    fields: [
+    get fields() { return [...new Set([
       "summary,status,issuetype,priority,assignee,reporter,creator,created,updated,resolutiondate,statuscategorychangedate,duedate,project,issuelinks,labels,parent,description,comment,fixVersions,watches,attachment,customfield_10000",
       rank,
-      ...estimates,
-    ].join(","),
+      ...estimates, ...boardEstimates, ...(sprint ? [sprint] : []),
+    ])].join(","); },
     /** What the board and search need for every issue; the rich description and comments stay in the raw record. Which boards
      *  hold it is the mirror's to say (issue-store.ts), not the record's. */
     slim(i: any) {
@@ -76,6 +78,7 @@ export function issueProjection(siteFields: any[] | null) {
       const attachments = issueAttachments(i);
       const milestones = f.fixVersions?.map((v: any) => ({ id: v.id, name: v.name }));
       const linkList = [...links];
+      const points = [...boardEstimates].flatMap((id) => typeof f[id] === "number" ? [[id, f[id]]] : []);
       const relations = (f.issuelinks ?? []).flatMap((link: any) => linkRelation(link) ?? []);
       return {
         key: i.key,
@@ -114,6 +117,8 @@ export function issueProjection(siteFields: any[] | null) {
         milestones: milestones?.length ? milestones : undefined,
         prCount: prs?.count,
         prStatus: prs?.status,
+        estimatesByField: points.length ? Object.fromEntries(points) : undefined,
+        sprintIds: sprint ? sprintIds(f[sprint]) : undefined,
         estimate: estimates.map((id) => f[id]).find((v) => typeof v === "number"),
         links: linkList.length ? linkList : undefined,
         relations: relations.length ? relations : undefined,
@@ -124,7 +129,7 @@ export function issueProjection(siteFields: any[] | null) {
 }
 export type IssueProjection = ReturnType<typeof issueProjection>;
 /** Bump when `slim`'s output changes: the mirror re-projects every stored issue on its next start. */
-export const SLIM_VERSION = "16";
+export const SLIM_VERSION = "17";
 
 /** The optional fields persisted by the enrichment worker. */
 export type PropertyEnrichment = Partial<

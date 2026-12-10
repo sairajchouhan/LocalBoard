@@ -266,7 +266,7 @@ export type IssueStore = ReturnType<typeof issueStore>;
  *  with no board configured, as `forgetBoards`. */
 export const droppedBoardMeta = (keys: readonly string[], configured: readonly number[]) =>
   !configured.length ? [] : keys.filter((k) => {
-    const board = k.match(/^(?:full|inc|fields|config):(\d+)$/)?.[1];
+    const board = k.match(/^(?:full|inc|fields|config|sprints):(\d+)$/)?.[1];
     return board !== undefined && !configured.includes(Number(board));
   });
 

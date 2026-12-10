@@ -4,7 +4,7 @@ import { Database } from "bun:sqlite";
 import { JiraError, type JiraRequest } from "./jira";
 import { jiraProblem } from "./jira-problem";
 import { boardFromInput, boardProject, withoutAddedBoard, type Configuration } from "./config";
-import type { Board } from "@localboard/shared/issue-model";
+import type { Board, Sprint } from "@localboard/shared/issue-model";
 import type { ServerEvent, SseDeltaPayload } from "@localboard/shared/property-poll";
 import { detailCache } from "./detail-cache";
 import { historyCache, readHistory } from "./issue-history";
@@ -26,6 +26,7 @@ import { createNotificationActivity } from "./notification-activity";
 import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
+import { boardEstimation, readSprints } from "./jira-sprints";
 import { keptChildren, keptIssues } from "./kept-issues";
 import {
   cadence,
@@ -56,6 +57,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   let projection: IssueProjection;
   /** The site's story point field IDs, the preferred one first. Set by `start`. */
   let ESTIMATES: string[] = [];
+  const boardEstimates = new Set<string>();
   const FULL_SYNC_EVERY_MS = 6 * 3600_000; // full sync also sweeps out issues that left a board
   const SSE_DELTA_MAX_KEYS = 25;
   const PAGE = 100;
@@ -76,7 +78,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   const store = issueStore(db);
   /** Bumped when every board needs a full sync on its next turn: "5" came with per-board membership, whose migration kept only
    *  the last board's claim to a shared issue. */
-  const FIELDS = "5";
+  const FIELDS = "6";
   db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
   // Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
   db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
@@ -145,7 +147,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   /** A board's columns and Jira project: its configuration lists status ids only; names and categories come from the status list.
    *  The project is the board's location (null for a board kept in a user's space): what an empty board creates in, and whose
    *  issue types the options list. */
-  async function boardColumns(board: number) {
+  async function boardColumns(board: number): Promise<Board> {
     const [config, statuses] = await Promise.all([
       jira(`/rest/agile/1.0/board/${board}/configuration`),
       jira<any[]>("/rest/api/3/status"),
@@ -159,7 +161,27 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
         (s: any) => byId.get(s.id) ?? { id: s.id, name: s.id, category: "indeterminate" },
       ),
     }));
-    return { id: board, name: config.name, columns, project: boardProject(config.location) };
+    const estimation = boardEstimation(config.estimation);
+    if (estimation) boardEstimates.add(estimation.fieldId);
+    return { id: board, name: config.name, columns, project: boardProject(config.location), estimation };
+  }
+
+  const sprintReads = new Map<number, Promise<boolean>>();
+  function refreshSprints(board: number, probe = false) {
+    const pending = sprintReads.get(board);
+    if (pending) return pending;
+    const key = `sprints:${board}`;
+    const previous = getMeta(key);
+    if (previous === "null" && !probe) return Promise.resolve(false);
+    const read = readSprints(jira, board).then((sprints) => {
+      const current = JSON.stringify(sprints);
+      if (current === previous) return false;
+      setMeta(key, current);
+      notify("boards");
+      return true;
+    }).finally(() => sprintReads.delete(board));
+    sprintReads.set(board, read);
+    return read;
   }
 
   /** While a first sync streams in, open tabs re-read the mirror at most this often. */
@@ -182,10 +204,18 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     // their space immediately with minimal layout shift while older/Done history streams in the background.
     const priorityJql = "statusCategory != Done ORDER BY updated DESC";
     let streamed = 0;
+    const catalog = refreshSprints(board, true).catch((error) => {
+      console.error(`[sprints] board ${board}:`, String(error).slice(0, 200));
+    });
+    const config = boardColumns(board);
+    const readPage = async (query: string, startAt: number) => {
+      await config;
+      return page(board, query, startAt);
+    };
     const { total } = await readWholeBoard({
-      page: (startAt) => page(board, jql, startAt),
-      priorityFirstPage: first ? () => page(board, priorityJql, 0) : undefined,
-      columns: () => boardColumns(board),
+      page: (startAt) => readPage(jql, startAt),
+      priorityFirstPage: first ? () => readPage(priorityJql, 0) : undefined,
+      columns: () => config,
       save: (issues) => save(board, issues, t0),
       shown: (columns, progress) => {
         setMeta(`config:${board}`, JSON.stringify(columns));
@@ -202,6 +232,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       pageSize: PAGE,
       parallel: PARALLEL,
     });
+    await catalog;
     const gone = store.sweep(board, t0);
     boardSync.set(board, { ...boardSync.get(board), progress: undefined });
     setMeta(`full:${board}`, String(t0));
@@ -239,9 +270,15 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     // A board mirrored before its project was kept reads its configuration again, once.
     if (!("project" in (JSON.parse(getMeta(`config:${board}`) ?? "{}") as object)))
       setMeta(`config:${board}`, JSON.stringify(await boardColumns(board)));
-    const keys = await incrementalSync(board);
+    const [keys, sprintsChanged] = await Promise.all([
+      incrementalSync(board),
+      refreshSprints(board).catch((error) => {
+        console.error(`[sprints] board ${board}:`, String(error).slice(0, 200));
+        return false;
+      }),
+    ]);
     if (keys.length) console.log(`[sync] board ${board}: ${keys.join(" ")}`);
-    if (Date.now() - (probed.get(board) ?? 0) < cadence(POLICY.probeMs, hasActiveClients())) return keys.length > 0;
+    if (Date.now() - (probed.get(board) ?? 0) < cadence(POLICY.probeMs, hasActiveClients())) return keys.length > 0 || sprintsChanged;
     probed.set(board, Date.now());
     // Jira has no feed of deleted issues. A board holding fewer issues than the mirror lost some (deleted or moved off it): resync it.
     telemetry.recordJira("probe");
@@ -249,7 +286,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       `/rest/agile/1.0/board/${board}/issue?maxResults=1&fields=key`,
     );
     if (total < store.count(board)) return (await fullSync(board), true);
-    return keys.length > 0;
+    return keys.length > 0 || sprintsChanged;
   }
 
   /** Per board: why the last sync failed, in words (jira-problem.ts), and a full sync's progress while it reads. */
@@ -510,7 +547,10 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
    * Discovers the site's fields, re-projects stored rows, then starts polling Jira.
    */
   async function start() {
-    projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null));
+    for (const board of boards()) {
+      if (board.estimation) boardEstimates.add(board.estimation.fieldId);
+    }
+    projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null), boardEstimates);
     ESTIMATES = projection.estimates;
     // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
     if (getMeta("slim-version") !== SLIM_VERSION) {
@@ -542,11 +582,13 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   // --- reads (the UI only ever reads from here) ---
 
   /** `removable` is true whenever more than one space is configured, so any space can be removed while keeping at least one. */
-  const boards = () =>
-    BOARDS.map((b) => {
-      const board = JSON.parse(getMeta(`config:${b}`) ?? "null");
-      return board ? { ...board, removable: BOARDS.length > 1 } : null;
-    }).filter(Boolean);
+  const boards = (): Board[] =>
+    BOARDS.flatMap((id) => {
+      const config: Board | null = JSON.parse(getMeta(`config:${id}`) ?? "null");
+      if (!config) return [];
+      const sprints: Sprint[] | null = JSON.parse(getMeta(`sprints:${id}`) ?? "null");
+      return [{ ...config, removable: BOARDS.length > 1, ...(sprints ? { sprints } : {}) }];
+    });
 
   /** Adds a board from a pasted link or ID: checked against Jira (reads only), mirrored, then saved for this site and pushed to open tabs. */
   async function addBoard(input: string) {

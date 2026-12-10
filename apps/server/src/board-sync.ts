@@ -1,3 +1,4 @@
+import type { Board } from "@localboard/shared/issue-model";
 import type { SyncHealth } from "@localboard/shared/property-poll";
 import type { IssueStore } from "./issue-store";
 
@@ -23,7 +24,7 @@ export function saveBoardPage<T extends BoardIssue>(
 }
 
 /** A board's columns as the app shows them: Jira's board configuration with each status's name and category. */
-export type BoardColumns = { id: number; name: string; columns: { name: string; statuses: unknown[] }[]; project?: unknown };
+export type BoardColumns = Pick<Board, "id" | "name" | "columns" | "project" | "estimation">;
 export type Progress = { loaded: number; total: number };
 
 /**

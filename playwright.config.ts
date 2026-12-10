@@ -5,6 +5,7 @@ export const REAL_PORT = 3052;
 /** The areas the Mac app's WebKit shell has to get right; the rest of the suite stays on Chromium. */
 const webkitSpecs = [
   "board.e2e.ts",
+  "board-switcher-shortcut.e2e.ts",
   "board-cards.e2e.ts",
   "board-views.e2e.ts",
   "issue-detail-navigation.e2e.ts",

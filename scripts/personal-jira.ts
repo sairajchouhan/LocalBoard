@@ -6,7 +6,7 @@
  *  Credentials are read from the credential store into this process only: never printed, never exported.
  *  Runs under Node (Playwright) and Bun. */
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { resolveInstancePaths } from "@localboard/server/cli/env";
 import { jiraAuth, siteURL, type JiraAuth } from "@localboard/server/config";
@@ -75,14 +75,24 @@ export async function personalJira<T = any>(apiPath: string, init: RequestInit =
 
 async function serve(port: number, cache: string, dist: string) {
   if (!Number.isSafeInteger(port) || RESERVED_PORTS.has(port)) throw new Error(`port ${port} is reserved`);
-  const { site } = await personalAuth();
-  // Shell env beats the instance's credentials file, so these pins win: its own port, cache, build, trips log, and write site.
+  const { site, email, token } = await personalAuth();
+  // Its own app root, so it never attaches to the dev server that owns the sandbox profile. Credentials reach the child through
+  // its env only; the settings name the sandbox's boards.
+  const settings = readPersonalSettings();
+  const added = Object.values((settings.addedBoards ?? {}) as Record<string, number[]>).flat();
+  const home = path.resolve(REPO_ROOT, `${dist}-home`);
+  rmSync(home, { recursive: true, force: true });
+  mkdirSync(home, { recursive: true });
+  writeFileSync(path.join(home, "settings.json"), JSON.stringify({ site, boards: [...new Set([...(settings.boards ?? []), ...added])], writes: true }));
   const { JIRA_URL: _url, JIRA_EMAIL: _email, JIRA_TOKEN: _token, ...shell } = process.env;
-  const child = spawn("bun", ["scripts/instance.ts", "start", PERSONAL], {
+  const child = spawn("bun", ["scripts/instance.ts", "start", home], {
     cwd: REPO_ROOT,
     stdio: "inherit",
     env: {
       ...shell,
+      JIRA_URL: site,
+      JIRA_EMAIL: email,
+      JIRA_TOKEN: token,
       PORT: String(port),
       JIRA_WRITES: site,
       JIRA_CACHE: cache,

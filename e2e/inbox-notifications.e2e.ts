@@ -328,6 +328,21 @@ test("57. a notification that only says a work item was updated names the change
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
 
+test("60. a mention Jira put in the description says where it was, with no dangling colon", async ({ page, app }) => {
+  await app.seed();
+  await app.pushInbox({
+    n: 3,
+    key: "TEST-3",
+    title: "Browser fixture 3",
+    type: "mentioned",
+    message: "Sam mentioned you on a task",
+  });
+  await inboxLink(page).click();
+  const test3 = row(page, "Unread", "TEST-3");
+  await expect(test3).toContainText("Sam mentioned you in the task description");
+  await expect(test3).not.toContainText("mentioned you:");
+});
+
 test("59. a time tracking change reads with Jira's own field names, never their ids", async ({ page, app }) => {
   const at = (ms: number) => new Date(Date.now() - ms).toISOString();
   const sam = { id: "sam", name: "Sam" };

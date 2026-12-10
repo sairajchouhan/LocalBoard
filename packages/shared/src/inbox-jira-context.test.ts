@@ -72,6 +72,26 @@ describe("inbox-context & inbox-jira-context", () => {
     expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
   });
 
+  test("a mention with no comment text leaves the wording to the sentence that knows where it was", () => {
+    const mention = (message: string, preview: string) =>
+      baseItem({ kind: "mentioned", message, preview, actor: { name: "Sairaj Chouhan" }, time: "2026-12-10T13:20:21Z" });
+    const description = summarizeJiraGroup({
+      item: mention("Sairaj Chouhan mentioned you on a task", ""),
+      notes: [],
+      history: [],
+      issue: { key: "KAN-350", status: "To Do" },
+    });
+    expect(description.summaryLine).toBeUndefined();
+    expect(description.mention?.comment).toBe("");
+    const comment = summarizeJiraGroup({
+      item: mention("Sairaj Chouhan mentioned you in a comment", "look here"),
+      notes: [],
+      history: [],
+      issue: { key: "KAN-349", status: "To Do" },
+    });
+    expect(comment.summaryLine).toBe("Sairaj mentioned you: look here");
+  });
+
   test("names Jira's time tracking fields in the field-change table", () => {
     const history: HistoryEntry[] = [
       {

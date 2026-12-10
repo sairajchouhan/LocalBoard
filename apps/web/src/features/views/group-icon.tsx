@@ -6,6 +6,7 @@ import type { Bucket, Grouping } from "@localboard/shared/view-model";
 export function GroupIcon({ bucket, by }: { bucket: Pick<Bucket, "name" | "status">; by: Grouping }) {
   if (bucket.status) return <StatusIcon status={bucket.status} />;
   if (by === "priority") return <PriorityIcon name={bucket.name} />;
+  if (by === "sprint") return <Icon name="clock" />;
   if (by === "milestone") return <Icon name="milestone" />;
   return <Icon name="layers" />;
 }

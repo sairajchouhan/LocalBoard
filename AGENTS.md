@@ -2,10 +2,10 @@
 
 We are building a fast, Linear-inspired local UI on a Jira Cloud backend: match Linear's speed, keyboard ergonomics, and polish unless the user asks for something different.
 
-- Focused on Kanban boards on Jira Cloud: no sprints, story points, components, or time logging.
+- Supports Kanban and Scrum boards on Jira Cloud. Story points are available for sprint boards. Components and time logging are out of scope.
 - Goal: anyone who uses Jira Cloud can connect their own Jira account and use this app every day instead, with local-first speed.
-- Jira names on the UI: Space = Linear Team, Epic = Linear Project, fix version = Linear Milestone.
-- Out of scope: bulk actions, sprints/cycles, shared views, triage, templates, recurring issues, real-time collaboration, and anything Jira can't store or run.
+- Jira names on the UI: Space = Linear Team, Epic = Linear Project, fix version = Linear Milestone, Sprint = Linear Cycle.
+- Out of scope: bulk actions, shared views, triage, templates, recurring issues, real-time collaboration, and anything Jira can't store or run.
 - Notifications and activity must carry everything the production Jira web app shows, drawn cleanly in Linear's style.
 
 # Reference UI & Verification (Mandatory)

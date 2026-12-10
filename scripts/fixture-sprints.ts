@@ -1,4 +1,4 @@
-import type { Board, Issue } from "@localboard/shared/issue-model";
+import type { Board, Issue, Sprint } from "@localboard/shared/issue-model";
 import { rankFor } from "./fixture-ops";
 
 const sprintField = "customfield_10481";
@@ -15,17 +15,6 @@ export const sprintBoard = {
     { name: "Done", statuses: [{ id: "done", name: "Done", category: "done" }] },
   ],
 } satisfies Board;
-
-type Sprint = {
-  id: number;
-  originBoardId: number;
-  name: string;
-  state: "future" | "active" | "closed";
-  goal?: string;
-  startDate?: string;
-  endDate?: string;
-  completeDate?: string;
-};
 
 type SprintIssue = Issue & { sprintIds: number[] };
 
@@ -192,5 +181,6 @@ export function sprintFixture() {
     }
     return undefined;
   }
-  return { issues, values, route };
+  return { issues, values, route, estimation: { fieldId: pointField, name: "Story Points" },
+    projectIssue: (issue: SprintIssue) => ({ ...issue, estimatesByField: { [pointField]: issue.estimate ?? 0 } }) };
 }

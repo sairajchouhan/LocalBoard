@@ -1,5 +1,5 @@
 import { compareNatural, compareText } from "./compare";
-import { type Board, type Issue, type IssueDraft } from "./issue-model";
+import { type Board, type Issue, type IssueDraft, type Sprint } from "./issue-model";
 
 import { personIssues, type PersonTab } from "./people";
 import { statusById } from "./board-catalog";
@@ -18,7 +18,8 @@ export type Grouping =
   | "label"
   | "parent"
   | "type"
-  | "milestone";
+  | "milestone"
+  | "sprint";
 export type Ordering =
   | "manual"
   | "title"
@@ -45,7 +46,8 @@ export type Property =
   | "type"
   | "milestone"
   | "statusAge"
-  | "pullRequests";
+  | "pullRequests"
+  | "sprint";
 export type Field =
   | "status"
   | "assignee"
@@ -63,6 +65,7 @@ export type Field =
   | "content"
   | "links"
   | "milestone"
+  | "sprint"
   | "watchers"
   | "statusAge"
   | "pullRequests"
@@ -103,7 +106,30 @@ export type Display = {
   properties: Property[];
   openIn: "side" | "page";
 };
-export type Scope = "all" | "active" | "backlog";
+export type Scope = "all" | "active" | "backlog" | "sprints" | `sprint-${number}`;
+export const sprintScope = (id: number): `sprint-${number}` => `sprint-${id}`;
+export const isSprintScope = (value: unknown): value is `sprint-${number}` =>
+  typeof value === "string" && /^sprint-[1-9]\d*$/.test(value);
+export const sprintForScope = (board: Board, scope: Scope) =>
+  isSprintScope(scope) ? board.sprints?.find(({ id }) => sprintScope(id) === scope) : undefined;
+
+export function issueSprint(issue: Pick<Issue, "sprintIds">, catalog: readonly Sprint[] | undefined) {
+  return catalog?.find((sprint) => sprint.state !== "closed" && issue.sprintIds?.includes(sprint.id));
+}
+
+export function boardEstimate(issue: Issue, board: Board): number | undefined {
+  return board.estimation ? issue.estimatesByField?.[board.estimation.fieldId] : undefined;
+}
+
+/** Backlog planning has one ranked section per future sprint and one for unplanned work. */
+export function sprintPreferences(board: Board, prefs: Preferences): Preferences {
+  if (!board.sprints || prefs.scope !== "backlog") return prefs;
+  return {
+    ...prefs,
+    display: { ...prefs.display, layout: "list", columns: "sprint", rows: "none", ordering: "manual",
+      descending: false, completedRecency: false, emptyGroups: true, nested: "none" },
+  };
+}
 /** Group ids per column grouping: the hidden or collapsed groups of each grouping (Linear's `hiddenColumns`), or its
  *  group order (Linear's `columnOrderBoard`). */
 export type GroupIds = Record<string, string[]>;
@@ -127,6 +153,7 @@ export const GROUPINGS: [Grouping, string][] = [
   ["parent", "Parent issue"],
   ["type", "Issue type"],
   ["milestone", "Milestone"],
+  ["sprint", "Sprint"],
 ];
 export const ORDERINGS: [Ordering, string][] = [
   ["manual", "Manual"],
@@ -172,11 +199,13 @@ export const FIELDS: [Field, string][] = [
 ];
 PROPERTIES.push(
   ["milestone", "Milestone"],
+  ["sprint", "Sprint"],
   ["statusAge", "Time in status"],
   ["pullRequests", "Pull requests"],
 );
 FIELDS.push(
   ["milestone", "Milestone"],
+  ["sprint", "Sprint"],
   ["watchers", "Subscribers"],
   ["started", "Started date"],
   ["statusAge", "Time in current status"],
@@ -516,6 +545,8 @@ export function valuesFor(i: Issue, field: Field, issues: Issue[]): string[] {
       return i.due ? [i.due] : [];
     case "milestone":
       return i.milestones?.map((v) => v.id) ?? [];
+    case "sprint":
+      return i.sprintIds?.map(String) ?? [];
     case "watchers":
       return i.watchers?.map((u) => u.id) ?? [];
     case "started":
@@ -748,6 +779,10 @@ function groupValues(
       return i.labels.length
         ? i.labels.map((l) => ({ id: l, name: l }))
         : [{ id: "$none", name: "No labels" }];
+    case "sprint": {
+      const sprint = issueSprint(i, board.sprints) ?? board.sprints?.findLast(({ id }) => i.sprintIds?.includes(id));
+      return [sprint ? { id: String(sprint.id), name: sprint.name } : { id: "$none", name: "No sprint" }];
+    }
     case "milestone":
       return i.milestones?.length
         ? i.milestones.map((m) => ({ id: m.id, name: m.name }))
@@ -813,6 +848,7 @@ export function buckets(
   if (by === "parent")
     for (const b of map.values()) if (b.id !== "$none") b.name = parentName(b.id, resolvedLookup);
   const result = [...map.values()];
+  if (by === "sprint") return orderGroups(result, order);
   if (by === "priority") result.sort((a, b) => priorityRank(a.name) - priorityRank(b.name));
   else if (by !== "category")
     result.sort((a, b) =>
@@ -823,7 +859,7 @@ export function buckets(
 
 /** Linear's `Tat`: groups with a fixed natural order (priority, like its dates and cycles) cannot be custom-ordered, so
  *  Linear shows no Group ordering for them. No grouping has no groups to order. */
-export const canOrderGroups = (by: Grouping) => by !== "none" && by !== "priority";
+export const canOrderGroups = (by: Grouping) => by !== "none" && by !== "priority" && by !== "sprint";
 
 /**
  * Linear's `Nat`: the groups the stored order names take the slots those groups hold in the default order, in the stored
@@ -953,12 +989,23 @@ function matchingIssues(
   const hasFilters = prefs.filters.children.some(isActiveFilterNode);
   const { backlogStatuses, doneStatuses } = boardIndex(board);
   const scope = prefs.scope;
+  const scrum = board.sprints !== undefined;
+  const scopedSprint = sprintForScope(board, scope);
+  const sprintStates = scrum ? new Map(board.sprints?.map(({ id, state }) => [id, state])) : undefined;
   const mineFn = typeof mine === "function" ? mine : null;
   const out: Issue[] = [];
   for (let idx = 0; idx < all.length; idx++) {
     const i = all[idx]!;
     if (acrossBoards ? i.boards.length === 0 : !onBoard(i, board.id)) continue;
-    if (scope === "backlog") {
+    if (isSprintScope(scope)) {
+      if (!scopedSprint || !i.sprintIds?.includes(scopedSprint.id)) continue;
+    } else if (scope === "sprints") {
+      continue;
+    } else if (scrum && scope !== "all") {
+      const states = i.sprintIds?.map((id) => sprintStates?.get(id)) ?? [];
+      if (scope === "active" && !states.includes("active")) continue;
+      if (scope === "backlog" && (states.includes("active") || (!states.includes("future") && doneStatuses.has(i.status)))) continue;
+    } else if (scope === "backlog") {
       if (!backlogStatuses.has(i.status)) continue;
     } else if (scope === "active") {
       if (backlogStatuses.has(i.status) || doneStatuses.has(i.status)) continue;
@@ -1039,7 +1086,7 @@ function sortIssues(items: Issue[], board: Board, d: Display): Issue[] {
 
 /** Whether a status column can hold issues in this tab: Active never lists Backlog or Done columns, even as hidden. */
 export function columnInScope(column: Board["columns"][number] | undefined, scope: Scope): boolean {
-  if (!column || scope === "all") return true;
+  if (!column || (scope !== "active" && scope !== "backlog")) return true;
   const backlog =
     /backlog/i.test(column.name) ||
     (!!column.statuses.length && column.statuses.every((s) => /backlog/i.test(s.name)));
@@ -1107,9 +1154,19 @@ export function boardColumns(
   universe: Issue[],
 ): Bucket[] {
   const d = prefs.display;
+  if (board.sprints && prefs.scope === "backlog") {
+    const future = board.sprints.filter(({ state }) => state === "future");
+    const byId = new Map(future.map((sprint) => [sprint.id, { id: String(sprint.id), name: sprint.name, issues: [] as Issue[] }]));
+    const backlog = { id: "$none", name: "Backlog", issues: [] as Issue[] };
+    for (const issue of visible) {
+      const section = issue.sprintIds?.map((id) => byId.get(id)).find(Boolean);
+      (section ?? backlog).issues.push(issue);
+    }
+    return [...byId.values(), backlog];
+  }
   return buckets(visible, d.columns, board, universe, canOrderGroups(d.columns) ? prefs.order[d.columns] : []).filter(
     (c) =>
-      d.columns !== "status" ||
+      d.columns !== "status" || board.sprints !== undefined ||
       columnInScope(
         board.columns.find((x) => x.name === c.id),
         prefs.scope,
@@ -1236,7 +1293,7 @@ export function boardView(state: OrderState, me: string): BoardView | undefined 
   if (!current) return undefined;
   const board = personal ? myIssuesBoard(state.boards, current) : current;
   const rawPrefs = state.effectiveViewPreferences ?? state.preferences[personal ? 0 : board.id] ?? noPreferences,
-    prefs = personal && rawPrefs.scope !== "all" ? { ...rawPrefs, scope: "all" as const } : rawPrefs,
+    prefs = personal && rawPrefs.scope !== "all" ? { ...rawPrefs, scope: "all" as const } : sprintPreferences(board, rawPrefs),
     mine = state.mine,
     who = personal ? personIssues(state.person ?? me, state.personTab ?? "assigned", me) : mine,
     inputs = [state.issues, board, prefs, mine, state.query, me, state.person, state.personTab];
@@ -1298,6 +1355,7 @@ export function draftForGroup(
       return { parent: id === "$none" ? undefined : id };
     case "type":
       return { type: id === "$none" ? undefined : id };
+    case "sprint":
     case "none":
       return {};
   }

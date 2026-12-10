@@ -311,7 +311,7 @@ function DisplayOptions({
         <SelectRow
           label={isBoard ? "Columns" : "Grouping"}
           value={d.columns}
-          options={groupingOptions(d.layout)}
+          options={groupingOptions(d.layout, !!board.sprints)}
           onChange={(v) => patch({ columns: v as Display["columns"] })}
           labelTip={shortcutTitle(GROUPING_ACTION.name, hotkeyOf("grouping"))}
         >
@@ -325,7 +325,7 @@ function DisplayOptions({
         <SelectRow
           label={isBoard ? "Rows" : "Sub-grouping"}
           value={d.rows}
-          options={GROUPINGS.filter(([v]) => v === "none" || v !== d.columns)}
+          options={GROUPINGS.filter(([v]) => (v !== "sprint" || !!board.sprints) && (v === "none" || v !== d.columns))}
           onChange={(v) => patch({ rows: v as Display["rows"] })}
         />
         <SelectRow
@@ -375,7 +375,7 @@ function DisplayOptions({
           onChange={() => patch({ emptyGroups: !d.emptyGroups })}
         />
         <DisplayProperties
-          properties={PROPERTIES}
+          properties={PROPERTIES.filter(([id]) => id !== "sprint" || !!board.sprints)}
           shown={d.properties}
           onChange={(properties) => patch({ properties })}
         />

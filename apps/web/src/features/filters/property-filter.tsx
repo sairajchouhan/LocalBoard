@@ -44,6 +44,7 @@ const NONE: Partial<Record<Field, [string, string]>> = {
   watchers: ["No subscribers", "No assignee"],
   projectLead: ["No epic lead", "No assignee"],
   milestone: ["No milestone", ""],
+  sprint: ["No sprint", ""],
   labels: ["No labels", "Labels"],
   priority: ["No priority", "priority"],
   project: ["No epic", "Epic"],
@@ -101,6 +102,7 @@ export function filterChoices(
       none[1] === "priority" ? <PriorityIcon /> : none[1] && <FilterIcon name={none[1]} />,
     );
   if (PEOPLE.includes(field)) add("$me", "Current user", <FilterIcon name="Current user" />);
+  if (field === "sprint") for (const sprint of board.sprints ?? []) add(String(sprint.id), sprint.name);
   if (field === "status")
     statuses(board).forEach((s) => add(s.id, s.name, <StatusIcon status={s} />));
   if (field === "relations")

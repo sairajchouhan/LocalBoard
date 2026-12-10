@@ -1,3 +1,4 @@
+import { sprintScope, type Scope } from "@localboard/shared/view-model";
 import { isSidebarNarrow } from "./sidebar-layout";
 import { spaceAtSlot } from "./sidebar-order";
 import { newSubIssueDraft } from "../issue/sub-issue-draft";
@@ -505,6 +506,18 @@ export const shortcuts: Shortcut[] = [
     hotkey: ["G", "A"],
     run: () => scope("active"),
   },
+  ...([
+    ["sprints", "Go to sprints", "C", () => "sprints"],
+    ["sprint-current", "Go to current sprint", "V", () => "active"],
+    ["sprint-upcoming", "Go to upcoming sprint", "W", () => {
+      const sprint = get().boards.find(({ id }) => id === get().board)?.sprints?.find(({ state }) => state === "future");
+      return sprint ? sprintScope(sprint.id) : "sprints";
+    }],
+  ] satisfies [string, string, HotkeyChord, () => Scope][]).map(([id, name, key, next]): Shortcut => ({
+    id, name, group: "Navigation", hotkey: ["G", key],
+    when: (s) => !!s.boards.find(({ id }) => id === s.board)?.sprints,
+    run: () => navigate({ board: get().board, scope: next(), selected: null, panel: false }),
+  })),
   {
     id: "backlog",
     name: "Go to backlog",

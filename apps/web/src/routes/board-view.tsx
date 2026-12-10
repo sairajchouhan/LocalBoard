@@ -47,6 +47,10 @@ import { appURL } from "../features/issue/issue-urls";
 import {
   myIssuesBoard,
   boardColumns,
+  boardEstimate,
+  issueSprint,
+  sprintForScope,
+  sprintPreferences,
   draftForGroup,
   drawnGroups,
   groupLayout,
@@ -73,6 +77,7 @@ import { Text } from "../components/text";
 import { EntityIdentifier } from "../components/entity-identifier";
 import { dropAll, dropPlan } from "./board-drop";
 import "./board-column.css";
+import { SprintCatalog, SprintDates, SprintSummary } from "../features/sprints/sprint-view";
 import { onBoard } from "@localboard/shared/board-membership";
 import { issueKeyURL } from "../features/issue/issue-urls";
 /** How long the j/k selection rests before its details and its neighbours' load: stepping through cards fires no reads. */
@@ -142,6 +147,8 @@ function sameCardFields(a: Issue, b: Issue): boolean {
     a.assignee === b.assignee &&
     a.labels === b.labels &&
     a.milestones === b.milestones &&
+    a.sprintIds === b.sprintIds &&
+    a.estimatesByField === b.estimatesByField &&
     a.links === b.links &&
     a.remoteLinks === b.remoteLinks &&
     a.linkTitles === b.linkTitles &&
@@ -237,7 +244,8 @@ export const BoardView = memo(function BoardView({
   );
   const liveQuery = useStore((s) => s.query);
   const showDetails = useStore((s) => s.details && !s.panel);
-  const livePrefs = useEffectiveSettings(liveBoard.id);
+  const settings = useEffectiveSettings(liveBoard.id);
+  const livePrefs = useMemo(() => sprintPreferences(liveBoard, settings), [liveBoard, settings]);
   const liveOptions = useStore((s) => s.options);
   const { issues, board, prefs, who, mine, query, personal, activeView, overlay, options } = useShownInputs(shown, {
     issues: liveIssues,
@@ -251,6 +259,9 @@ export const BoardView = memo(function BoardView({
     overlay: liveOverlay,
     options: liveOptions,
   });
+  const selectedSprint = sprintForScope(board, prefs.scope);
+  const activeSprints = board.sprints?.filter(({ state }) => state === "active") ?? [];
+  const sprintBacklog = !!board.sprints && prefs.scope === "backlog";
   const detailView = draft && editedView ? { ...editedView, ...draft, id: editedView.id } : activeView;
   const d = prefs.display;
   const [hiddenOpen, setHiddenOpen] = useState(true);
@@ -326,7 +337,7 @@ export const BoardView = memo(function BoardView({
   const displayHidden = useMemo(() => hiddenByDisplay(selection.eligible, groups.show), [selection, groups]);
   const page: ResultPage = activeView ? "view" : personal ? "person" : "tab";
   const result = resultFeedback(visible.length, feedback.baseline, page, feedback.temporary, displayHidden);
-  const zeroState = !!result && result.kind !== "partial";
+  const zeroState = !sprintBacklog && !!result && result.kind !== "partial";
   const { hidden, hiddenIds, show } = useMemo(() => drawnGroups(layout, zeroState), [layout, zeroState]);
   const { colMetas, rowMetas, cellKeys, listGroups } = useMemo(() => {
     const nextColMeta = new Map<string, GroupMeta>();
@@ -494,7 +505,9 @@ export const BoardView = memo(function BoardView({
   // One feedback, placed by layout: the zero state above the groups, else the list's last row or the board's footer.
   const empty = personal
     ? <PersonEmptyState tab={personTab} person={person} />
-    : <ScopeEmptyState scope={prefs.scope} />;
+    : board.sprints && (prefs.scope === "active" || selectedSprint)
+      ? <p className="p-8 text-center text-sm text-fg-3">{selectedSprint || activeSprints.length ? "No issues in this sprint." : "No active sprints."}</p>
+      : <ScopeEmptyState scope={prefs.scope} />;
   const results = <ResultsFeedback feedback={result} empty={empty} clear={clearAll} layout={d.layout} />;
   const shownVersionRef = useRef(0);
   const wasShownRef = useRef(shown);
@@ -503,10 +516,19 @@ export const BoardView = memo(function BoardView({
   const shownVersion = shownVersionRef.current;
   const boardScroller = useRef<HTMLDivElement>(null);
   useDragAutoScroll(boardScroller);
+  if (board.sprints && prefs.scope === "sprints")
+    return <div className={shown ? "flex min-w-0 flex-1" : "hidden"}><SprintCatalog board={board} issues={universe} /></div>;
   return (
     <div className={`${shown ? "flex" : "hidden"} min-w-0 min-h-0 flex-1`}>
       <div className="relative flex min-w-0 min-h-0 flex-1 flex-col" data-layout={d.layout}>
-        {!visible.length && results}
+        {(selectedSprint || (prefs.scope === "active" && activeSprints.length > 0)) && (
+          <div className="flex shrink-0 flex-wrap gap-2 border-t border-line p-2">
+            {(selectedSprint ? [selectedSprint] : activeSprints).map((sprint) => (
+              <SprintSummary key={sprint.id} board={board} sprint={sprint} issues={universe} clickable={!selectedSprint} />
+            ))}
+          </div>
+        )}
+        {!visible.length && !sprintBacklog && results}
         {d.layout === "list" ? (
           <div ref={boardScroller} data-scroll-restoration-id={`board-${board.id}`} className="ui-scroll-stable flex-1 overflow-auto pb-2">
             {/* Groups stack with no margin between them (BJ-241). Linear's list header (36px), group or sub-group, keeps 2px below
@@ -522,6 +544,7 @@ export const BoardView = memo(function BoardView({
                   sections={sections}
                   display={d}
                   milestone={milestones?.get(c.id)}
+                  sprintMeta={sprintBacklog && c.id !== "$none" ? <BacklogSprintMeta board={board} id={c.id} issues={c.issues} /> : undefined}
                   collapsed={collapsed.includes(c.id)}
                   selected={sections.some((sec) => holding(sec.rows, keyedRowKey, selected)) ? selected : null}
                   shown={active ? shownVersion : false}
@@ -779,6 +802,7 @@ const ListGroup = memo(function ListGroup({
   sections,
   display: d,
   milestone,
+  sprintMeta,
   collapsed,
   selected,
   shown,
@@ -789,6 +813,7 @@ const ListGroup = memo(function ListGroup({
   sections: readonly KeyedListSection[];
   display: Display;
   milestone?: MilestoneSummary;
+  sprintMeta?: ReactNode;
   collapsed: boolean;
   selected: string | null;
   /** The board shows: each list measures its window again as it does (a version number that bumps on false -> true). */
@@ -807,6 +832,7 @@ const ListGroup = memo(function ListGroup({
         }}
         display={d}
         milestone={milestone}
+        sprintMeta={sprintMeta}
         collapsed={collapsed}
         toggle={() => actions.collapse(c.id)}
         toggleAll={() => actions.collapseAll(c.id)}
@@ -856,12 +882,14 @@ function GroupHeading({
   hide,
   create,
   milestone,
+  sprintMeta,
   bucketIssues,
 }: {
   bucket: GroupMeta;
   count: number;
   display: Display;
   milestone?: MilestoneSummary;
+  sprintMeta?: ReactNode;
   onDropIssues: (keys: string[]) => void;
   collapsed: boolean;
   toggle: () => void;
@@ -898,12 +926,26 @@ function GroupHeading({
           <span>{bucket.name}</span>
           <span className="text-fg-3">{count}</span>
           {milestone && <MilestoneSummaryText summary={milestone} />}
+          {sprintMeta}
         </button>
         <IconButton label={`New issue in ${bucket.name}`} variant="muted" size="small" onClick={create}>
           <Icon name="plus" />
         </IconButton>
       </GroupDrop>
     </ContextMenu>
+  );
+}
+
+function BacklogSprintMeta({ board, id, issues }: { board: Board; id: string; issues: Issue[] }) {
+  const sprint = board.sprints?.find((sprint) => String(sprint.id) === id);
+  if (!sprint) return null;
+  const points = issues.reduce((sum, issue) => sum + (boardEstimate(issue, board) ?? 0), 0);
+  return (
+    <span className="flex min-w-0 items-center gap-3 text-fg-3">
+      <SprintDates sprint={sprint} />
+      {board.estimation && <span>{points} {board.estimation.name.toLowerCase()}</span>}
+      {sprint.goal && <span className="truncate" title={sprint.goal}>{sprint.goal}</span>}
+    </span>
   );
 }
 
@@ -1300,6 +1342,9 @@ function MilestoneBadge({ issue, milestone }: { issue: Issue; milestone: { id: s
 function IssueProperties({ issue, display: d, labels }: { issue: Issue; display: Display; labels: number }) {
   const show = (p: Property) => d.properties.includes(p);
   const clock = useStore((s) => (d.properties.includes("statusAge") ? s.clock : 0));
+  const board = useStore((s) => s.boards.find((board) => board.id === s.board));
+  const sprint = show("sprint") ? issueSprint(issue, board?.sprints) : undefined;
+  const points = board?.sprints ? boardEstimate(issue, board) : undefined;
   return (
     <>
       {show("statusAge") && issue.statusSince && (
@@ -1330,6 +1375,8 @@ function IssueProperties({ issue, display: d, labels }: { issue: Issue; display:
       {show("project") && <ProjectBadge issue={issue} />}
       {show("milestone") &&
         issue.milestones?.map((v) => <MilestoneBadge key={v.id} issue={issue} milestone={v} />)}
+      {sprint && <Badge><Badge.Text>{sprint.name}</Badge.Text></Badge>}
+      {points !== undefined && <Badge title={`${points} ${board?.estimation?.name.toLowerCase()}`}><Badge.Text>{points} pts</Badge.Text></Badge>}
       {show("labels") && <IssueLabels issue={issue} max={labels} />}
       {show("pullRequests") && hasPullRequests(issue) && <PullRequestBadge issue={issue} layout={d.layout} />}
       {show("links") && <LinkBadges issue={issue} />}

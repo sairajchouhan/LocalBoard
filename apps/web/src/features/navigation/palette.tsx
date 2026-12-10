@@ -281,7 +281,7 @@ function openChoice({ destination: to, favorite }: NavigationChoice) {
 function viewChoiceRows(kind: "grouping" | "ordering", display: Display): Cmd[] {
   const board = get().board;
   const apply = (patch: Partial<Display>) => timed("display", () => setDisplay(board, patch));
-  return (kind === "grouping" ? groupingChoices(display, apply) : orderingChoices(display, boardHasEstimates(board), apply)).map((choice) => ({
+  return (kind === "grouping" ? groupingChoices(display, apply, !!get().boards.find(({ id }) => id === board)?.sprints) : orderingChoices(display, boardHasEstimates(board), apply)).map((choice) => ({
     id: `${kind}:${choice.name}`,
     name: choice.name,
     keywords: choice.keywords,

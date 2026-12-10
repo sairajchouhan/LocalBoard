@@ -586,7 +586,7 @@ const listed = () =>
   [
     ...(searchCorpus?.values() ?? (vbBoard > 0 ? vbIssues() : issues)),
     ...createdIssues.values(),
-    ...(scrum?.issues.values() ?? []),
+    ...(scrum ? [...scrum.issues.values()].map(scrum.projectIssue) : []),
     ...bulkIssues(),
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
     ...(sharedBoards ? [{ ...issues[3]!, key: "SQUAD-1", boards: [2], summary: "Squad only issue" }] : []),
@@ -1952,7 +1952,7 @@ async function handle(req: Request) {
           ? [activeBoard(), { ...activeBoard(), id: 2, name: "Squad board" }]
           : bulk || added || searchCorpus
             ? [activeBoard(), { ...activeBoard(), id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
-            : [activeBoard(), ...(scrum ? [sprintBoard] : [])];
+            : [activeBoard(), ...(scrum ? [{ ...sprintBoard, sprints: scrum.values(), estimation: scrum.estimation }] : [])];
   else if (path === "/api/issues")
     body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
   else if (path === "/api/search-text")

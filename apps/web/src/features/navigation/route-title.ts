@@ -8,15 +8,17 @@
 import type { Board, Issue } from "@localboard/shared/issue-model";
 import { PERSON_TABS, type PersonTab } from "@localboard/shared/people";
 import type { SavedView, ViewDraft } from "@localboard/shared/saved-view-model";
-import type { Scope } from "@localboard/shared/view-model";
+import { isSprintScope, sprintScope, type Scope } from "@localboard/shared/view-model";
 import type { ListPlace, Place } from "./navigation";
 
 /** Linear's breadcrumb separator in titles (`${team.name} › ${page}`). */
 const SEP = " › ";
 /** A team's issues page title (startup-root `L1`). */
-const SCOPE_TITLE: Record<Scope, string> = { active: "Active issues", backlog: "Backlog", all: "All issues" };
-/** The same pages as an issue's origin (startup-root `Xpi`, read by `titlePrefix`). */
-const SCOPE_ORIGIN: Record<Scope, string> = { active: "Active", backlog: "Backlog", all: "All issues" };
+function scopeTitle(scope: Scope, board?: Pick<Board, "sprints">, short = false) {
+  if (isSprintScope(scope)) return board?.sprints?.find(({ id }) => sprintScope(id) === scope)?.name ?? "Sprint";
+  if (scope === "active") return board?.sprints ? "Active sprints" : short ? "Active" : "Active issues";
+  return { all: "All issues", backlog: "Backlog", sprints: "Sprints" }[scope];
+}
 /** My issues tab names (startup-entry `Hbe`, the same words as our tabs). */
 const tabLabel = (tab: PersonTab) => PERSON_TABS.find(([t]) => t === tab)![1];
 /** A document without a title (startup-entry `defaultDocumentTitle`). */
@@ -27,7 +29,7 @@ export const ERROR_TITLE = "Error";
 
 /** What a title reads from the mirror. */
 export type TitleData = {
-  boards: readonly Pick<Board, "id" | "name">[];
+  boards: readonly Pick<Board, "id" | "name" | "sprints">[];
   savedViews: readonly Pick<SavedView, "id" | "name" | "kind" | "board">[];
   issues: ReadonlyMap<string, Pick<Issue, "key" | "summary" | "resources">>;
   /** The view being drafted on `/view/new` (a board tab or a workspace view). */
@@ -66,8 +68,8 @@ function listTitle(place: ListPlace, d: TitleData): string | undefined {
   switch (place.to) {
     // `/:orgKey/team/:teamKey/all|active|backlog`: `${team.name} › All issues`.
     case "board": {
-      const name = boardName(place.board);
-      return name === undefined ? undefined : `${name}${SEP}${SCOPE_TITLE[place.scope]}`;
+      const board = d.boards.find(({ id }) => id === place.board);
+      return board && `${board.name}${SEP}${scopeTitle(place.scope, board)}`;
     }
     // A board tab is a team view (`/:orgKey/team/:teamKey/view/:id`, `${team.name} › ${view.name}`); a custom view is a
     // workspace view (`/:orgKey/view/:id`, its name).
@@ -102,7 +104,7 @@ function listTitle(place: ListPlace, d: TitleData): string | undefined {
 function originOf(over: ListPlace, d: TitleData): string | undefined {
   switch (over.to) {
     case "board":
-      return SCOPE_ORIGIN[over.scope];
+      return scopeTitle(over.scope, d.boards.find(({ id }) => id === over.board), true);
     case "view":
       return d.savedViews.find((v) => v.id === over.id)?.name;
     case "person":

@@ -25,7 +25,7 @@ import { inboxShown, type ListPlace, type Place } from "../features/navigation/n
 import type { Trail } from "../features/navigation/issue-trail";
 import { isPersonTab, type PersonTab } from "@localboard/shared/people";
 import { viewPath, type SavedView } from "@localboard/shared/saved-view-model";
-import type { Scope } from "@localboard/shared/view-model";
+import { isSprintScope, type Scope } from "@localboard/shared/view-model";
 import { AppLoading, EmptyState, LoadingState } from "../components/empty-state";
 import { NotFoundMessage } from "../components/not-found";
 import { Button } from "../components/button";
@@ -72,8 +72,8 @@ export type RouteContext = {
   homePlace?: () => ListPlace;
 };
 
-const SCOPES = ["all", "active", "backlog"] as const;
-const isScope = (s: unknown): s is Scope => SCOPES.includes(s as Scope);
+const SCOPES = ["all", "active", "backlog", "sprints"] as const;
+const isScope = (s: unknown): s is Scope => SCOPES.some((scope) => s === scope) || isSprintScope(s);
 /** Plain `?a=b` search params, never JSON-quoted, so addresses stay readable and old links parse as they did. */
 const parseSearch = (search: string) => Object.fromEntries(new URLSearchParams(search));
 const stringifySearch = (search: Record<string, unknown>) => {

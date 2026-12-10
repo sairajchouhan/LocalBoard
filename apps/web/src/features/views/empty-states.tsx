@@ -47,8 +47,8 @@ function ViewEmptyState({ icon, title, paragraphs, children }: { icon: ReactNode
   </div>;
 }
 
-/** A board tab's copy, Linear's with "space" for team and no Cycles (the work Jira is Kanban). */
-const SCOPE_COPY: Record<Scope, { title: string; paragraphs: string[]; icon: () => ReactNode }> = {
+/** Empty issue views use Jira’s space terminology. */
+const SCOPE_COPY: Record<"all" | "active" | "backlog", { title: string; paragraphs: string[]; icon: () => ReactNode }> = {
   all: {
     title: "All issues",
     paragraphs: ["All issues is the place where you can see all your space’s work in one view. Once you have created issues for this space, they will show up here."],
@@ -71,7 +71,7 @@ const SCOPE_COPY: Record<Scope, { title: string; paragraphs: string[]; icon: () 
 
 /** A board tab with no issue: its ViewEmptyState. */
 export function ScopeEmptyState({ scope }: { scope: Scope }) {
-  const { title, paragraphs, icon: TabIcon } = SCOPE_COPY[scope];
+  const { title, paragraphs, icon: TabIcon } = SCOPE_COPY[scope === "active" || scope === "backlog" ? scope : "all"];
   return <ViewEmptyState icon={<TabIcon />} title={title} paragraphs={paragraphs}><CreateIssueButton /></ViewEmptyState>;
 }
 

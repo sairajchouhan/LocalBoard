@@ -1,5 +1,7 @@
 import { Sortable } from "../../components/sortable";
 import { useSidebarOrder } from "./sidebar-order";
+import { isSprintScope, sprintScope, type Scope } from "@localboard/shared/view-model";
+import { AppLink } from "./app-link";
 import { type Board } from "@localboard/shared/issue-model";
 import { BoardBreadcrumbs, PageHeader } from "./breadcrumbs";
 import { SidebarLink, SidebarViewLink, sidebarRowClass, sidebarTip } from "./sidebar-link";
@@ -795,7 +797,8 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const entries = () => boardEntries(board, hotkeyOf("copy-url"));
   return (
-    <div className="sidebar-row" data-menu-open={anchor ? "" : undefined}>
+    <div>
+      <div className="sidebar-row" data-menu-open={anchor ? "" : undefined}>
       <ContextMenu label="Board options" entries={entries}>
         <SidebarLink
           row={{ place: { to: "board", board: board.id } }}
@@ -820,6 +823,32 @@ function SpaceRow({ board, index }: { board: Board; index: number }) {
         <Icon name="dots" />
       </IconButton>
       {anchor && <ActionMenu label="Board options" anchor={anchor} entries={entries()} close={() => setAnchor(null)} />}
+      </div>
+      {board.sprints && <SprintSidebar board={board} />}
+    </div>
+  );
+}
+
+function SprintSidebar({ board }: { board: Board }) {
+  const current = useStore((s) => s.board === board.id && !s.activeViewId && !s.inbox && !s.epics && !s.mine ? s.preferences[board.id]?.scope : undefined);
+  const upcoming = board.sprints?.find(({ state }) => state === "future");
+  const next = upcoming ? sprintScope(upcoming.id) : "sprints";
+  const links: [Scope, string, string][] = [
+    ["sprints", "Sprints", "sprints"],
+    ["active", "Current sprints", "sprint-current"],
+    [next, "Upcoming sprint", "sprint-upcoming"],
+  ];
+  return (
+    <div className="ml-4 flex flex-col">
+      {links.map(([scope, label, shortcut], i) => (
+        <AppLink key={shortcut} to={{ board: board.id, scope, selected: null, panel: false, favorite: null }}
+          aria-current={current === scope && (i !== 2 || scope !== "sprints") ? "page" : undefined}
+          className={sidebarRowClass(current === scope && (i !== 2 || scope !== "sprints"), i === 0 ? "" : "ml-4")}
+          {...sidebarTip(label, hotkeyOf(shortcut))}>
+          {i === 0 && <Icon name="clock" />}
+          {label}
+        </AppLink>
+      ))}
     </div>
   );
 }
@@ -926,6 +955,8 @@ export const BoardHeader = memo(function BoardHeader() {
   const boardSync = useStore((s) => (board ? s.syncingBoards[board.id] : undefined));
   const personal = useStore(isMyIssues);
   const personTab = useStore((s) => s.personTab);
+  const tabs: Scope[] = ["active", "backlog", "all"];
+  if (board?.sprints) tabs.push("sprints");
   return (
     <header className="shrink-0">
       <PageHeader className="relative justify-between">
@@ -981,13 +1012,13 @@ export const BoardHeader = memo(function BoardHeader() {
             {name}
           </ViewTab>
         ))}
-        {!custom && !personal && (["active", "backlog", "all"] as const).map((scope) => (
+        {!custom && !personal && tabs.map((scope) => (
           <ViewTab
             key={scope}
-            on={!activeView && !draft && prefs.scope === scope}
+            on={!activeView && !draft && (prefs.scope === scope || (scope === "sprints" && isSprintScope(prefs.scope)))}
             onClick={() => navigate({ board: board!.id, selected: null, panel: false, scope })}
           >
-            {scope === "active" ? "Active" : scope === "backlog" ? "Backlog" : "All issues"}
+            {scope === "active" ? (board?.sprints ? "Active sprints" : "Active") : scope === "backlog" ? "Backlog" : scope === "sprints" ? "Sprints" : "All issues"}
           </ViewTab>
         ))}
         {!custom && !personal && savedViews.filter(v => v.board === board!.id && v.kind === "tab").map(view => <ViewContextMenu key={view.id} view={view}><ViewTab on={activeView?.id === view.id || draft?.id === view.id} onClick={() => openSavedView(view)}>{view.name}</ViewTab></ViewContextMenu>)}

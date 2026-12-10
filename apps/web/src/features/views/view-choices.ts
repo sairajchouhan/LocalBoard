@@ -9,7 +9,7 @@ import { GROUPINGS, ORDERINGS, type Display } from "@localboard/shared/view-mode
  */
 
 /** A board always groups its columns, so its grouping has no "No grouping". */
-export const groupingOptions = (layout: Display["layout"]) => GROUPINGS.filter(([value]) => layout !== "board" || value !== "none");
+export const groupingOptions = (layout: Display["layout"], sprints = false) => GROUPINGS.filter(([value]) => (layout !== "board" || value !== "none") && (value !== "sprint" || sprints));
 
 /** A board's choices among `options` (orderings, filter fields): Estimate only where its issues have estimates (Linear's
  *  `estimationEnabled`, BJ-334). A choice already set to it keeps it, so its select still names it. */
@@ -24,8 +24,8 @@ export const GROUPING_ACTION = { name: "Change grouping", parent: "Change groupi
 export const ORDERING_ACTION = { name: "View ordering…", parent: "View ordering", keywords: ["order", "ordering"], hoistFrom: 5 } as const;
 
 /** useRegisterToggleSelectActionFactory `o`: one sub-action per grouping option, named by its label, the current one selected. */
-export function groupingChoices(d: Display, apply: (patch: Partial<Display>) => void): ActionEntry[] {
-  return groupingOptions(d.layout).map(([value, label]) => ({
+export function groupingChoices(d: Display, apply: (patch: Partial<Display>) => void, sprints = false): ActionEntry[] {
+  return groupingOptions(d.layout, sprints).map(([value, label]) => ({
     name: label,
     selected: d.columns === value,
     run: () => apply({ columns: value }),

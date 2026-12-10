@@ -528,6 +528,10 @@ function ProjectProperty({ issue }: { issue: Issue }) {
 }
 function Properties({ issue }: { issue: Issue }) {
   const status = statusOf(issue);
+  const sprintBoard = useStore((s) => s.boards.find((board) => board.id === s.board && board.sprints && issue.boards.includes(board.id))
+    ?? s.boards.find((board) => board.sprints && issue.boards.includes(board.id)));
+  const sprintHistory = sprintBoard?.sprints?.filter(({ id }) => issue.sprintIds?.includes(id)) ?? [];
+  const openSprint = sprintHistory.find(({ state }) => state !== "closed");
   return (
     <div data-properties className="text-[13px] font-medium">
       {/* Linear's sidebar opens with its pull requests (`q_` → "Diffs", `Cg`), above Properties. */}
@@ -616,6 +620,16 @@ function Properties({ issue }: { issue: Issue }) {
           </PropertyPill>
         )}
       </IssueDetailsSection>
+      {sprintBoard && (
+        <IssueDetailsSection name="Sprint">
+          <PropertyPill id="prop-sprint" icon={<Icon name="clock" />}>{openSprint?.name ?? "No sprint"}</PropertyPill>
+          {sprintHistory.filter(({ state }) => state === "closed").map((sprint) => (
+            <PropertyPill key={sprint.id} id={`prop-sprint-${sprint.id}`} title="Closed sprint" icon={<Icon name="clock" />}>
+              {sprint.name}
+            </PropertyPill>
+          ))}
+        </IssueDetailsSection>
+      )}
       <IssueDetailsSection name="Epic">
         <ProjectProperty issue={issue} />
         {issue.milestones?.length ? (

@@ -119,8 +119,10 @@ export default function FilterMenu({
   onAdvanced: () => void;
 }) {
   const estimates = useBoardHasEstimates(board.id);
+  const categories = estimates ? CATEGORIES : WITHOUT_ESTIMATES;
+  const entries: Entry[] = board.sprints ? [...categories, { name: "Sprint", field: "sprint", icon: "clock" }] : categories;
   return (
-    <FilterLevel board={board} entries={estimates ? CATEGORIES : WITHOUT_ESTIMATES} footer={footer} side={side} openedBy={openedBy} onAdvanced={onAdvanced} />
+    <FilterLevel board={board} entries={entries} footer={footer} side={side} openedBy={openedBy} onAdvanced={onAdvanced} />
   );
 }
 

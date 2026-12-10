@@ -342,7 +342,7 @@ export function groupSummary(item: Pick<InboxItem, "count" | "others">): string 
 export const statusChangedBy = (who: string) => `Status updated by ${who}`;
 
 /** A notification's sentence: Linear's words (its notification presenters, 2026-11-08), carrying everything Jira's sentence
- *  says: the issue type ("assigned the story to you"), both statuses of a change, and where a mention is. */
+ *  says: the issue type ("assigned the story to you"), where a mention is, and whether a comment answers another one. */
 export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status"> & { replied?: boolean }): string {
   const who = note.actor?.name ?? "Someone",
     preview = note.preview ? `: ${note.preview}` : "",

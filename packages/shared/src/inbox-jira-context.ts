@@ -12,7 +12,7 @@ import {
   type JiraMilestone,
   type StateBadge,
 } from "./inbox-context";
-import { statusChange, type InboxItem, type InboxNote } from "./inbox-model";
+import { statusChange, statusChangedBy, type InboxItem, type InboxNote } from "./inbox-model";
 import { jiraFieldName } from "./jira-field-names";
 import type { HistoryEntry } from "./jira-history";
 
@@ -339,10 +339,10 @@ export function summarizeJiraGroup(input: SummarizeJiraInput): JiraContext {
     summaryLine = `${firstName(item.actor?.name)} added ${keys}`;
     stateBadge = currentStatus ? { label: currentStatus, tone: settled ? "ok" : "muted" } : undefined;
   } else if (netStatusDelta) {
-    const who = firstName(newestStatus?.actor?.name ?? item.actor?.name);
+    const actor = newestStatus?.actor?.name ?? item.actor?.name ?? "Someone";
     const prTail = mergedPr ? ` · PR ${mergedPr.number} merged` : "";
     const fileTail = !prTail && attachmentsAdded > 0 ? ` · +${attachmentsAdded} file${attachmentsAdded === 1 ? "" : "s"}` : "";
-    summaryLine = `${who} → ${netStatusDelta.to}${prTail}${fileTail}`;
+    summaryLine = `${statusChangedBy(actor)}${prTail}${fileTail}`;
     stateBadge = settled
       ? { label: hasMergedPr ? `${currentStatus} · PR merged` : currentStatus, tone: "ok" }
       : currentStatus

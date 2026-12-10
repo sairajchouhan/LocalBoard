@@ -335,6 +335,10 @@ export function groupSummary(item: Pick<InboxItem, "count" | "others">): string 
   return `+${n} update${n === 1 ? "" : "s"}${first ? ` from ${first.name}${more.length ? " and others" : ""}` : ""}`;
 }
 
+/** A status change's sentence, as Linear's status notification reads (`IssueStatusChangedAllNotificationPresenter`): it names
+ *  the actor, not the new status; the row's status icon and hover title carry the move. */
+export const statusChangedBy = (who: string) => `Status updated by ${who}`;
+
 /** A notification's sentence: Linear's words (its notification presenters, 2026-11-08), carrying everything Jira's sentence
  *  says: the issue type ("assigned the story to you"), both statuses of a change, and where a mention is. */
 export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "preview" | "status">): string {
@@ -355,11 +359,8 @@ export function describe(note: Pick<InboxNote, "actor" | "kind" | "message" | "p
       return `${who} ${/\breplied\b/i.test(note.message) ? "replied" : "commented"}${preview}`;
     case "reaction":
       return `${who} reacted to${preview || " your comment"}`;
-    case "status": {
-      const to = statusChange(note)?.to ?? note.status;
-      // Jira collapses custom statuses into three broad icon categories, so the row names the new status up front where it never truncates.
-      return to ? `Moved to ${to} by ${who}` : `Status updated by ${who}`;
-    }
+    case "status":
+      return statusChangedBy(who);
     case "created":
       return `${who} created a new ${type || "issue"}`;
     default:

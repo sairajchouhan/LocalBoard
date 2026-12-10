@@ -113,7 +113,7 @@ export function typedDetail(at: Date, now: Date, label: string): string {
 }
 
 /** Linear's short distance (`ts`: `bi(e, {short, withoutSuffix})` over `ii`, startup-entry): "now" under a minute, minutes
- *  ("45m"), whole hours up to a day (a part hour of 40 minutes or more rounds up below 8h), days (weeks at 7, 14, 21, 28),
+ *  ("45min"), whole hours up to a day (a part hour of 40 minutes or more rounds up below 8h), days (weeks at 7, 14, 21, 28),
  *  weeks below 10, months below a year, then years. */
 export function shortDistance(ms: number): string {
   const e = Math.abs(ms);
@@ -122,7 +122,7 @@ export function shortDistance(ms: number): string {
   if (e < MINUTE) return "now";
   if (e < HOUR) {
     const n = Math.round(e / MINUTE);
-    return n === 60 ? "1h" : `${n}m`;
+    return n === 60 ? "1h" : `${n}min`;
   }
   if (e < 8 * HOUR) {
     const n = Math.floor(e / HOUR);
@@ -145,7 +145,7 @@ export function shortDistance(ms: number): string {
   return `${up(e / YEAR)}y`;
 }
 
-/** Linear's snooze line and Unsnooze detail (`YSt`, `XSt`): "Snoozed for 2d", "Snoozed for 5m". Its own branch for a time
+/** Linear's snooze line and Unsnooze detail (`YSt`, `XSt`): "Snoozed for 2d", "Snoozed for 5min". Its own branch for a time
  *  under a minute ("a few more seconds") replaces the short distance's "now", so a snooze one minute away names the minute. */
 export const snoozedFor = (until: number, now = Date.now()) => {
   const distance = shortDistance(until - now);

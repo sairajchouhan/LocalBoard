@@ -619,7 +619,8 @@ export function retainPendingOps(key: string, ops: Op[]) {
   const issueSet = new Set(localFields.get(key) ?? []);
   const fullSet = new Set(fullFields.get(key) ?? []);
   for (const op of ops) {
-    if (op.op === "attachment.add" || op.op === "attachment.delete") issueSet.add("attachments");
+    if (op.op === "sprint") issueSet.add("sprintIds");
+    else if (op.op === "attachment.add" || op.op === "attachment.delete") issueSet.add("attachments");
     else if (op.op === "link") issueSet.add("relations");
     else if (op.op === "weblink") issueSet.add("resources");
     else if (op.op === "comment" || op.op === "comment.edit" || op.op === "comment.delete") {

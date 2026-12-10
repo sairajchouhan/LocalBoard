@@ -65,3 +65,170 @@ test("filters by sprint and shows sprint as a board grouping", async ({ app, pag
   await page.keyboard.press("Enter");
   await expect(page.getByRole("grid", { name: "No sprint", exact: true })).toBeVisible();
 });
+
+test("adds a Scrum board in Add board and opens its active sprint", async ({ app, page }) => {
+  await app.seed({ sprints: "available" });
+  await expect(page.getByRole("link", { name: "Sprints", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Add board" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add board" });
+  await dialog.getByText("Delivery board", { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/board\/3\/active$/);
+  await expect(page.getByText("Finish onboarding", { exact: true })).toBeVisible();
+  await expect(page.getByText("Rich browser fixture", { exact: true })).toHaveCount(0);
+});
+
+test("moves an issue to a sprint with Shift+C and returns it using the issue's Sprint property", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByRole("link", { name: "Upcoming sprint", exact: true }).click();
+  await page.keyboard.press("j");
+  await page.keyboard.press("Shift+C");
+  await page.getByRole("menuitem", { name: "Launch sprint", exact: true }).click();
+  await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.sprintIds).toEqual([31]);
+  await expect(page.getByText("Add feedback form", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.getByText("Add feedback form", { exact: true }).click();
+  const sprint = page.locator("#prop-sprint");
+  await expect(sprint).toHaveText("Launch sprint");
+  await sprint.click();
+  await page.getByRole("menuitem", { name: "Backlog", exact: true }).click();
+  await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.sprintIds).toEqual([]);
+  await expect(sprint).toHaveText("No sprint");
+});
+
+test("moves and ranks backlog issues by dragging, then creates directly in a future sprint", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true, createSuccess: true });
+  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  const section = page.locator("[data-list-group='Follow-up sprint']");
+  await page.getByText("Sketch settings page", { exact: true }).dragTo(section);
+  await expect.poll(async () => (await app.jiraIssue("PLAN-4")).issue.sprintIds).toEqual([32]);
+
+  const group = page.getByRole("grid", { name: "Follow-up sprint", exact: true });
+  await expect(group.getByText("Sketch settings page")).toBeVisible();
+  const before = (await app.jiraIssue("PLAN-3")).issue.rank;
+  await group.getByText("Add feedback form", { exact: true }).dragTo(section);
+  await expect.poll(async () => (await app.jiraIssue("PLAN-3")).issue.rank).not.toBe(before);
+
+  await page.getByRole("button", { name: "New issue in Follow-up sprint" }).click();
+  const composer = page.getByRole("dialog", { name: "Create issue" });
+  await composer.getByRole("textbox", { name: "Issue title" }).fill("Plan launch checks");
+  await composer.getByRole("button", { name: "Create issue", exact: true }).click();
+  await expect(group.getByText("Plan launch checks", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssues()).find((issue) => issue.summary === "Plan launch checks")?.sprintIds).toEqual([32]);
+
+  await page.getByRole("button", { name: "New issue in Backlog" }).click();
+  await composer.getByRole("textbox", { name: "Issue title" }).fill("Write test notes");
+  await composer.getByRole("button", { name: "Create issue", exact: true }).click();
+  await expect(page.getByRole("grid", { name: "Backlog", exact: true }).getByText("Write test notes", { exact: true })).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssues()).find((issue) => issue.summary === "Write test notes")?.sprintIds).toEqual([]);
+});
+
+test("creates, edits, starts, completes into a future sprint, and deletes from sprint management", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByRole("link", { name: "Sprints", exact: true }).click();
+  await page.getByRole("button", { name: "Create sprint", exact: true }).click();
+  let dialog = page.getByRole("dialog", { name: "Create sprint" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Stabilization");
+  await dialog.getByRole("textbox", { name: "Goal" }).fill("Fix launch issues.");
+  await dialog.getByRole("button", { name: "Create sprint" }).click();
+
+  const open = async (sprint: string, action: string) => {
+    await page.getByRole("button", { name: `Options for ${sprint}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: action, exact: true }).click();
+    return page.getByRole("dialog", { name: action, exact: true });
+  };
+  dialog = await open("Stabilization", "Edit sprint");
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Release hardening");
+  await dialog.getByRole("textbox", { name: "Goal" }).fill("Resolve release blockers.");
+  await dialog.getByLabel("Start date").fill("2026-12-10T10:00");
+  await dialog.getByLabel("End date").fill("2026-12-24T10:00");
+  await dialog.getByRole("button", { name: "Edit sprint" }).click();
+  await expect(page.getByText("Resolve release blockers.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stabilization", exact: true })).toHaveCount(0);
+
+  dialog = await open("Release hardening", "Start sprint");
+  await expect(dialog.getByLabel("Start date")).toHaveValue("2026-12-10T10:00");
+  await expect(dialog.getByLabel("End date")).toHaveValue("2026-12-24T10:00");
+  await dialog.getByRole("button", { name: "Start sprint", exact: true }).click();
+  const current = page.getByRole("region", { name: "Current sprints" });
+  await expect(current.getByRole("button", { name: "Release hardening", exact: true })).toBeVisible();
+  await expect(current.getByRole("button", { name: "Options for Partner sprint" })).toHaveCount(0);
+
+  dialog = await open("Launch sprint", "Complete sprint");
+  await dialog.getByRole("combobox", { name: "Move incomplete issues to" }).selectOption({ label: "Follow-up sprint" });
+  await dialog.getByRole("button", { name: "Complete sprint" }).click();
+  await expect(page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Launch sprint", exact: true })).toBeVisible();
+  await expect.poll(async () => (await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 32]);
+  expect((await app.jiraIssue("PLAN-2")).issue.sprintIds).toEqual([31]);
+
+  dialog = await open("Follow-up sprint", "Delete sprint");
+  await dialog.getByRole("button", { name: "Delete sprint" }).click();
+  await expect(page.getByRole("button", { name: "Follow-up sprint", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  await expect(page.getByText("Finish onboarding", { exact: true })).toBeVisible();
+  expect((await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30]);
+});
+
+test("an offline sprint command survives reload and is sent through the durable journal once", async ({ app, context, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByRole("link", { name: "Sprints", exact: true }).click();
+  await page.getByRole("button", { name: "Create sprint", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Create sprint" });
+  await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Offline sprint");
+  await context.setOffline(true);
+  await dialog.getByRole("button", { name: "Create sprint" }).click();
+  await expect(dialog).toHaveCount(0);
+  expect((await app.requests()).filter(({ path }) => path === "/api/boards/3/sprints")).toHaveLength(0);
+
+  await app.unanswered(1, { applied: true });
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Offline sprint", exact: true })).toHaveCount(1);
+  await expect(page.getByRole("status", { name: "Jira save status" })).toHaveText("Saved to Jira");
+  await page.getByRole("button", { name: "Offline sprint", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Offline sprint" })).toBeVisible();
+});
+
+test("moves a right-clicked backlog issue and opens the current sprint from the command palette", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByRole("link", { name: "Current sprints", exact: true }).click();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  await page.getByRole("row", { name: "PLAN-9 Review help copy" }).click({ button: "right", position: { x: 25, y: 16 } });
+  const menu = page.getByRole("dialog", { name: "Issue options" });
+  await menu.getByRole("menuitem", { name: "Sprint", exact: true }).hover();
+  await page.getByRole("dialog", { name: "Sprint", exact: true }).getByRole("menuitem", { name: "Launch sprint", exact: true }).click();
+  await expect(menu).toHaveCount(0);
+  await expect.poll(async () => (await app.jiraIssue("PLAN-9")).issue.sprintIds).toEqual([31]);
+  await page.keyboard.press("ControlOrMeta+k");
+  const palette = page.getByRole("dialog", { name: "Search issues and commands" });
+  await palette.getByRole("textbox", { name: "Search issues and commands" }).fill("Go to current sprint");
+  await palette.getByRole("menuitem", { name: /Go to current sprint/ }).click();
+  await expect(page).toHaveURL(/\/active$/);
+  await expect(page.getByText("Review help copy", { exact: true })).toBeVisible();
+});
+
+test("completes into a new sprint and returns its incomplete work to the backlog on the next completion", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByRole("link", { name: "Sprints", exact: true }).click();
+  const command = async (name: string, action: string) => {
+    await page.getByRole("button", { name: `Options for ${name}`, exact: true }).click();
+    await page.getByRole("menuitem", { name: action, exact: true }).click();
+    return page.getByRole("dialog", { name: action });
+  };
+  let dialog = await command("Overdue sprint", "Complete sprint");
+  await dialog.getByRole("combobox", { name: "Move incomplete issues to" }).selectOption("new");
+  await dialog.getByRole("textbox", { name: "New sprint name" }).fill("Export carryover");
+  await dialog.getByRole("button", { name: "Complete sprint", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Upcoming sprints" }).getByRole("button", { name: "Export carryover", exact: true })).toBeVisible();
+  dialog = await command("Export carryover", "Start sprint");
+  await dialog.getByRole("button", { name: "Start sprint", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Current sprints" }).getByRole("button", { name: "Export carryover", exact: true })).toBeVisible();
+
+  dialog = await command("Export carryover", "Complete sprint");
+  await dialog.getByRole("button", { name: "Complete sprint", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Past sprints" }).getByRole("button", { name: "Export carryover", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  await expect(page.getByRole("grid", { name: "Backlog", exact: true }).getByText("Fix late export", { exact: true })).toBeVisible();
+  expect((await app.jiraIssue("PLAN-7")).issue.sprintIds).toEqual([]);
+});

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { sprintFixture } from "../../../scripts/fixture-sprints";
-import { boardEstimation, readSprints } from "./jira-sprints";
+import { boardEstimation, readSprints, refreshOpenSprints } from "./jira-sprints";
 import { issueProjection } from "./issue-projection";
 import { JiraError } from "./jira";
 
@@ -12,10 +12,11 @@ test("the sprint catalog advances even when Jira returns no updated issues", asy
     const response = await fixture.route(new Request(url, init), url);
     if (!response) throw new Error(`Unrouted: ${path}`);
     if (!response.ok) throw new JiraError(init?.method ?? "GET", path, response.status, await response.text());
-    return response.json();
+    return response.status === 204 ? undefined as T : response.json();
   };
   expect(await readSprints(jira, 1)).toBeNull();
-  expect(await readSprints(jira, 3)).toHaveLength(5);
+  const catalog = await readSprints(jira, 3);
+  expect(catalog).toHaveLength(5);
   const config = await jira<{ estimation: unknown }>("/rest/agile/1.0/board/3/configuration");
   const estimation = boardEstimation(config.estimation);
   expect(estimation?.name).toBe("Story Points");
@@ -29,7 +30,10 @@ test("the sprint catalog advances even when Jira returns no updated issues", asy
   await jira("/rest/agile/1.0/sprint/31", { method: "POST", body: JSON.stringify({ state: "closed" }) });
   const incremental = await jira<{ issues: unknown[] }>(pagePath + "&jql=updated+%3E%3D+-2m");
   expect(incremental.issues).toHaveLength(0);
-  expect((await readSprints(jira, 3))?.find(({ id }) => id === 31)).toMatchObject({ state: "closed", completeDate: expect.any(String) });
+  await jira("/rest/agile/1.0/sprint/32", { method: "DELETE" });
+  const refreshed = await refreshOpenSprints(jira, 3, catalog ?? []);
+  expect(refreshed?.find(({ id }) => id === 31)).toMatchObject({ state: "closed", completeDate: expect.any(String) });
+  expect(refreshed?.some(({ id }) => id === 32)).toBe(false);
   expect(issue?.sprintIds).toEqual([30, 31]);
 });
 

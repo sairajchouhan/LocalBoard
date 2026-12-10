@@ -37,6 +37,7 @@ export type Overlay =
   | "labels"
   | "project"
   | "milestone"
+  | "sprint"
   | "due"
   | "options"
   | "relations"
@@ -385,6 +386,9 @@ export const issueBoardId = (issue: Pick<Issue, "boards"> | undefined, s: Pick<S
 /** That board's configuration. */
 export const issueBoard = (issue: Pick<Issue, "boards"> | undefined, s: Pick<State, "board" | "boards"> = get()) =>
   s.boards.find((b) => b.id === issueBoardId(issue, s));
+export const sprintBoardFor = (issue: Pick<Issue, "boards">, s: Pick<State, "board" | "boards"> = get()) =>
+  s.boards.find((board) => board.id === s.board && board.sprints && issue.boards.includes(board.id))
+    ?? s.boards.find((board) => board.sprints && issue.boards.includes(board.id));
 /** `issueBoard` for a mirrored issue. */
 export const boardOf = (key: string) => {
   const issue = get().issues.get(key);

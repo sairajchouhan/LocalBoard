@@ -311,6 +311,7 @@ export function applyMirrorUpdate(update: MirrorUpdate): "applied" | "stale" | "
       preferences[b.id] ??= {
         ...defaultPreferences(),
         ...parseDisplayDefault(get().defaults[b.id]),
+        scope: b.sprints ? "active" : "all",
       };
     set({
       boards: update.boards,

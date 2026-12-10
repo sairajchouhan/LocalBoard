@@ -420,6 +420,21 @@ export function ProjectMenu({
     </PropertyMenu>
   );
 }
+export function SprintMenu({ anchor, board, value, onChange, close }: FieldMenuProps<number | null>) {
+  const open = board?.sprints?.filter(({ state }) => state !== "closed") ?? [];
+  return (
+    <PropertyMenu label="Move to sprint" placeholder="Move to sprint…" anchor={anchor} close={close}
+      current={open.find(({ id }) => id === value)?.name ?? "Backlog"}>
+      {[{ id: null, name: "Backlog" }, ...open].map((sprint) => (
+        <PickerRow key={sprint.id ?? "backlog"} value={sprint.name} current={value === sprint.id}
+          icon={<Icon name="clock" />} onSelect={() => { onChange(sprint.id); close(); }}>
+          {sprint.name}
+        </PickerRow>
+      ))}
+    </PropertyMenu>
+  );
+}
+
 export function MilestoneMenu({
   anchor,
   board,

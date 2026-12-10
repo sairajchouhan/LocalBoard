@@ -67,7 +67,7 @@ export async function fetchWriteEndpoint(
   if (!id) return response;
   if (!/^[a-zA-Z0-9:_-]{1,160}$/.test(id)) throw new Error("Invalid server write receipt.");
   onAccepted?.();
-  const statusURL = url.replace(/\/issues\/[^/]+\/(?:ops|attachments)(?:\?.*)?$/, `/writes/${encodeURIComponent(id)}`);
+  const statusURL = url.replace(/\/(?:issues\/[^/]+\/(?:ops|attachments)|boards\/\d+\/sprints)(?:\?.*)?$/, `/writes/${encodeURIComponent(id)}`);
   if (statusURL === url) throw new Error("Invalid write status route.");
   return pollWriteReceipt(statusURL, fetchFn, onProgress);
 }

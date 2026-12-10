@@ -1,3 +1,6 @@
+import { moveSprintIssues, runSprintCommand } from "./jira-sprint-writes";
+import { jiraSprint, readSprints } from "./jira-sprints";
+import { sprintWriteKey, type SprintWrite, type SprintDetails } from "@localboard/shared/jira-ops";
 import { JiraError, type JiraRequest } from "./jira";
 import type { createMirror } from "./mirror";
 import type { WriteLedger } from "./write-ledger";
@@ -177,6 +180,8 @@ type JiraWritesDependencies = Pick<ReturnType<typeof createMirror>, "refresh" | 
   jira: JiraRequest;
   estimates: () => string[];
   ledger: WriteLedger;
+  sprintBoard?: (id: number) => boolean;
+  sprintsChanged?: (id: number) => Promise<void>;
 };
 
 export function createJiraWrites({
@@ -185,6 +190,8 @@ export function createJiraWrites({
   ledger,
   refresh,
   workflowPlace,
+  sprintBoard,
+  sprintsChanged,
 }: JiraWritesDependencies) {
   let linkTypes: Promise<{ name: string; inward: string; outward: string }[]> | undefined;
   /** Jira's link type for an app relation kind; a type missing from the cached list is looked up once more. */
@@ -336,6 +343,39 @@ export function createJiraWrites({
     making.set(client, turn);
     void turn.finally(() => making.get(client) === turn && making.delete(client)).catch(() => {});
     return turn;
+  }
+
+  async function manageSprint(op: SprintWrite) {
+    if (!sprintBoard?.(op.board)) throw new UserError("This board does not support sprints.");
+    const path = "/rest/agile/1.0/sprint";
+    const create = async ({ name, goal, startDate, endDate }: SprintDetails) => {
+      const ledgerId = `sprint:${op.client}`;
+      const hash = new Bun.CryptoHasher("sha256").update(ledgerId).digest("hex").slice(0, 24);
+      const marker = `LocalBoard ${hash}`;
+      const made = await once(
+        ledgerId,
+        (id) => stillThere(`${path}/${id}`),
+        async () => {
+          // Jira's create accepts no idempotency key. A unique initial goal reconciles a lost answer before setting the requested goal.
+          const sprint = await jira<unknown>(path, { method: "POST", body: JSON.stringify({ name, startDate, endDate, goal: marker, originBoardId: op.board }) });
+          return String(jiraSprint(sprint).id);
+        },
+        async ({ at: since }) => {
+          const existing = (await readSprints(jira, op.board))?.find((sprint) => sprint.originBoardId === op.board && sprint.goal === marker);
+          if (existing) return { id: String(existing.id) };
+          if (Date.now() - since < SEARCH_WAIT_MS) throw new RetryLater("Waiting for Jira to confirm whether it created the sprint.");
+        },
+      );
+      const saved = made.replay ? await jira<unknown>(`${path}/${made.id}`).then(jiraSprint) : undefined;
+      if (!saved || saved.goal === marker)
+        await jira(`${path}/${made.id}`, { method: "POST", body: JSON.stringify({ goal }) });
+      return Number(made.id);
+    };
+    await runSprintCommand({
+      jira, board: op.board, command: op.command, create,
+      refuse: (message) => { throw new UserError(message); },
+    });
+    await sprintsChanged?.(op.board);
   }
 
   /**
@@ -520,6 +560,12 @@ export function createJiraWrites({
         }
         return;
       }
+      case "sprint":
+        await moveSprintIssues(jira, [key], op.sprint);
+        return;
+      case "sprint.manage":
+        if (key !== sprintWriteKey(op.board)) throw new UserError("Invalid sprint request.");
+        return manageSprint(op);
       case "status":
         return transition(key, op.status, ctx.replay);
       case "watcher": {
@@ -791,6 +837,7 @@ export function createJiraWrites({
       }
       error = e instanceof JiraError ? e.reason : (e as UserError).message;
     }
+    if (ops[0]?.op === "sprint.manage") return { error, key, created: {}, others: [] };
     error ??= ctx.warning;
     // Property, status, watcher, rank, link and attachment-delete writes already have the optimistic state in the tab:
     // answer once Jira accepts the write and let the tab read Jira's copy apart from its queue (R3-palette-shortcuts-D7).

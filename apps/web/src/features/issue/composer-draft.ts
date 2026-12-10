@@ -19,7 +19,7 @@ export function switchBoard(
   projects: readonly Project[] = [],
 ): IssueDraft {
   if (from === to) return draft;
-  const { status: _status, assignee: _assignee, project: _project, milestones: _milestones, ...kept } = draft;
+  const { status: _status, assignee: _assignee, project: _project, milestones: _milestones, sprintIds: _sprints, ...kept } = draft;
   const parent = kept.parent ? lookup(kept.parent) : undefined;
   if (parent && isEpic(parent) && !projects.some((p) => p.key === parent.project?.key)) delete kept.parent;
   return { ...kept, board: to };

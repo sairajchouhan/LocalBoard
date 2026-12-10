@@ -1,6 +1,7 @@
 import { Sortable } from "../../components/sortable";
 import { useSidebarOrder } from "./sidebar-order";
 import { isSprintScope, sprintScope, type Scope } from "@localboard/shared/view-model";
+import { CreateSprint } from "../sprints/sprint-controls";
 import { AppLink } from "./app-link";
 import { type Board } from "@localboard/shared/issue-model";
 import { BoardBreadcrumbs, PageHeader } from "./breadcrumbs";
@@ -957,6 +958,7 @@ export const BoardHeader = memo(function BoardHeader() {
   const personTab = useStore((s) => s.personTab);
   const tabs: Scope[] = ["active", "backlog", "all"];
   if (board?.sprints) tabs.push("sprints");
+  const planning = board?.sprints && !activeView && !draft && !personal;
   return (
     <header className="shrink-0">
       <PageHeader className="relative justify-between">
@@ -980,6 +982,7 @@ export const BoardHeader = memo(function BoardHeader() {
           <IconButton label="Search issues" variant="muted" size="small" onClick={() => runShortcut("search")} className="md:hidden">
             <Icon name="search" />
           </IconButton>
+          {planning && prefs.scope === "backlog" && <CreateSprint board={board} />}
           <Button variant="muted" size="medium" icon={<Icon name="plus" />} onClick={() => beginCreateInView()}>
             New issue
           </Button>

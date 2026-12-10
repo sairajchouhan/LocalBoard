@@ -357,6 +357,7 @@ export type IssueDraft = Partial<
     | "labels"
     | "project"
     | "milestones"
+    | "sprintIds"
     | "due"
     | "parent"
     | "type"

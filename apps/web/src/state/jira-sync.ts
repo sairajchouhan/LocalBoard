@@ -239,6 +239,7 @@ function discard(key: string, reopen = true) {
       project: issue.project,
       due: issue.due,
       milestones: issue.milestones,
+      sprintIds: issue.sprintIds,
     });
 }
 export const dismissWriteError = () => set({ writeError: null });

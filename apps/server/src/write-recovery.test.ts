@@ -119,6 +119,8 @@ test("exhaustive op inventory and systematic write-lifecycle pairs hold under fa
     "fields",
     "link",
     "rank",
+    "sprint",
+    "sprint.manage",
     "status",
     "watcher",
     "weblink",

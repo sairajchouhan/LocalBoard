@@ -29,7 +29,7 @@ export function sprintFixture() {
     [34, { id: 34, originBoardId: 3, name: "Overdue sprint", state: "active", startDate: date(-21), endDate: date(-7) }],
   ]);
   const issues = new Map<string, SprintIssue>();
-  function addIssue(summary: string, status: string, estimate: number, sprintIds: number[], updated = "2026-01-01T00:00:00.000Z") {
+  function addIssue(summary: string, status: string, estimate: number | undefined, sprintIds: number[], updated = "2026-01-01T00:00:00.000Z") {
     const number = issues.size + 1;
     const key = `PLAN-${number}`;
     const issue = {
@@ -88,7 +88,7 @@ export function sprintFixture() {
 
   async function route(req: Request, url: URL) {
     const { pathname, searchParams } = url;
-    const startAt = Number(searchParams.get("startAt") ?? 0);
+    const startAt = Number(searchParams.get("nextPageToken") ?? searchParams.get("startAt") ?? 0);
     const maxResults = Number(searchParams.get("maxResults") ?? 50);
     const fields = searchParams.get("fields");
     const paged = (rows: SprintIssue[]) => {
@@ -97,7 +97,8 @@ export function sprintFixture() {
       const since = minutes ? Date.now() - Number(minutes) * 60_000 : 0;
       const filtered = rows.filter((issue) => Date.parse(issue.updated) >= since &&
         (!jql.includes("statusCategory != Done") || issue.status !== "done"));
-      return Response.json({ startAt, maxResults, total: filtered.length, issues: filtered.slice(startAt, startAt + maxResults).map((issue) => raw(issue, fields)) });
+      const nextPageToken = startAt + maxResults < filtered.length ? String(startAt + maxResults) : undefined;
+      return Response.json({ startAt, maxResults, total: filtered.length, nextPageToken, issues: filtered.slice(startAt, startAt + maxResults).map((issue) => raw(issue, fields)) });
     };
     const method = req.method;
     const get = method === "GET";
@@ -145,6 +146,9 @@ export function sprintFixture() {
       }
       return empty();
     }
+    const enhanced = /^\/rest\/software\/1.0\/sprint\/(\d+)\/issue$/.exec(pathname);
+    if (enhanced && get)
+      return paged([...issues.values()].filter((issue) => issue.sprintIds.includes(Number(enhanced[1]))).sort(rank));
     const sprintPath = /^\/rest\/agile\/1\.0\/sprint(?:\/(\d+)(\/issue)?)?$/.exec(pathname);
     if (!sprintPath) return undefined;
     const [, id, members] = sprintPath;
@@ -181,6 +185,17 @@ export function sprintFixture() {
     }
     return undefined;
   }
-  return { issues, values, route, estimation: { fieldId: pointField, name: "Story Points" },
-    projectIssue: (issue: SprintIssue) => ({ ...issue, estimatesByField: { [pointField]: issue.estimate ?? 0 } }) };
+  return {
+    issues, values, route,
+    createIssue: (summary: string, status: string) => addIssue(summary, status, undefined, [], date(0)),
+    moveIssue: (key: string, id: number | null) => {
+      const destination = id === null ? undefined : sprints.get(id);
+      if (id !== null && (!destination || destination.state === "closed")) return error("Choose an open sprint.");
+      return move({ issues: [key] }, destination);
+    },
+    estimation: { fieldId: pointField, name: "Story Points" },
+    projectIssue: (issue: SprintIssue) => ({
+      ...issue, ...(issue.estimate === undefined ? {} : { estimatesByField: { [pointField]: issue.estimate } }),
+    }),
+  };
 }

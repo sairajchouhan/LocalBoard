@@ -1,4 +1,4 @@
-import { type CommentState, type ImageCrop, type MediaEdit, type User, type Issue, type Full, type IssueDraft, type RankAnchor } from "@localboard/shared/issue-model";
+import { type Board, type CommentState, type ImageCrop, type MediaEdit, type User, type Issue, type Full, type IssueDraft, type RankAnchor } from "@localboard/shared/issue-model";
 /**
  * The edits a person makes to issues. Each action records one undo step (undo-history.ts) whose before/after is sent
  * to Jira (jira-sync.ts) on a writable site, and is kept locally until Jira has it (local-edits.ts). Files are kept
@@ -39,7 +39,7 @@ import { savedAutomations } from "./browser-preferences";
 import { viewSettings } from "../features/views/view-settings";
 import { navigate, ui } from "../features/navigation/app-navigation";
 import { adfToText } from "./document-text";
-import { type Grouping } from "@localboard/shared/view-model";
+import { sprintForScope, type Grouping } from "@localboard/shared/view-model";
 import { documentHasMedia, normalizeDocument, sameDocument, textToAdf, type AdfDocument } from "@localboard/shared/document";
 import { reminderTime } from "../features/reminders/reminder-display";
 import type { DueReminder } from "@localboard/shared/inbox-model";
@@ -160,7 +160,9 @@ export function beginCreateInView(draft: IssueDraft = {}): boolean {
     defaultStatus: scopeStatus() ?? board.columns[0]?.statuses[0]?.id,
     lookup: (key) => s.issues.get(key),
   }, draft);
-  return beginCreate(defaults);
+  const scope = viewSettings(s.board, s).scope;
+  const inSprint = sprintForScope(board, scope) ?? (scope === "active" ? board.sprints?.find(({ state }) => state === "active") : undefined);
+  return beginCreate({ ...(inSprint && inSprint.state !== "closed" ? { sprintIds: [inSprint.id] } : {}), ...defaults });
 }
 
 const now = () => new Date().toISOString();
@@ -491,11 +493,22 @@ export const actions = {
   ) {
     timed(`edit ${key}`, () => record(key, `edit ${key}`, () => patchIssue(key, patch)));
   },
+  sprint(key: string, board: Board, destination: number | null) {
+    const issue = get().issues.get(key);
+    if (!issue || !board.sprints || !get().writable) return;
+    const open = new Set(board.sprints.filter(({ state }) => state !== "closed").map(({ id }) => id));
+    if (destination !== null && !open.has(destination)) return;
+    const next = (issue.sprintIds ?? []).filter((id) => !open.has(id));
+    if (destination !== null) next.push(destination);
+    if (JSON.stringify(next) !== JSON.stringify(issue.sprintIds ?? [])) actions.patch(key, { sprintIds: next });
+  },
   /** `place` is where the card was dropped in manual order: its rank and the card Jira ranks it beside (routes/board-drop.ts). */
   drop(key: string, boardId: number, groups: { by: Grouping; id: string }[], place?: { rank?: string; rankAnchor?: RankAnchor }) {
     const issue = get().issues.get(key),
       board = get().boards.find((b) => b.id === boardId);
     if (!issue || !board || !onBoard(issue, boardId)) return;
+    const sprint = groups.find(({ by }) => by === "sprint");
+    if (sprint && sprint.id !== "$none" && !board.sprints?.some(({ id, state }) => String(id) === sprint.id && state !== "closed")) return;
     // Jira only changes a type within its hierarchy level (no Subtask ↔ Task), like the type menu: a drop onto another level is ignored.
     const types = get().options.types?.[issue.project?.key ?? ""];
     if (
@@ -527,7 +540,8 @@ export const actions = {
         } else if (by === "category") {
           const status = statuses(board).find((s) => s.category === id);
           if (status) actions.status(key, status.id, { skipSelfAssign });
-        } else if (by === "assignee")
+        } else if (by === "sprint") actions.sprint(key, board, id === "$none" ? null : Number(id));
+        else if (by === "assignee")
           actions.assign(
             key,
             id === "$none"

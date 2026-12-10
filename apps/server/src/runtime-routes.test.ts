@@ -659,3 +659,34 @@ test("journal APIs reject foreign origins, malformed operations and conflicting 
   expect((await routes["/api/writes/:id"](crossOriginRequest("/api/writes/one-request", "GET", { id: "one-request" }))).status).toBe(403);
   expect((await routes["/api/writes/:id/request"](crossOriginRequest("/api/writes/one-request/request", "GET", { id: "one-request" }))).status).toBe(403);
 });
+
+test("sprint mutations obey the write gate and reach the journal with a stable request ID", async () => {
+  const path = "/api/boards/3/sprints";
+  let writable = false;
+  const sent: unknown[] = [];
+  const deps = makeDeps({ canWrite: () => writable });
+  const routes = createRuntimeRoutes({
+    ...deps,
+    issues: {
+      ...deps.issues,
+      applyOps: async (key, ops, board) => { sent.push({ key, ops, board }); return {}; },
+    },
+  });
+  const send = (command: unknown) => routes["/api/boards/:board/sprints"].POST(localRequest(path, {
+    method: "POST",
+    body: JSON.stringify({ ops: [{ command }] }),
+  }, { board: "3" }));
+  const command = { action: "create", details: { name: "Launch preparation", goal: "" } };
+  expect((await send(command)).status).toBe(403);
+  expect(sent).toEqual([]);
+
+  writable = true;
+  expect((await send({ action: "start", id: 31, startDate: "invalid", endDate: "2027-01-01" })).status).toBe(400);
+  expect(sent).toEqual([]);
+  const response = await send(command);
+  expect(response.status).toBe(202);
+  const client = response.headers.get("X-Localboard-Write");
+  expect(client).toEqual(expect.any(String));
+  expect((await completed(routes, response)).status).toBe(200);
+  expect(sent).toEqual([{ key: "sprint-board-3", board: 3, ops: [{ op: "sprint.manage", board: 3, command, client }] }]);
+});

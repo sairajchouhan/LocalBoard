@@ -157,7 +157,7 @@ async function loadApplication() {
     if (!preferences[b.id]) {
       const saved = parseDisplayDefault(defaults[b.id]);
       if (!defaults[b.id]) saved.display.openIn = savedOpenIn();
-      preferences[b.id] = { ...defaultPreferences(), ...saved };
+      preferences[b.id] = { ...defaultPreferences(), ...saved, scope: b.sprints ? "active" : "all" };
     }
   if (!preferences[0] && defaults[0]) {
     preferences[0] = { ...defaultPreferences(), ...parseDisplayDefault(defaults[0]) };

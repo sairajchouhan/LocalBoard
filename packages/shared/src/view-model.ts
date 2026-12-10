@@ -107,9 +107,11 @@ export type Display = {
   openIn: "side" | "page";
 };
 export type Scope = "all" | "active" | "backlog" | "sprints" | `sprint-${number}`;
+const BOARD_SCOPES = ["all", "active", "backlog", "sprints"] as const;
 export const sprintScope = (id: number): `sprint-${number}` => `sprint-${id}`;
 export const isSprintScope = (value: unknown): value is `sprint-${number}` =>
   typeof value === "string" && /^sprint-[1-9]\d*$/.test(value);
+export const isScope = (value: unknown): value is Scope => BOARD_SCOPES.some((scope) => scope === value) || isSprintScope(value);
 export const sprintForScope = (board: Board, scope: Scope) =>
   isSprintScope(scope) ? board.sprints?.find(({ id }) => sprintScope(id) === scope) : undefined;
 
@@ -422,8 +424,7 @@ export const parseGroupIds = (saved: unknown): GroupIds =>
 export function parsePreferences(value: unknown): Preferences {
   const base = defaultPreferences();
   if (!value || typeof value !== "object") return base;
-  if (["all", "active", "backlog"].includes((value as Preferences).scope))
-    base.scope = (value as Preferences).scope;
+  if ("scope" in value && isScope(value.scope)) base.scope = value.scope;
   base.hidden = parseGroupIds((value as Preferences).hidden);
   base.collapsed = parseGroupIds((value as Preferences).collapsed);
   base.order = parseGroupIds((value as Preferences).order);
@@ -991,6 +992,7 @@ function matchingIssues(
   const scope = prefs.scope;
   const scrum = board.sprints !== undefined;
   const scopedSprint = sprintForScope(board, scope);
+  const sprintDone = scrum && scope === "backlog" ? new Set(board.columns.at(-1)?.statuses.map(({ id }) => id)) : undefined;
   const sprintStates = scrum ? new Map(board.sprints?.map(({ id, state }) => [id, state])) : undefined;
   const mineFn = typeof mine === "function" ? mine : null;
   const out: Issue[] = [];
@@ -1004,7 +1006,7 @@ function matchingIssues(
     } else if (scrum && scope !== "all") {
       const states = i.sprintIds?.map((id) => sprintStates?.get(id)) ?? [];
       if (scope === "active" && !states.includes("active")) continue;
-      if (scope === "backlog" && (states.includes("active") || (!states.includes("future") && doneStatuses.has(i.status)))) continue;
+      if (scope === "backlog" && (states.includes("active") || (!states.includes("future") && sprintDone?.has(i.status)))) continue;
     } else if (scope === "backlog") {
       if (!backlogStatuses.has(i.status)) continue;
     } else if (scope === "active") {
@@ -1355,7 +1357,10 @@ export function draftForGroup(
       return { parent: id === "$none" ? undefined : id };
     case "type":
       return { type: id === "$none" ? undefined : id };
-    case "sprint":
+    case "sprint": {
+      const sprint = board.sprints?.find((sprint) => String(sprint.id) === id && sprint.state !== "closed");
+      return { sprintIds: sprint ? [sprint.id] : [] };
+    }
     case "none":
       return {};
   }

@@ -1,4 +1,4 @@
-import type { Op } from "@localboard/shared/jira-ops";
+import type { Op, SprintCommand, SprintDetails, SprintDestination } from "@localboard/shared/jira-ops";
 import type { AdfNode } from "@localboard/shared/document";
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const optionalText = (value: unknown) => value === undefined || typeof value === "string";
@@ -25,11 +25,35 @@ function fields(value: unknown): value is Extract<Op, { op: "fields" }>["fields"
     }
   });
 }
+const positiveId = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value > 0;
+const nonempty = (value: unknown): value is string => typeof value === "string" && !!value.trim();
+const date = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+const optionalDate = (value: unknown) => value === undefined || date(value);
+const sprintDetails = (value: unknown): value is SprintDetails =>
+  object(value) && nonempty(value.name) && typeof value.goal === "string" && optionalDate(value.startDate) && optionalDate(value.endDate) &&
+  (!date(value.startDate) || !date(value.endDate) || Date.parse(value.startDate) < Date.parse(value.endDate));
+const sprintDestination = (value: unknown): value is SprintDestination => object(value) && (
+  value.kind === "backlog" || (value.kind === "sprint" && positiveId(value.id)) || (value.kind === "new" && nonempty(value.name))
+);
+export function isSprintCommand(value: unknown): value is SprintCommand {
+  if (!object(value)) return false;
+  if (value.action === "create") return sprintDetails(value.details);
+  if (!positiveId(value.id)) return false;
+  switch (value.action) {
+    case "edit": return sprintDetails(value.details);
+    case "start": return date(value.startDate) && date(value.endDate) && Date.parse(value.startDate) < Date.parse(value.endDate);
+    case "complete": return sprintDestination(value.destination);
+    case "delete": return true;
+    default: return false;
+  }
+}
+
 function op(value: unknown): value is Op {
   if (!object(value)) return false;
   switch (value.op) {
     case "fields": return fields(value.fields);
     case "create": return fields(value.fields) && optionalText(value.client);
+    case "sprint": return value.sprint === null || positiveId(value.sprint);
     case "status": return typeof value.status === "string";
     case "watcher": return typeof value.id === "string" && typeof value.add === "boolean";
     case "attachment.add": return typeof value.id === "string" && typeof value.name === "string";

@@ -1,6 +1,10 @@
 import type { Full, Issue, JiraOptions } from "@localboard/shared/issue-model";
 import type { PropertyEntries, PropertyProgress, SyncHealth } from "@localboard/shared/property-poll";
 import { Database } from "bun:sqlite";
+import { createJiraWrites } from "../apps/server/src/jira-writes";
+import { JiraError } from "../apps/server/src/jira";
+import { writeLedger } from "../apps/server/src/write-ledger";
+import { isSprintCommand } from "../apps/server/src/write-request";
 import { createWriteJournal } from "@localboard/server/write-journal";
 import { openUserData } from "@localboard/server/user-state";
 import { createNotificationActivity, notificationActivityRoutes, notificationCatchUpRoutes } from "@localboard/server/notification-activity";
@@ -22,7 +26,7 @@ import { sprintBoard, sprintFixture } from "./fixture-sprints";
 import { boardFromInput } from "@localboard/server/config";
 import { filterAvailableBoards, type AvailableBoardsResult } from "@localboard/shared/available-board";
 import { avatarProxy, memoryAvatarCache } from "@localboard/shared/avatar-proxy";
-import { DESCRIPTION_CONFLICT, type Op } from "@localboard/shared/jira-ops";
+import { DESCRIPTION_CONFLICT, sprintWriteKey, type Op } from "@localboard/shared/jira-ops";
 import { adfToText, descriptionBases, textToAdf } from "@localboard/shared/document";
 import { searchFixture } from "./fixtures/search";
 import { TITLE_MAX, TITLE_TOO_LONG } from "@localboard/shared/issue-title";
@@ -582,11 +586,14 @@ const vbIssues = () =>
     : [];
 let unrankedIssues = new Set<string>();
 let scrum: ReturnType<typeof sprintFixture> | undefined;
+let scrumAdded = false;
+const scrumBoard = () => scrum ? { ...sprintBoard, sprints: scrum.values(), estimation: scrum.estimation, removable: true } : undefined;
+const scrumOption = () => ({ id: sprintBoard.id, name: sprintBoard.name, type: "scrum", projectKey: "PLAN", projectName: "Delivery", added: scrumAdded });
 const listed = () =>
   [
     ...(searchCorpus?.values() ?? (vbBoard > 0 ? vbIssues() : issues)),
     ...createdIssues.values(),
-    ...(scrum ? [...scrum.issues.values()].map(scrum.projectIssue) : []),
+    ...(scrum && scrumAdded ? [...scrum.issues.values()].map(scrum.projectIssue) : []),
     ...bulkIssues(),
     ...(added ? [{ ...issues[1]!, key: "ADD-1", boards: [2], summary: "Added board issue" }] : []),
     ...(sharedBoards ? [{ ...issues[3]!, key: "SQUAD-1", boards: [2], summary: "Squad only issue" }] : []),
@@ -742,18 +749,25 @@ function applyOps(key: string, ops: any[]) {
   if (create) {
     if (!createSuccess) return Response.json({ key, created, others: [], error: "Jira refused the new issue." }, { status: 422 });
     // A resend of a create whose answer was lost gets the issue the first send made.
-    const ledger = create.client && `create:${create.client}`,
-      next = (ledger && made.get(ledger)) || `TEST-${90 + createdIssues.size}`;
+    const ledger = create.client && `create:${create.client}`;
+    const previous = ledger && made.get(ledger);
+    const createInScrum = scrum && create.fields.project === sprintBoard.project.key ? scrum : undefined;
+    const plan = !previous && createInScrum ? createInScrum.createIssue(create.fields.summary, create.fields.status ?? "todo") : undefined;
+    const next = previous || plan?.key || `TEST-${90 + createdIssues.size}`;
     created[key] = next;
     key = next;
-    if (!createdIssues.has(key)) {
-      if (ledger) made.set(ledger, key);
-      createdIssues.set(key, newIssue(key, create.fields));
+    if (ledger) made.set(ledger, key);
+    if (!createdIssues.has(key) && (!scrum?.issues.has(key) || plan)) {
+      if (!plan) createdIssues.set(key, newIssue(key, create.fields));
       if (create.fields.description) descriptions.set(key, create.fields.description);
     }
   }
   const touched = new Set<string>();
   for (const op of ops) {
+    if (op.op === "sprint" && scrum) {
+      const response = scrum.moveIssue(key, op.sprint);
+      if (!response.ok) return Response.json({ key, created, others: [], error: "Choose an open sprint.", ...jiraIssue(key) }, { status: 422 });
+    }
     if (jiraComments && op.op.startsWith("comment")) {
       const id = postComment(key, op);
       if (id) created[op.ref] = id;
@@ -824,7 +838,11 @@ function applyOps(key: string, ops: any[]) {
   for (const op of ops) if (op.op === "fields" && "parent" in op.fields) parents.set(key, op.fields.parent);
   const board = boardOps(key, ops, new Map(listed().flatMap((i: any) => (i.rank ? [[i.key, i.rank] as const] : []))));
   if (board.status !== undefined) moved.set(key, board.status);
-  if (board.rank !== undefined) ranked.set(key, board.rank);
+  if (board.rank !== undefined) {
+    ranked.set(key, board.rank);
+    const plan = scrum?.issues.get(key);
+    if (plan) plan.rank = board.rank;
+  }
   return Response.json({ key, created, others: others(), ...jiraIssue(key) });
 }
 // Jira's bell feed in the gateway's own shape (from a live Jira Cloud dump), so the fixture runs the real mapping.
@@ -1528,12 +1546,35 @@ async function upload(req: Request, key: string) {
 function push(kind: string) {
   for (const listener of eventListeners) listener.enqueue(new TextEncoder().encode(`data: ${kind}\n\n`));
 }
+const sprintLedger = writeLedger(userData.db);
+const sprintWrites = createJiraWrites({
+  jira: async <T>(path: string, init?: RequestInit): Promise<T> => {
+    const url = new URL(path, origin);
+    const req = new Request(url, init);
+    const response = await scrum?.route(req, url);
+    if (!response) throw new Error(`Unrouted sprint fixture request: ${req.method} ${path}`);
+    if (!response.ok) throw new JiraError(req.method, path, response.status, await response.text());
+    if (response.status === 204) return undefined as T;
+    return response.json();
+  },
+  ledger: sprintLedger, estimates: () => [], refresh: async () => null, workflowPlace: () => undefined,
+  sprintBoard: (id) => id === sprintBoard.id && scrumAdded,
+  sprintsChanged: async () => { push("boards"); },
+});
 let serverWrites = false;
 let journal = makeJournal();
 function makeJournal() {
   return createWriteJournal({ db: userData.db, scope: "fixture", canWrite: () => writable, retryMs: 50,
     execute: async (input, bytes) => {
       if (input.kind === "ops") {
+        if (input.ops[0]?.op === "sprint.manage") {
+          if (unanswered.count > 0) {
+            unanswered.count--;
+            if (unanswered.applied) await sprintWrites.applyOps(input.key, input.ops, input.board, false, input.resend);
+            return { error: "Jira did not answer.", retry: true };
+          }
+          return sprintWrites.applyOps(input.key, input.ops, input.board, false, input.resend);
+        }
         if (unanswered.count > 0) {
           unanswered.count--;
           if (unanswered.applied) applyOps(input.key, input.ops);
@@ -1572,10 +1613,11 @@ async function handle(req: Request) {
     releasedVersion = FIXTURE_VERSION;
     updateChecked = updateInstalling = false;
     await journal.stop();
-    userData.db.run("DELETE FROM write_jobs; DELETE FROM write_aliases");
+    userData.db.run("DELETE FROM write_jobs; DELETE FROM write_aliases; DELETE FROM created_issues");
     journal = makeJournal();
     const settings: FixtureSettings = await req.json();
     scrum = settings.sprints ? sprintFixture() : undefined;
+    scrumAdded = settings.sprints === true;
     serverWrites = settings.serverWrites ?? true;
     clientFailures = settings.clientFailures ?? 0;
     syncErrors = settings.syncErrors ?? [];
@@ -1777,6 +1819,16 @@ async function handle(req: Request) {
       : Response.json(job.result, { status: job.result.error ? 422 : 200 });
   }
   if (path === "/api/writes") return Response.json(journal.pending());
+  if (path === `/api/boards/${sprintBoard.id}/sprints` && req.method === "POST" && writable && scrumAdded) {
+    const body: { ops?: { command?: unknown }[] } = await req.json();
+    const command = body.ops?.[0]?.command;
+    if (!isSprintCommand(command)) return Response.json({ error: "Invalid sprint request." }, { status: 400 });
+    const id = req.headers.get("X-Localboard-Write-Id") ?? crypto.randomUUID();
+    journal.submit(id, { kind: "ops", key: sprintWriteKey(sprintBoard.id), board: sprintBoard.id, settle: false, resend: false,
+      ops: [{ op: "sprint.manage", board: sprintBoard.id, client: id, command }] });
+    requests.push({ method: req.method, path, status: 202, body });
+    return acceptedWrite(id);
+  }
   const ops = path.match(/^\/api\/issues\/([^/]+)\/ops$/);
   if (writable && ops && req.method === "POST") {
     const key = decodeURIComponent(ops[1]!),
@@ -1849,6 +1901,7 @@ async function handle(req: Request) {
       boards: [
         { id: 1, name: board.name, type: "kanban", projectKey: "TEST", projectName: "Test project" },
         { id: 2, name: "Second board", type: "kanban", projectKey: "TEST2", projectName: "Second project" },
+        ...(scrum ? [scrumOption()] : []),
       ],
       partial: false,
     });
@@ -1860,6 +1913,7 @@ async function handle(req: Request) {
     needsSetup = false;
     writable = body.writes !== false;
     added = ids.includes(2);
+    scrumAdded = !!scrum && ids.includes(sprintBoard.id);
     return Response.json({ ok: true, boards: ids, writes: writable });
   }
   // Stands in for the server's addBoard: board 2 exists on the fixture site, nothing else does.
@@ -1868,6 +1922,11 @@ async function handle(req: Request) {
       const id = boardFromInput((await req.json()).board ?? "", "https://example.atlassian.net");
       if (id === 1 || (id === 2 && (added || bulk || sharedBoards)))
         return Response.json({ id, message: `Board ${id} is already in your sidebar.` });
+      if (scrum && id === sprintBoard.id) {
+        scrumAdded = true;
+        push("boards");
+        return Response.json({ id, message: `Added ${sprintBoard.name}.` });
+      }
       if (id !== 2)
         throw new Error(
           `Board ${id} doesn't exist on example.atlassian.net, or your Jira account can't see it.`,
@@ -1938,13 +1997,14 @@ async function handle(req: Request) {
           projectName: "Second project",
           added: Boolean(added || bulk || sharedBoards),
         },
+        ...(scrum ? [scrumOption()] : []),
       ];
       body = {
         boards: filterAvailableBoards(available, url.searchParams.get("name") ?? ""),
         partial: false,
       } satisfies AvailableBoardsResult;
     }
-  } else if (path === "/api/boards")
+  } else if (path === "/api/boards") {
     body =
       syncingReads-- > 0
         ? []
@@ -1952,8 +2012,9 @@ async function handle(req: Request) {
           ? [activeBoard(), { ...activeBoard(), id: 2, name: "Squad board" }]
           : bulk || added || searchCorpus
             ? [activeBoard(), { ...activeBoard(), id: 2, name: "Second board", ...(added ? { removable: true } : {}) }]
-            : [activeBoard(), ...(scrum ? [{ ...sprintBoard, sprints: scrum.values(), estimation: scrum.estimation }] : [])];
-  else if (path === "/api/issues")
+            : [activeBoard()];
+    if (Array.isArray(body) && body.length && scrumAdded) body.push(scrumBoard());
+  } else if (path === "/api/issues")
     body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
   else if (path === "/api/search-text")
     body = Object.fromEntries(listed().flatMap((issue: Issue) => {
@@ -1967,7 +2028,7 @@ async function handle(req: Request) {
       users: catalog.users.map((name, i) => ({ id: `catalog-${i}`, name })),
       labels: catalog.labels,
       versions: { TEST: versions() },
-      types: { TEST: issueTypes },
+      types: { TEST: issueTypes, ...(scrum ? { PLAN: issueTypes } : {}) },
     } satisfies JiraOptions;
   else if (path === "/api/view-defaults") body = {};
   else if (path === "/api/users") {

@@ -151,6 +151,6 @@ export function useEffectiveSettings(board: number) {
   return settings;
 }
 /** Whether the issues a board shows carry estimates: My issues shows every board's. */
-const estimates = (s: State, board: number) => !!s.boards.find(({ id }) => id === board)?.estimation || hasEstimates(s.issues, board === s.board && isMyIssues(s) ? undefined : board);
+const estimates = (s: State, board: number) => hasEstimates(s.issues, board === s.board && isMyIssues(s) ? undefined : board);
 export const boardHasEstimates = (board: number) => estimates(get(), board);
 export const useBoardHasEstimates = (board: number) => useStore((s) => estimates(s, board));

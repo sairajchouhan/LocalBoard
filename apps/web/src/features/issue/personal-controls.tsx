@@ -1,3 +1,4 @@
+import { issueSprint } from "@localboard/shared/view-model";
 import { compareText } from "@localboard/shared/compare";
 import { EntityIdentifier } from "../../components/entity-identifier";
 import { type Board, type Issue, type IssueDraft, type JiraOptions, type User } from "@localboard/shared/issue-model";
@@ -55,9 +56,10 @@ import {
   LabelsMenu,
   ProjectMenu,
   MilestoneMenu,
+  SprintMenu,
   DueMenu,
 } from "./property-menu";
-import { usePeople, get, set, useStore, issueBoardId, issueBoard } from "../../state/store";
+import { usePeople, get, set, useStore, issueBoardId, issueBoard, sprintBoardFor } from "../../state/store";
 import { actions, beginCreate, keepComposerFiles } from "../../state/issue-actions";
 import { addBoard, fetchAvailableBoards, removeBoard } from "../../state/server-data";
 import { filterAvailableBoards, type AvailableBoard } from "@localboard/shared/available-board";
@@ -247,6 +249,7 @@ export function CreateIssue() {
   const type = preferred && types.includes(preferred) ? preferred : (types[0] ?? "Task");
   const labelList = useMemo(() => labels.split(",").map((l) => l.trim()).filter(Boolean), [labels]);
   // What the draft holds: the board and type as shown, so it comes back on the same board with the same type.
+  const sprint = issueSprint(draft, board.sprints);
   const fields = useMemo(() => ({ ...draft, board: board.id, type }), [draft, board.id, type]);
   // A copy isn't a draft of your own: it keeps nothing, and cancelling it leaves the kept draft as it was.
   const localDraft = useComposerLocalDraft(account, !initial.copy, {
@@ -545,6 +548,12 @@ export function CreateIssue() {
               onChange: (type: string) => setDraft({ ...draft, type }),
             }}
           />
+          {board.sprints && (
+            <PropertyPill label="Sprint" current={sprint?.name ?? "Backlog"}
+              value={sprint?.name} icon={<Icon name="clock" size={14} />}
+              menu={SprintMenu} menuProps={{ board, value: sprint?.id ?? null,
+                onChange: (id: number | null) => setDraft({ ...draft, sprintIds: id === null ? [] : [id] }) }} />
+          )}
           <PropertyPill
             label="Milestone"
             current={draft.milestones?.[0]?.name ?? "No milestone"}
@@ -682,6 +691,7 @@ export type IssueField =
   | "labels"
   | "project"
   | "milestone"
+  | "sprint"
   | "due";
 type IssueMenuProps = {
   issue: Issue;
@@ -696,6 +706,7 @@ const issueFieldMenus = {
   labels: IssueLabelsMenu,
   project: IssueProjectMenu,
   milestone: IssueMilestoneMenu,
+  sprint: IssueSprintMenu,
   due: IssueDueMenu,
 };
 /** The open issue's property button a picker opens beside: the focused label chip for labels, else its `prop-<field>` row.
@@ -821,6 +832,13 @@ function IssueProjectMenu({ issue, anchor, close }: IssueMenuProps) {
       }}
     />
   );
+}
+
+function IssueSprintMenu({ issue, anchor, close }: IssueMenuProps) {
+  const board = useStore((s) => sprintBoardFor(issue, s));
+  if (!board) return null;
+  return <SprintMenu board={board} anchor={anchor} close={close} value={issueSprint(issue, board.sprints)?.id ?? null}
+    onChange={(id) => actions.sprint(issue.key, board, id)} />;
 }
 
 function IssueMilestoneMenu({ issue, anchor, close }: IssueMenuProps) {

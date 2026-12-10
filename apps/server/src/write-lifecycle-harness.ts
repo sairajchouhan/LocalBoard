@@ -16,6 +16,8 @@ export const ALL_OP_KINDS = {
   "attachment.add": true,
   "attachment.delete": true,
   rank: true,
+  sprint: true,
+  "sprint.manage": true,
   create: true,
   delete: true,
   comment: true,

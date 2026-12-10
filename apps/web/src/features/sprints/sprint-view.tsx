@@ -5,6 +5,7 @@ import { boardEstimate, sprintScope } from "@localboard/shared/view-model";
 import { Button } from "../../components/button";
 import { Icon } from "../../components/icons";
 import { useStore } from "../../state/store";
+import { CreateSprint, SprintActions } from "./sprint-controls";
 import { navigate } from "../navigation/app-navigation";
 
 const dayMs = 86_400_000;
@@ -28,11 +29,12 @@ export function SprintDates({ sprint }: { sprint: Sprint }) {
 
 function totals(board: Board, issues: Issue[], sprint: Sprint) {
   const counts = { done: 0, started: 0, todo: 0, points: 0 };
+  const done = new Set(board.columns.at(-1)?.statuses.map(({ id }) => id));
   for (const issue of issues) {
     if (!issue.sprintIds?.includes(sprint.id)) continue;
     const category = statusById(board, issue.status)?.category ?? issue.jiraStatus?.category;
-    if (category === "done") counts.done++;
-    else if (category === "indeterminate") counts.started++;
+    if (done.has(issue.status)) counts.done++;
+    else if (category === "indeterminate" || category === "done") counts.started++;
     else counts.todo++;
     counts.points += boardEstimate(issue, board) ?? 0;
   }
@@ -61,6 +63,7 @@ export function SprintSummary({ board, sprint, issues, clickable = false }: {
             {days} {days === 1 ? "day" : "days"} {remaining < 0 ? "overdue" : "left"}
           </span>
         )}
+        <SprintActions board={board} sprint={sprint} />
       </div>
       <div className="flex flex-wrap gap-x-3 text-[12px] text-fg-3">
         <SprintDates sprint={sprint} />
@@ -89,9 +92,10 @@ const SECTIONS = [
 ] as const;
 
 export function SprintCatalog({ board, issues }: { board: Board; issues: Issue[] }) {
-  if (!board.sprints?.length) return <p className="px-6 py-8 text-sm text-fg-3">No sprints yet.</p>;
   return (
-    <div className="ui-scroll-stable grid content-start gap-6 overflow-auto p-5">
+    <div className="ui-scroll-stable grid w-full content-start gap-6 overflow-auto p-5">
+      <div className="flex justify-end"><CreateSprint board={board} /></div>
+      {!board.sprints?.length && <p className="text-sm text-fg-3">No sprints yet.</p>}
       {SECTIONS.map(([state, label]) => {
         const sprints = board.sprints?.filter((sprint) => sprint.state === state) ?? [];
         if (state === "closed") sprints.sort((a, b) => (b.completeDate ?? b.endDate ?? "").localeCompare(a.completeDate ?? a.endDate ?? ""));

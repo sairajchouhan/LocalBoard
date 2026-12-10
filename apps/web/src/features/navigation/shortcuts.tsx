@@ -1,4 +1,3 @@
-import { sprintScope, type Scope } from "@localboard/shared/view-model";
 import { isSidebarNarrow } from "./sidebar-layout";
 import { spaceAtSlot } from "./sidebar-order";
 import { newSubIssueDraft } from "../issue/sub-issue-draft";
@@ -16,14 +15,14 @@ import { GROUPING_ACTION, ORDERING_ACTION } from "../views/view-choices";
 import { activeView } from "../views/saved-views";
 import { saveOverlayToView, backToInbox, canGoBack, goBack, goForward, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { canMergeOverlay } from "@localboard/shared/saved-view-model";
-import { boardView, filterCount, groupStep, groupVisibility, visibleOrder } from "@localboard/shared/view-model";
+import { boardView, filterCount, groupStep, groupVisibility, sprintScope, visibleOrder, type Scope } from "@localboard/shared/view-model";
 import { collapseTarget } from "../views/group-collapse";
 import { forgetIssueIntents, post, run as command } from "./commands";
 import { canHaveSubIssues } from "@localboard/shared/issue-properties";
 import { epicLocked, listsSubIssues, nestable, titleParentOf } from "@localboard/shared/epics";
 import { childrenByParent } from "../issue/sub-issue-model";
 import { getHotkeyManager, PUNCTUATION_CODE_MAP, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
-import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId } from "../../state/store";
+import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId, sprintBoardFor } from "../../state/store";
 import { actions, beginCreate, beginCreateInView } from "../../state/issue-actions";
 import { currentKey } from "../../state/browser-outbox";
 import { redoEdit, undoEdit } from "../../state/undo-actions";
@@ -772,6 +771,15 @@ export const shortcuts: Shortcut[] = [
       : {}),
     run: issueOverlay(value),
   })),
+  {
+    id: "sprint",
+    name: "Move to sprint…",
+    group: "Issues",
+    hotkey: "Shift+C",
+    issue: true,
+    when: (s, issue) => s.writable && !!issue && !!sprintBoardFor(issue, s),
+    run: issueOverlay("sprint"),
+  },
   {
     id: "assign-me",
     name: "Assign to me",

@@ -24,9 +24,26 @@ type Fields = {
   project?: string | null;
 };
 /** One Jira change. The client derives these from an edit's before and after state; the server runs them. */
+export type SprintDetails = { name: string; goal: string; startDate?: string; endDate?: string };
+export type SprintDestination = { kind: "backlog" } | { kind: "sprint"; id: number } | { kind: "new"; name: string };
+export type SprintCommand =
+  | { action: "create"; details: SprintDetails }
+  | { action: "edit"; id: number; details: SprintDetails }
+  | { action: "start"; id: number; startDate: string; endDate: string }
+  | { action: "complete"; id: number; destination: SprintDestination }
+  | { action: "delete"; id: number };
+export type SprintWrite = { op: "sprint.manage"; board: number; command: SprintCommand; client: string };
+export const sprintWriteKey = (board: number) => `sprint-board-${board}`;
+export const sprintBoardOfWrite = (key: string) => {
+  const id = /^sprint-board-([1-9]\d*)$/.exec(key)?.[1];
+  return id ? Number(id) : undefined;
+};
+
 export type Op =
   | { op: "fields"; fields: Fields }
   | { op: "status"; status: string }
+  | { op: "sprint"; sprint: number | null }
+  | SprintWrite
   | { op: "watcher"; id: string; add: boolean }
   | { op: "attachment.add"; id: string; name: string }
   | { op: "attachment.delete"; id: string }
@@ -69,6 +86,7 @@ export const JIRA_ISSUE_FIELDS = [
   "due",
   "parent",
   "milestones",
+  "sprintIds",
   "estimate",
   "type",
   "typeIcon",
@@ -243,6 +261,7 @@ export function opsFor(before: Side, after: Side, issues: Map<string, Issue>): O
         },
         ...(b.created ? { client: `${b.key}@${b.created}` } : {}),
       },
+      ...(b.sprintIds?.length ? [{ op: "sprint" as const, sprint: b.sprintIds[0]! }] : []),
       ...(b.attachments ?? []).map((file): Op => ({
         op: "attachment.add",
         id: file.id,
@@ -277,6 +296,10 @@ export function opsFor(before: Side, after: Side, issues: Map<string, Issue>): O
   }
   if (Object.keys(fields).length) ops.push({ op: "fields", fields });
   if (a.status !== b.status) ops.push({ op: "status", status: b.status });
+  if (!same(a.sprintIds ?? [], b.sprintIds ?? [])) {
+    const destination = b.sprintIds?.find((id) => !a.sprintIds?.includes(id)) ?? null;
+    ops.push({ op: "sprint", sprint: destination });
+  }
   if (b.rank !== undefined && a.rank !== b.rank) {
     const anchor = rankOp(a, b, issues);
     if (anchor) ops.push({ op: "rank", ...anchor });

@@ -426,6 +426,9 @@ export function createOutbox(ports: OutboxPorts, events: OutboxEvents) {
       if (outbox.some(job => job.requestId === requestId)) return;
       outbox.push({ key, ops, board, requestId, accepted: true, started: true });
     },
+    stage(requestId: string, key: string, ops: Op[]) {
+      if (!outbox.some(job => job.requestId === requestId)) outbox.push({ key, ops, requestId });
+    },
     enqueue(key: string, ops: Op[]) {
       if (!ops.length) return;
       const waiting = outbox.findLast(job => job.key === key && !job.started && !job.accepted);

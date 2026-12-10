@@ -1,5 +1,5 @@
 import type { Database } from "bun:sqlite";
-import { isWriteOps } from "./write-request";
+import { isSprintCommand, isWriteOps } from "./write-request";
 import { createWriteJournal, WriteIdentityConflict } from "./write-journal";
 import type { BunRequest } from "bun";
 import type { AvailableBoardsResult } from "@localboard/shared/available-board";
@@ -7,7 +7,7 @@ import type { InboxFeed, InboxGroupPage, InboxItem, InboxNote } from "@localboar
 import type { InboxContext } from "@localboard/shared/inbox-context";
 import type { Board, JiraAttachment, JiraOptions, User } from "@localboard/shared/issue-model";
 import { localApiRoutes, localOnly } from "@localboard/shared/local-request";
-import { isAppKey, type Op } from "@localboard/shared/jira-ops";
+import { isAppKey, sprintWriteKey, type Op } from "@localboard/shared/jira-ops";
 import type { PropertyPoll, ServerEvent } from "@localboard/shared/property-poll";
 import { columnInScope, isBacklog } from "@localboard/shared/view-model";
 import { ISSUE_STREAM_TYPE } from "@localboard/shared/issue-boot";
@@ -575,6 +575,18 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       if (!job) return Response.json({ error: "No such write." }, { status: 404 });
       return job.state === "pending" ? accepted(job.id) : writeJsonResponse(job.result);
     }),
+    "/api/boards/:board/sprints": {
+      POST: writable(async (req: BunRequest<"/api/boards/:board/sprints">) => {
+        const board = Number(req.params.board);
+        const body: { ops?: { command?: unknown }[] } | null = await req.json().catch(() => null);
+        const command = body?.ops?.[0]?.command;
+        if (!Number.isSafeInteger(board) || board <= 0 || !isSprintCommand(command))
+          return Response.json({ error: "Invalid sprint request." }, { status: 400 });
+        const id = writeId(req);
+        return submit(req, id, { kind: "ops", key: sprintWriteKey(board), board,
+          ops: [{ op: "sprint.manage", board, command, client: id }], settle: false, resend: false });
+      }),
+    },
     "/api/issues/:key/ops": {
       POST: writable(async (req: BunRequest<"/api/issues/:key/ops">) => {
         let body: { ops: unknown; board?: unknown; settle?: unknown; resend?: unknown };

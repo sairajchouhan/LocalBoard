@@ -1,5 +1,5 @@
 import { isPersonTab, type PersonTab } from "./people";
-import type { Scope } from "./view-model";
+import { isScope, type Scope } from "./view-model";
 
 /**
  * Linear's "Default home view" preference (`X3.general.defaultHomeView` in startup-entry.Dt5YDWdY.js), adapted to
@@ -24,7 +24,6 @@ export const HOME_VIEW_OPTIONS = [
 ] as const satisfies readonly { value: DefaultHomeView; name: string }[];
 
 const VALID_HOME_VIEWS = new Set<string>(HOME_VIEW_OPTIONS.map((o) => o.value));
-const SCOPES = new Set<string>(["all", "active", "backlog"]);
 
 export function parseHomeView(raw: unknown): DefaultHomeView {
   return typeof raw === "string" && VALID_HOME_VIEWS.has(raw) ? (raw as DefaultHomeView) : DEFAULT_HOME_VIEW;
@@ -50,8 +49,8 @@ export function parseLastVisited(raw: unknown): LastVisitedPlace | null {
     case "view":
       return typeof v.id === "string" && v.id ? { to: "view", id: v.id } : null;
     case "board":
-      return typeof v.board === "number" && Number.isFinite(v.board) && typeof v.scope === "string" && SCOPES.has(v.scope)
-        ? { to: "board", board: v.board, scope: v.scope as Scope }
+      return typeof v.board === "number" && Number.isFinite(v.board) && isScope(v.scope)
+        ? { to: "board", board: v.board, scope: v.scope }
         : null;
     default:
       return null;

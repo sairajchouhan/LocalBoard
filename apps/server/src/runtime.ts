@@ -44,6 +44,8 @@ export async function startRuntime(
     ledger: mirror.ledger,
     refresh: mirror.refresh,
     workflowPlace: mirror.workflowPlace,
+    sprintBoard: (id) => !!mirror.boards().find((board) => board.id === id)?.sprints,
+    sprintsChanged: mirror.sprintsChanged,
   });
   inbox.setInboxActivityObserver(
     (events) => {

@@ -1,6 +1,7 @@
+import { issueSprint } from "@localboard/shared/view-model";
 import { type Issue, type IssueDraft } from "@localboard/shared/issue-model";
 import { createElement } from "react";
-import { get, boardOf, ME, issueBoardId } from "../../state/store";
+import { get, boardOf, ME, issueBoardId, sprintBoardFor } from "../../state/store";
 import { actions, beginCreate } from "../../state/issue-actions";
 import { isLocalIssue, hasLocalJiraChanges } from "../../state/local-edits";
 import { ui } from "../navigation/app-navigation";
@@ -228,6 +229,18 @@ export function issueMenuEntries(
         },
       }),
   });
+  const sprintBoard = sprintBoardFor(issue);
+  const current = issueSprint(issue, sprintBoard?.sprints);
+  const sprintEntries: ActionEntry[] = get().writable && sprintBoard ? [
+    property("Sprint", "clock", "sprint", {
+      placeholder: "Move to sprint…",
+      children: [{ id: null, name: "Backlog" }, ...(sprintBoard.sprints ?? []).filter(({ state }) => state !== "closed")].map((sprint) => ({
+        name: sprint.name,
+        selected: (current?.id ?? null) === sprint.id,
+        run: () => { actions.sprint(issue.key, sprintBoard, sprint.id); close(); },
+      })),
+    }),
+  ] : [];
   const properties: ActionEntry[] = [
     {
       name: "Issue type",
@@ -439,6 +452,7 @@ export function issueMenuEntries(
           due,
           inline.labels,
           inline.project,
+          ...sprintEntries,
           {
             name: "More properties",
             icon: "square-dots",
@@ -447,7 +461,7 @@ export function issueMenuEntries(
           ...actionsAfter,
           remove,
         ]
-      : [due, ...properties, ...actionsAfter, remove];
+      : [due, ...sprintEntries, ...properties, ...actionsAfter, remove];
   return presentation === "row" && moves.length ? withMoveEntry(entries, moveMenu(moves)) : entries;
 }
 /** Linear's copy actions (`TX`), one row per kind: the issue menu's Copy submenu and the breadcrumb menu list the same rows. */

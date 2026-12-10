@@ -26,6 +26,7 @@ const webkitSpecs = [
   "setup-wizard.e2e.ts",
   "profiles.e2e.ts",
   "server-writes.e2e.ts",
+  "sprints.e2e.ts",
 ];
 
 /** Workers re-load this file without the runner's argv, so asking for an opt-in mode once marks the run for them. */

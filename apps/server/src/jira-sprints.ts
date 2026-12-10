@@ -12,7 +12,7 @@ export function boardEstimation(value: unknown): Board["estimation"] {
   return { fieldId: field.fieldId, name: "displayName" in field && typeof field.displayName === "string" ? field.displayName : "Estimate" };
 }
 
-function jiraSprint(raw: unknown): Sprint {
+export function jiraSprint(raw: unknown): Sprint {
   if (!raw || typeof raw !== "object" || !("id" in raw) || typeof raw.id !== "number" ||
     !("originBoardId" in raw) || typeof raw.originBoardId !== "number" ||
     !("name" in raw) || typeof raw.name !== "string" || !("state" in raw) ||
@@ -30,12 +30,13 @@ function jiraSprint(raw: unknown): Sprint {
 }
 
 /** A successful empty list is still a sprint-capable board. A refused read leaves the previous catalog intact. */
-export async function readSprints(jira: JiraRequest, board: number): Promise<Sprint[] | null> {
+export async function readSprints(jira: JiraRequest, board: number, state?: "active,future"): Promise<Sprint[] | null> {
   const rows = new Map<number, Sprint>();
   const maxResults = 50;
   for (let startAt = 0; ; ) {
+    const params = new URLSearchParams({ startAt: String(startAt), maxResults: String(maxResults), ...(state ? { state } : {}) });
     const page = await jira<{ values: unknown[]; isLast?: boolean; total?: number }>(
-      `${sprintPath(board)}?startAt=${startAt}&maxResults=${maxResults}`,
+      `${sprintPath(board)}?${params}`,
     ).catch((error: unknown) => {
       if (startAt === 0 && error instanceof JiraError && error.status === 400) return null;
       throw error;
@@ -49,6 +50,26 @@ export async function readSprints(jira: JiraRequest, board: number): Promise<Spr
     if (page.isLast || page.values.length === 0 || (page.total !== undefined && startAt >= page.total))
       return [...rows.values()];
   }
+}
+
+/** Open state is polled separately from issues. An open sprint that vanishes is checked by ID for closure or deletion. */
+export async function refreshOpenSprints(jira: JiraRequest, board: number, previous: Sprint[]): Promise<Sprint[] | null> {
+  const open = await readSprints(jira, board, "active,future");
+  if (!open) return null;
+  const openIds = new Set(open.map(({ id }) => id));
+  const closed = previous.filter(({ state }) => state === "closed");
+  const gone = previous.filter(({ id, state }) => state !== "closed" && !openIds.has(id));
+  const changed = await Promise.all(gone.map(({ id }) =>
+    jira<unknown>(`/rest/agile/1.0/sprint/${id}`).then(jiraSprint).catch((error: unknown) => {
+      if (error instanceof JiraError && (error.status === 404 || error.status === 403)) return undefined;
+      throw error;
+    }),
+  ));
+  for (const sprint of changed) {
+    if (sprint?.state === "closed") closed.push(sprint);
+    else if (sprint) open.push(sprint);
+  }
+  return [...closed, ...open];
 }
 
 /** Jira Cloud can return objects or legacy GreenHopper strings in the custom sprint field. */

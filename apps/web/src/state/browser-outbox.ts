@@ -1,8 +1,9 @@
 import { pollWriteReceipt, fetchWriteEndpoint } from "@localboard/shared/write-transport";
-import { apiURL, fetchApi } from "../lib/profile";
+import { readStored } from "../lib/browser-storage";
+import { apiURL, fetchApi, profileKey } from "../lib/profile";
 import { prepareOps, uploadingIn } from "./jira-media";
 import { createOutbox, type OutboxEvents } from "./outbox";
-import type { Op } from "@localboard/shared/jira-ops";
+import { sprintBoardOfWrite, sprintWriteKey, type Op, type SprintCommand, type SprintWrite } from "@localboard/shared/jira-ops";
 import { get, set } from "./store";
 import { forgetWriteReceipt, rememberWriteReceipt, writeReceiptIds, writeStatusURL } from "./write-receipts";
 
@@ -10,6 +11,19 @@ const tabId = crypto.randomUUID();
 type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved">;
 let issueEffects: IssueWriteEffects & { beforeRecovered: (answer: import("./outbox").Answer) => Promise<void> };
 const recovering = new Map<string, string>();
+const sprintQueuePrefix = () => `${profileKey("localboard-sprint-write")}:`;
+const sprintQueueItem = (id: string) => sprintQueuePrefix() + id;
+function stagedSprints(): SprintWrite[] {
+  try {
+    const prefix = sprintQueuePrefix();
+    return Object.keys(localStorage).filter(key => key.startsWith(prefix)).flatMap((key) => {
+      const write = readStored<SprintWrite | null>(key, (value) => value as SprintWrite | null, null);
+      return write?.op === "sprint.manage" && key === sprintQueueItem(write.client) ? [write] : [];
+    });
+  } catch {
+    return [];
+  }
+}
 
 const UNREACHABLE = "Can't reach the LocalBoard server. Your edits are kept locally — retrying…";
 const writes = createOutbox(
@@ -21,7 +35,9 @@ const writes = createOutbox(
         accepted?.();
         return pollWriteReceipt(writeStatusURL(id), fetch, progress);
       }
-      return fetchWriteEndpoint(apiURL(`/api/issues/${encodeURIComponent(key)}/ops`), {
+      const board = sprintBoardOfWrite(key);
+      const url = board === undefined ? `/api/issues/${encodeURIComponent(key)}/ops` : `/api/boards/${board}/sprints`;
+      return fetchWriteEndpoint(apiURL(url), {
         method: "POST", headers: { "Content-Type": "application/json", ...(id ? { "X-Localboard-Write-Id": id } : {}) },
         body: JSON.stringify(body),
       }, fetch, accepted, progress);
@@ -50,6 +66,19 @@ const writes = createOutbox(
       }),
     uploadsOnly: (key) => issueEffects.uploadsOnly(key),
     answered: async (answer) => {
+      if (answer.ops[0]?.op === "sprint.manage") {
+        if (answer.requestId) {
+          try { localStorage.removeItem(sprintQueueItem(answer.requestId)); } catch {}
+          forgetWriteReceipt(answer.requestId);
+        }
+        const text = answer.result.error;
+        set({
+          pendingWrites: writes.pending(),
+          ...(text ? { writeError: { key: "Sprint", text } }
+            : get().writeError?.key === "Sprint" ? { writeError: null } : {}),
+        });
+        return;
+      }
       if (answer.requestId && recovering.delete(answer.requestId) &&
         ![...recovering.values()].some(key => writes.currentKey(key) === writes.currentKey(answer.key)))
         await issueEffects.beforeRecovered(answer);
@@ -77,10 +106,14 @@ export function connectBrowserOutbox(effects: typeof issueEffects) {
         if (!response.ok) throw new Error("Could not recover saved Jira writes.");
         const input: { kind: string; key: string; ops?: Op[]; board?: number } = await response.json();
         if (input.kind === "ops" && input.ops) {
-          keys.add(input.key); recovering.set(id, input.key);
+          if (input.ops[0]?.op !== "sprint.manage") {
+            keys.add(input.key);
+            recovering.set(id, input.key);
+          }
           writes.restore(id, input.key, input.ops, input.board);
         }
       }
+      for (const op of stagedSprints()) writes.stage(op.client, sprintWriteKey(op.board), [op]);
       return keys;
     },
 
@@ -98,3 +131,12 @@ export const {
 } = writes;
 
 export const draftEditorId = () => tabId;
+
+export function queueSprintWrite(board: number, command: SprintCommand) {
+  const client = crypto.randomUUID();
+  const op: SprintWrite = { op: "sprint.manage", board, command, client };
+  // Until the local server accepts the command, the outbox can resend it with the same request ID after reload.
+  try { localStorage.setItem(sprintQueueItem(client), JSON.stringify(op)); } catch {}
+  writes.stage(client, sprintWriteKey(board), [op]);
+  writes.flush();
+}

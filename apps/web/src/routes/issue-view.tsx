@@ -48,7 +48,7 @@ import { ActivityGate, useActivityReveal } from "../features/issue/activity-load
 import { normalizeDocument } from "@localboard/shared/document";
 import { imageCommentIds } from "../features/media/media-edits";
 import { DueIcon, Icon, PriorityIcon, StatusIcon, TypeDot, hue } from "../components/icons";
-import { ME, get, useStore, isWatching, statusOf } from "../state/store";
+import { ME, get, useStore, isWatching, sprintBoardFor, statusOf } from "../state/store";
 import { issueURL, jiraIssueURL } from "../features/issue/issue-urls";
 import { LINEAR_RELATIONS, relationSections } from "@localboard/shared/relations";
 import { IssueKeyLink } from "../features/navigation/app-link";
@@ -452,7 +452,7 @@ function RelatedIssue({ relation }: { relation: Relation }) {
   );
 }
 type PropertyOverlay =
-  "status" | "assign" | "priority" | "type" | "labels" | "project" | "milestone" | "due";
+  "status" | "assign" | "priority" | "type" | "labels" | "project" | "milestone" | "sprint" | "due";
 /** A read-only property (Jira can't change it): the trigger's text and icon box without the button. */
 const READ_ONLY =
   "ml-px flex h-7 max-w-full items-center gap-1.5 rounded-full pr-2.5 pl-1.5 text-fg-2 [&>:first-child]:grid [&>:first-child]:size-4 [&>:first-child]:place-items-center";
@@ -528,8 +528,8 @@ function ProjectProperty({ issue }: { issue: Issue }) {
 }
 function Properties({ issue }: { issue: Issue }) {
   const status = statusOf(issue);
-  const sprintBoard = useStore((s) => s.boards.find((board) => board.id === s.board && board.sprints && issue.boards.includes(board.id))
-    ?? s.boards.find((board) => board.sprints && issue.boards.includes(board.id)));
+  const sprintBoard = useStore((s) => sprintBoardFor(issue, s));
+  const writable = useStore((s) => s.writable);
   const sprintHistory = sprintBoard?.sprints?.filter(({ id }) => issue.sprintIds?.includes(id)) ?? [];
   const openSprint = sprintHistory.find(({ state }) => state !== "closed");
   return (
@@ -622,7 +622,7 @@ function Properties({ issue }: { issue: Issue }) {
       </IssueDetailsSection>
       {sprintBoard && (
         <IssueDetailsSection name="Sprint">
-          <PropertyPill id="prop-sprint" icon={<Icon name="clock" />}>{openSprint?.name ?? "No sprint"}</PropertyPill>
+          <PropertyPill id="prop-sprint" overlay={writable ? "sprint" : undefined} tip="Move to sprint" icon={<Icon name="clock" />}>{openSprint?.name ?? "No sprint"}</PropertyPill>
           {sprintHistory.filter(({ state }) => state === "closed").map((sprint) => (
             <PropertyPill key={sprint.id} id={`prop-sprint-${sprint.id}`} title="Closed sprint" icon={<Icon name="clock" />}>
               {sprint.name}

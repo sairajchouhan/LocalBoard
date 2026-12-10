@@ -48,13 +48,16 @@ export function issueProjection(siteFields: any[] | null, boardEstimates: Readon
     : ["customfield_10023", "customfield_10016"];
   return {
     /** Story point field IDs, the preferred one first. */
-    estimates, sprint,
+    estimates,
+    sprint,
     /** Jira's `fields=` list for every issue read the mirror stores: what `slim` reads, plus the detail's description and comments. */
-    get fields() { return [...new Set([
-      "summary,status,issuetype,priority,assignee,reporter,creator,created,updated,resolutiondate,statuscategorychangedate,duedate,project,issuelinks,labels,parent,description,comment,fixVersions,watches,attachment,customfield_10000",
-      rank,
-      ...estimates, ...boardEstimates, ...(sprint ? [sprint] : []),
-    ])].join(","); },
+    get fields() {
+      const custom = new Set([rank, ...estimates, ...boardEstimates, ...(sprint ? [sprint] : [])]);
+      return [
+        "summary,status,issuetype,priority,assignee,reporter,creator,created,updated,resolutiondate,statuscategorychangedate,duedate,project,issuelinks,labels,parent,description,comment,fixVersions,watches,attachment,customfield_10000",
+        ...custom,
+      ].join(",");
+    },
     /** What the board and search need for every issue; the rich description and comments stay in the raw record. Which boards
      *  hold it is the mirror's to say (issue-store.ts), not the record's. */
     slim(i: any) {

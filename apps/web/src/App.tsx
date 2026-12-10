@@ -253,6 +253,7 @@ function Overlays() {
           overlay === "labels" ||
           overlay === "project" ||
           overlay === "milestone" ||
+          overlay === "sprint" ||
           overlay === "due") && <PropertyPicker issue={current} field={overlay} />}
       {current && overlay === "options" && <IssueOptions issue={current} />}
       {current && overlay === "reminder" && <ReminderPicker issue={current} />}

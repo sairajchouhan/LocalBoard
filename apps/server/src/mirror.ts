@@ -26,7 +26,7 @@ import { createNotificationActivity } from "./notification-activity";
 import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
-import { boardEstimation, readSprints } from "./jira-sprints";
+import { boardEstimation, readSprints, refreshOpenSprints } from "./jira-sprints";
 import { keptChildren, keptIssues } from "./kept-issues";
 import {
   cadence,
@@ -78,7 +78,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   const store = issueStore(db);
   /** Bumped when every board needs a full sync on its next turn: "5" came with per-board membership, whose migration kept only
    *  the last board's claim to a shared issue. */
-  const FIELDS = "6";
+  const fieldVersion = () => JSON.stringify(["6", projection.sprint]);
   db.run("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
   // Drop orphaned server-side view-default:* entries (defaults moved to browser localStorage).
   db.run("DELETE FROM meta WHERE k LIKE 'view-default:%'");
@@ -167,13 +167,24 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   }
 
   const sprintReads = new Map<number, Promise<boolean>>();
+  const lastClosedRead = new Map<number, number>();
+  const CLOSED_REFRESH_MS = 15 * 60_000;
+  async function readSprintCatalog(board: number, previous: Sprint[] | null, probe: boolean) {
+    if (!previous || probe || Date.now() - (lastClosedRead.get(board) ?? 0) >= CLOSED_REFRESH_MS) {
+      const all = await readSprints(jira, board);
+      lastClosedRead.set(board, Date.now());
+      return all;
+    }
+    return refreshOpenSprints(jira, board, previous);
+  }
   function refreshSprints(board: number, probe = false) {
     const pending = sprintReads.get(board);
     if (pending) return pending;
     const key = `sprints:${board}`;
     const previous = getMeta(key);
     if (previous === "null" && !probe) return Promise.resolve(false);
-    const read = readSprints(jira, board).then((sprints) => {
+    const saved: Sprint[] | null = JSON.parse(previous ?? "null");
+    const read = readSprintCatalog(board, saved, probe).then((sprints) => {
       const current = JSON.stringify(sprints);
       if (current === previous) return false;
       setMeta(key, current);
@@ -182,6 +193,17 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     }).finally(() => sprintReads.delete(board));
     sprintReads.set(board, read);
     return read;
+  }
+
+  async function sprintsChanged(board: number) {
+    try {
+      await sprintReads.get(board)?.catch(() => {});
+      await refreshSprints(board, true);
+    } catch (error) {
+      console.error(`[sprints] board ${board}:`, String(error).slice(0, 200));
+    }
+    boardSchedule.heat(false);
+    live.wake();
   }
 
   /** While a first sync streams in, open tabs re-read the mirror at most this often. */
@@ -198,6 +220,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   async function readFullBoard(board: number, shown?: () => void) {
     const t0 = Date.now(),
       first = !getMeta(`full:${board}`);
+    const version = fieldVersion();
     // Newest keys first keeps recent active tickets ahead of archived history, and stays stable across parallel startAt pages.
     const jql = "ORDER BY key DESC";
     // On a board's first sync, load the 100 most recently updated active (non-Done) issues right away so the user lands in
@@ -237,7 +260,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     boardSync.set(board, { ...boardSync.get(board), progress: undefined });
     setMeta(`full:${board}`, String(t0));
     setMeta(`inc:${board}`, String(t0));
-    setMeta(`fields:${board}`, FIELDS);
+    setMeta(`fields:${board}`, version);
     console.log(`[sync] board ${board}: full, ${total} issues, ${gone} removed, ${Date.now() - t0}ms`);
   }
 
@@ -245,7 +268,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   async function incrementalSync(board: number): Promise<string[]> {
     const t0 = Date.now();
     const since = Number(getMeta(`inc:${board}`));
-    const skipUnchanged = getMeta(`fields:${board}`) === FIELDS;
+    const skipUnchanged = getMeta(`fields:${board}`) === fieldVersion();
     // Relative minutes avoid JQL's profile-timezone date parsing; +1 minute of overlap.
     const jql = `updated >= -${Math.ceil((t0 - since) / 60_000) + 1}m ORDER BY key ASC`;
     const keys: string[] = [];
@@ -265,7 +288,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     // A board added in the app is still streaming in: its own read tells open tabs.
     if (fullSyncs.has(board)) return false;
     const lastFull = Number(getMeta(`full:${board}`) ?? 0);
-    if (getMeta(`fields:${board}`) !== FIELDS || Date.now() - lastFull > FULL_SYNC_EVERY_MS)
+    if (getMeta(`fields:${board}`) !== fieldVersion() || Date.now() - lastFull > FULL_SYNC_EVERY_MS)
       return (await fullSync(board), true);
     // A board mirrored before its project was kept reads its configuration again, once.
     if (!("project" in (JSON.parse(getMeta(`config:${board}`) ?? "{}") as object)))
@@ -421,6 +444,10 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
 
   async function loop() {
     while (!lifetime.signal.aborted) {
+      if (Date.now() >= nextFieldRead) {
+        projection = issueProjection(await readSiteFields(), boardEstimates);
+        ESTIMATES = projection.estimates;
+      }
       const due = boardSchedule.due(BOARDS);
       const changed = await Promise.all(
         due.map(async (b) => {
@@ -542,15 +569,24 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     }
   }
 
-  /**
-   * Starts the mirror; the server awaits it before serving. Importing this module only opens the cache.
-   * Discovers the site's fields, re-projects stored rows, then starts polling Jira.
-   */
+  let nextFieldRead = 0;
+  async function readSiteFields() {
+    const fields = await jira<unknown[]>("/rest/api/3/field").catch(() => null);
+    if (fields) {
+      setMeta("issue-fields", JSON.stringify(fields));
+      nextFieldRead = Infinity;
+      return fields;
+    }
+    nextFieldRead = Date.now() + 60_000;
+    const cached: unknown[] | null = JSON.parse(getMeta("issue-fields") ?? "null");
+    return cached;
+  }
+  /** Discovers the site fields, re-projects the cache, then starts polling Jira. */
   async function start() {
     for (const board of boards()) {
       if (board.estimation) boardEstimates.add(board.estimation.fieldId);
     }
-    projection = issueProjection(await jira<any[]>("/rest/api/3/field").catch(() => null), boardEstimates);
+    projection = issueProjection(await readSiteFields(), boardEstimates);
     ESTIMATES = projection.estimates;
     // Expand existing cached rows immediately; a subsequent full sync fetches newly requested fields.
     if (getMeta("slim-version") !== SLIM_VERSION) {
@@ -639,6 +675,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     feed.configure();
     lastBroadcastRev = feed.revision();
     boardSync.delete(id);
+    lastClosedRead.delete(id);
     notify("boards");
   }
 
@@ -805,7 +842,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   return {
     BOARDS, estimates: () => ESTIMATES, ledger, notificationActivity, inboxEnrichment, userData, views,
     syncHealth, issues, streamIssues, properties, searchText, syncStats, watch, start, boards, addBoard,
-    removeBoard, issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
+    removeBoard, sprintsChanged, issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
     smartLinkDetails, clientInfo, options,
   };
 }

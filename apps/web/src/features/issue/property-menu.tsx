@@ -625,14 +625,17 @@ export function IssueLabelRows({ issue, query }: { issue: string; query: string 
 }
 export function LabelsMenu({ anchor, board, value, onChange, close }: FieldMenuProps<string[]>) {
   const [query, setQuery] = useState("");
+  // Linear's label badges open `horizontal-left`, in the issue's properties and on a card's badge row alike. Read as it opens: the
+  // row it opens from is replaced by the issue's first chip (and again by its last), and a menu that re-read the new element's
+  // ancestry would find no properties around it and re-place itself under the row instead of beside it.
+  const [side] = useState<"left" | undefined>(() => (anchor?.closest("[data-properties], [data-badges]") ? "left" : undefined));
   return (
     <PropertyMenu
       label="Change labels"
       placeholder={value.length ? "Change or add labels…" : "Add labels…"}
       hotkey="L"
       anchor={anchor}
-      // Linear's label badges open `horizontal-left`, in the issue's properties and on a card's badge row alike.
-      side={anchor?.closest("[data-properties], [data-badges]") ? "left" : undefined}
+      side={side}
       close={close}
       query={query}
       onQuery={setQuery}

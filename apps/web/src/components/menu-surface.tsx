@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Popover as AriaPopover } from "react-aria-components";
-import { anchoredPlacement, menuRoom, settledTop } from "./menu-geometry";
+import { anchoredPlacement, asBox, menuRoom, settledBox, type MenuBox } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
 import { isFocusReturn, useFocusLayer } from "./focus-dom";
 import type { FocusLayer } from "../lib/focus-store";
@@ -88,50 +88,79 @@ export const SIDE_PANEL_SURFACE =
  * anchor's own resizes and layout shifts are deliberately not watched, so a menu stays put while the issue it edits changes. A
  * `follow` box's resizes are: a submenu follows its parent menu, which k3e widens toward its far side as rows come into view,
  * moving the row it opened from (the submenu overlapped the parent by the width it grew).
+ *
+ * Each run says why, so a popup can tell its own content changing ("measure") from the page moving under it ("start", "move"): a
+ * menu holds the box it opened at through a measure, and settles again only when it opens elsewhere or the page really moves.
  * Returns the stop.
  */
-export function watchPlacement<T>(floating: HTMLElement, compute: () => T, apply: (value: T) => void, follow?: Element | null) {
+export type PlacementRun = "start" | "measure" | "move";
+
+export function watchPlacement<T>(
+  floating: HTMLElement,
+  compute: (run: PlacementRun) => T,
+  apply: (value: T) => void,
+  follow?: Element | null,
+) {
   let mounted = false;
-  const run = () => {
-    const next = compute();
+  const run = (reason: PlacementRun) => {
+    const next = compute(reason);
     if (mounted) flushSync(() => apply(next));
     else apply(next);
   };
-  run();
+  run("start");
   mounted = true;
-  const resized = new ResizeObserver(run);
+  const resized = new ResizeObserver(() => run("measure"));
   resized.observe(floating);
   if (follow) resized.observe(follow);
   const scrolled = (event: Event) => {
     if (event.target instanceof Node && floating.contains(event.target)) return;
-    run();
+    run("move");
   };
+  const moved = () => run("move");
   addEventListener("scroll", scrolled, { capture: true, passive: true });
-  addEventListener("resize", run);
+  addEventListener("resize", moved);
   return () => {
     resized.disconnect();
     removeEventListener("scroll", scrolled, { capture: true });
-    removeEventListener("resize", run);
+    removeEventListener("resize", moved);
   };
 }
 
 /**
+ * An anchor's own box. An element that was replaced (a label row that gains its first chip) is found again by its id, and one that
+ * is gone keeps its last box, so a menu never re-places itself from a zero box at the window's top: that fallback put a picker over
+ * the issue's title instead of beside its row.
+ */
+function anchorRect(anchor: Element | null | undefined, last: DOMRect | null): DOMRect | null {
+  const node = anchor?.isConnected ? anchor : anchor?.id ? document.getElementById(anchor.id) : null;
+  const rect = node?.getBoundingClientRect() ?? null;
+  return rect && rect.width ? rect : last;
+}
+
+/**
  * The one placement engine every popup uses. `place` turns the anchor's box (null without one) and the popup node into the popup's
- * fixed style, again whenever watchPlacement says it may have moved. A popup at a point or the caret computes that box inside
- * `place`. A new anchor or `key` re-places; `false` leaves the node alone. `place` is read fresh each time.
+ * fixed style, again whenever watchPlacement says it may have moved, with the reason it ran. A popup at a point or the caret computes
+ * that box inside `place`. A new anchor or `key` re-places; `false` leaves the node alone. `place` is read fresh each time.
  */
 export function usePlacement<T extends HTMLElement>(
   ref: RefObject<T | null>,
   anchor: Element | null | undefined,
-  place: (anchor: DOMRect | null, popup: T) => CSSProperties,
+  place: (anchor: DOMRect | null, popup: T, run: PlacementRun) => CSSProperties,
   key: string | false,
 ) {
   const [style, setStyle] = useState<CSSProperties>();
-  const compute = useEffectEvent((node: T) => place(anchor?.getBoundingClientRect() ?? null, node));
+  // The anchor's last real box, for a re-place while the element itself has been replaced or is gone. A different anchor starts over.
+  const lastAnchor = useRef<{ element: Element | null | undefined; rect: DOMRect | null }>({ element: anchor, rect: null });
+  const compute = useEffectEvent((node: T, run: PlacementRun) => {
+    if (lastAnchor.current.element !== anchor) lastAnchor.current = { element: anchor, rect: null };
+    const rect = anchorRect(anchor, lastAnchor.current.rect);
+    if (rect) lastAnchor.current.rect = rect;
+    return place(rect, node, run);
+  });
   useLayoutEffect(() => {
     const node = ref.current;
     if (key === false || !node) return;
-    return watchPlacement(node, () => compute(node), setStyle);
+    return watchPlacement(node, (run) => compute(node, run), setStyle);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A new anchor re-places, though `compute` reads it fresh.
   }, [ref, anchor, key]);
   return key === false ? undefined : style;
@@ -364,6 +393,13 @@ export function placedProps(style: CSSProperties | undefined, zIndex: number) {
   return { "data-placed": true, style: { ...placed(style), zIndex } };
 }
 
+/** A menu's style with the box it settled on in place of the one its current content implies: the edge its anchor pinned and its
+ *  top, so it grows and shrinks away from the anchor rather than out from under the pointer. */
+function heldBox(style: CSSProperties, box: MenuBox): CSSProperties {
+  // Undefined leaves an edge out, so the one the settled box does not name is dropped rather than kept from the fresh placement.
+  return { ...style, top: box.top, maxHeight: box.maxHeight, left: box.left, right: box.right };
+}
+
 /** A modal menu, React Aria's Popover, with measured placement and a centered small-screen fallback (Dialog is the modal box). */
 /** `fit` sizes the surface to its content, like Linear's action menus. */
 /** `command` centres Linear's command menu 13vh down, without a backdrop or padding. */
@@ -418,16 +454,11 @@ export function MenuSurface({
       (opener && opener !== document.body ? opener : null),
   );
   const anchored = !!anchorId || !!anchor || !!point;
-  // Where this menu settled as it opened, so filtering its list never moves it (settledTop, one opening's memory). The first
-  // measure of an opening has no rows laid out yet (React Aria's list lays them out a pass later, and the menu is still hidden
-  // then), so that measure keeps the placement it would have had and only a measure with rows settles the opening.
-  const settled = useRef<{ row: number; top: number } | null>(null);
-  const settledAt = (node: HTMLElement, row: number, top: number, room: number) => {
-    if (!node.querySelector('[role^="menuitem"], [data-list-row], .menu-empty')) return { top, room };
-    const kept = settledTop(settled.current, row, top, innerHeight);
-    settled.current = kept.settled;
-    return kept;
-  };
+  // The box this opening settled on: the edge its anchor pinned and its top, held while its own content changes (settledBox), so a
+  // picker whose list filters, whose row grows, or whose anchor element is replaced by the issue it edits never moves under the
+  // pointer. The first measure of an opening has no rows laid out yet (React Aria's list lays them out a pass later, and the menu is
+  // still hidden then), so only a measure with rows settles the opening.
+  const settled = useRef<MenuBox | null>(null);
   // Command palette geometry depends only on viewport size, so compute it synchronously on Render 1 to avoid
   // an initial top:0 / unmeasured-width frame before usePlacement runs (which caused a top-to-bottom shift on ⌘K).
   const initialCommandStyle: CSSProperties | undefined =
@@ -446,45 +477,55 @@ export function MenuSurface({
   const style = usePlacement(
     ref,
     anchor ?? fallback,
-    (r, node) => {
+    (r, node, run) => {
       const w = Math.min(fit ? node.getBoundingClientRect().width : width, innerWidth - 24),
         natural = node.scrollHeight + node.offsetHeight - node.clientHeight, // scrollHeight leaves out the border, which max-height (border-box) includes
         h = Math.min(natural, innerHeight - 24);
+      // A new opening or a page that moved under the menu settles it again; its own content changing keeps the box it opened at.
+      if (run !== "measure") settled.current = null;
+      const measured = !!node.querySelector('[role^="menuitem"], [data-list-row], .menu-empty');
+      const settle = (next: CSSProperties & MenuBox): CSSProperties => {
+        const kept = settledBox(settled.current, asBox(next), measured);
+        settled.current = kept.settled;
+        return kept.fresh ? next : heldBox(next, kept.box);
+      };
       // no transform: it would re-anchor nested fixed menus
       if (point) {
         // Linear's _3e room for a menu at a point (no row: `y`, the window less VIEWPORT_PADDING each end), and S3e's clamp to 10px
         // inside the window (`nT`), so a menu as tall as its room sits 10px from the top.
         const room = menuRoom(innerHeight);
-        return {
+        return settle({
           position: "fixed",
           width: fit ? undefined : w,
           left: Math.max(10, Math.min(innerWidth - w - 10, point.x + 4)),
           top: Math.max(10, Math.min(innerHeight - Math.min(natural, room) - 10, point.y - 1)),
           maxHeight: room,
-        };
+        });
       }
       if (command) {
         const cw = Math.min(width, innerWidth - 32);
-        return {
+        return settle({
           position: "fixed",
           width: cw,
           left: (innerWidth - cw) / 2,
           top: innerHeight * 0.13,
           maxHeight: innerHeight * 0.87 - 16,
-        };
+        });
       }
       if (anchored && r?.width && innerWidth >= 600) {
-        // Beside the anchor (Linear's label menu), its top level with the anchor's row, decided as it opens: see settledTop.
+        // Beside the anchor (Linear's label menu), its top level with the anchor's row, decided as it opens (settledBox). Its
+        // right edge is the one pinned, so a row that grows widens it away from the issue (live: Linear's 207 -> 223 with its
+        // right edge held at 1431).
         if (side === "left" && r.left - w - gap >= 12) {
           const top = Math.max(12, Math.min(innerHeight - h - 12, r.top - 5.5));
-          const placed = settledAt(node, r.top, top, innerHeight - 24);
-          return {
+          return settle({
             position: "fixed",
             width: fit ? undefined : w,
-            left: r.left - w - gap,
-            top: placed.top,
-            maxHeight: placed.room,
-          };
+            right: innerWidth - r.left + gap,
+            top,
+            // The room under that top cuts the list rather than moving the menu, so it never runs off the window's bottom.
+            maxHeight: Math.max(100, innerHeight - top - 12),
+          });
         }
         // Linear's _3e room on the preferred side (below), the whole window only when that side has under 30% of it; the menu
         // cuts its list to the room (useListHeight), and sits below, else above, else as low as fits.
@@ -495,22 +536,21 @@ export function MenuSurface({
           windowHeight: innerHeight,
           gap,
         });
-        const placed = settledAt(node, r.top, placement.top, placement.maxHeight);
-        return {
+        return settle({
           position: "fixed",
           width: fit ? undefined : w,
           left: Math.max(12, Math.min(align === "end" ? r.right - w : r.left, innerWidth - w - 12)),
-          top: placed.top,
-          maxHeight: Math.min(placement.maxHeight, placed.room),
-        };
+          top: placement.top,
+          maxHeight: Math.min(placement.maxHeight, Math.max(100, innerHeight - placement.top - 12)),
+        });
       }
-      return {
+      return settle({
         position: "fixed",
         width: fit ? undefined : w,
         left: (innerWidth - w) / 2,
         top: "12vh",
         maxHeight: "80vh",
-      };
+      });
     },
     [anchorId, anchored, width, label, gap, rounding, side, align, command, point?.x, point?.y].join(),
   );

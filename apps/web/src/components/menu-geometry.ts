@@ -137,21 +137,30 @@ export function submenuPlacement({
 
 /**
  * Where an open menu sits, decided once for its opening: Linear holds a menu where its search found it (live: a label menu on an
- * issue keeps its top at 398 while typing shrinks it 188 to 82, and at 363 in a short window, its list cut at the bottom edge), and
- * only its list filters. `top` is where the opening would put it now, from its current height, which a top-anchored menu slid
- * across the window (the labels picker's search row jumping to the top of the window mid-typing): the top this opening settled on
- * for this anchor position (`row`, the anchor's top) is kept while the anchor stays put, and a list that changes size is cut at the
- * window's edge below it. Returns the top to use, the room left under it for the menu's own max-height, and the memory to keep.
+ * issue keeps its top at 398 while typing shrinks it 188 to 82, and its right edge at 1431 while a long row grows it 207 to 223),
+ * and only its list filters. `top` and the edge its anchor pins are taken from the box the opening settles on and kept while the
+ * menu's own content changes; a real move of the page re-decides them. Returns the box to use and the memory to keep.
  */
-export function settledTop(
-  settled: { row: number; top: number } | null,
-  row: number,
-  top: number,
-  windowHeight: number,
-  edge = 12,
-): { top: number; room: number; settled: { row: number; top: number } } {
-  const kept = settle(settled, row, top);
-  return { top: kept.top, room: Math.max(100, windowHeight - kept.top - edge), settled: kept.settled };
+export type MenuBox = { left?: number; right?: number; top: number | string; maxHeight: number | string };
+
+/** The edge a menu keeps (the one its anchor pinned) and its top, from a placement's own style. */
+export const asBox = ({ left, right, top, maxHeight }: MenuBox): MenuBox =>
+  left !== undefined ? { left, top, maxHeight } : right !== undefined ? { right, top, maxHeight } : { top, maxHeight };
+
+/**
+ * The box an open menu keeps while its own content changes: the edge its anchor pinned (beside a row that is the right edge, under
+ * it the left) and its top, so a list that filters or a row that grows moves the menu's far side, never the one under the pointer.
+ * `settled` is this opening's memory. `measured` says the layout has rows in it: before rows arrive the list is not laid out yet,
+ * so the menu keeps the placement it would have had and only a measured layout settles the opening.
+ */
+export function settledBox(
+  settled: MenuBox | null,
+  next: MenuBox,
+  measured: boolean,
+): { box: MenuBox; settled: MenuBox | null; fresh: boolean } {
+  if (!measured) return { box: next, settled, fresh: true };
+  const box = settled ?? next;
+  return { box, settled: box, fresh: box === next };
 }
 
 /**

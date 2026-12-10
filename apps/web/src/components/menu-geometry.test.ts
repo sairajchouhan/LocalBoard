@@ -1,34 +1,48 @@
 import { expect, test } from "bun:test";
-import { anchoredPlacement, settledTop } from "./menu-geometry";
+import { anchoredPlacement, asBox, settledBox } from "./menu-geometry";
 
-/** 900px window, a 300px menu that opened at 400 among a long list. */
+/** 900px window, a 300px-wide menu that opened at 400 among a long list. */
 const WINDOW = 900;
+const BESIDE = asBox({ left: 40, top: 398, maxHeight: WINDOW - 24 });
+const UNDER = asBox({ left: 600, top: 330, maxHeight: 400 });
 
-test("a menu keeps the top it settled at as its list shrinks or grows", () => {
-  const opened = settledTop(null, 400, 400, WINDOW);
-  expect(opened.top).toBe(400);
-  expect(opened.room).toBe(WINDOW - 400 - 12);
+test("a menu keeps the edge and top it settled on as its list filters", () => {
+  const opened = settledBox(null, BESIDE, true);
+  expect(opened.box).toEqual(BESIDE);
+  expect(opened.fresh).toBe(true);
 
-  // The same anchor row, a menu re-decided from a shorter list first, then a taller one: the top holds either way.
-  for (const top of [120, 640]) expect(settledTop(opened.settled, 400, top, WINDOW).top).toBe(400);
+  // Beside its row: the right edge it opened at holds while the list's height, and the menu's width, change.
+  const taller = settledBox(opened.settled, { left: 20, top: 120, maxHeight: 300 }, true);
+  expect(taller.box).toEqual(BESIDE);
+  expect(taller.fresh).toBe(false);
+  // Under its row: the left edge and the top hold the same way.
+  const under = settledBox(null, UNDER, true);
+  expect(settledBox(under.settled, { left: 560, top: 260, maxHeight: 300 }, true).box).toEqual(UNDER);
 });
 
-test("an anchor that moved re-places the menu", () => {
-  const opened = settledTop(null, 400, 400, WINDOW);
-  const scrolled = settledTop(opened.settled, 260, 260, WINDOW);
-  expect(scrolled.top).toBe(260);
-  expect(scrolled.room).toBe(WINDOW - 260 - 12);
+test("a layout without rows keeps the placement it would have had and does not settle the opening", () => {
+  const early = settledBox(null, BESIDE, false);
+  expect(early.box).toEqual(BESIDE);
+  expect(early.settled).toBeNull();
 });
 
-test("a settled top leaves the menu a room to the window's edge, never less than a usable one", () => {
-  expect(settledTop(null, 620, 620, WINDOW).room).toBe(WINDOW - 620 - 12);
-  // A top within 100px of the bottom still shows a menu: the edge is not allowed to squeeze it shut.
-  expect(settledTop(null, 860, 860, WINDOW).room).toBe(100);
+test("a page that moved re-decides the box, and the new one is kept", () => {
+  const opened = settledBox(null, BESIDE, true);
+  const moved = settledBox(null, { left: 40, top: 260, maxHeight: WINDOW - 24 }, true);
+  expect(moved.box.top).toBe(260);
+  expect(settledBox(moved.settled, BESIDE, true).box.top).toBe(260);
+  expect(opened.settled?.top).toBe(398);
 });
 
-test("a menu cut to its room fits the window from the top it settled at", () => {
-  // What MenuSurface does: the settled top, and the smaller of Linear's room and the space below it.
+test("a box names the edge its anchor pinned, never both", () => {
+  expect(asBox({ left: 40, right: 99, top: 1, maxHeight: 2 })).toEqual({ left: 40, top: 1, maxHeight: 2 });
+  expect(asBox({ right: 99, top: 1, maxHeight: 2 })).toEqual({ right: 99, top: 1, maxHeight: 2 });
+  expect(asBox({ top: "12vh", maxHeight: "80vh" })).toEqual({ top: "12vh", maxHeight: "80vh" });
+});
+
+test("a held box still fits the window from the top it settled at", () => {
+  // What MenuSurface does beside a row: the room under the settled top is the menu's max-height.
   const placement = anchoredPlacement({ trigger: { top: 300, bottom: 330, width: 100 }, height: 600, windowHeight: WINDOW, gap: 4.5 });
-  const { top, room } = settledTop(null, 300, placement.top, WINDOW);
-  expect(top + Math.min(placement.maxHeight, room)).toBeLessThanOrEqual(WINDOW - 12);
+  const { box } = settledBox(null, asBox({ left: 40, top: placement.top, maxHeight: placement.maxHeight }), true);
+  expect(Number(box.top) + Number(box.maxHeight)).toBeLessThanOrEqual(WINDOW);
 });

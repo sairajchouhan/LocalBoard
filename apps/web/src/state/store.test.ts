@@ -1989,7 +1989,7 @@ test("navigation: a link's view opens that issue once and never becomes the boar
   `);
 });
 
-test("navigation: changing how issues open inside a saved view saves it to that view, but restoring the view never does (BJ-155)", async () => {
+test("navigation: changing how issues open inside a saved view stays unsaved until Save to view", async () => {
   const { navigate, openIssuesIn, openSavedView, set, get, trace } = await navigationFixture();
   const view = await savedView({ id: "open-in", name: "Open in", display: { openIn: "page" } });
   set({ savedViews: [view] });
@@ -2011,7 +2011,8 @@ test("navigation: changing how issues open inside a saved view saves it to that 
     openIssuesIn("side");
     steps.push(trace());
     await Promise.resolve();
-    expect(get().savedViews[0]!.display.openIn).toBe("side");
+    expect(get().savedViews[0]!.display.openIn).toBe("page");
+    expect(get().viewWorkingCopies[view.id]?.display?.openIn).toBe("side");
     openIssuesIn("side");
     steps.push(trace());
     await travel(-1);
@@ -2129,7 +2130,6 @@ test("navigation: changing how issues open inside a saved view saves it to that 
     expect(requests.map((r) => r.replace(/,"(?!openIn)[a-zA-Z]+":(\[[^\]]*\]|"[^"]*"|[^,}]*)/g, ""))).toMatchInlineSnapshot(`
       [
         "GET /api/issues/NAV-1 ",
-        "PUT /api/views/open-in {"display":{"openIn":"side"}}",
         "GET /api/issues/NAV-1 ",
       ]
     `);
@@ -2540,7 +2540,7 @@ test("#3: a refused description and Keep mine send the description again, never 
   }
 });
 
-test("hiding, collapsing or ordering groups inside a saved view saves it to that view, never to the board", async () => {
+test("hiding, collapsing or ordering groups inside a saved view stays local until explicitly saved", async () => {
   const { get, set } = await import("./store");
   const { openSavedView, navigate } = await import("../features/navigation/app-navigation");
   const { hideGroup, setGroupOrder, showGroup, toggleCollapsed } = await import("../features/views/view-settings");
@@ -2568,8 +2568,9 @@ test("hiding, collapsing or ordering groups inside a saved view saves it to that
     await saved();
     toggleCollapsed(1, ["Done"]);
     await saved();
-    expect(puts).toEqual([{ hidden: { status: ["Todo"] } }, { collapsed: { status: ["Done"] } }]);
-    expect(get().savedViews[0]).toMatchObject({ hidden: { status: ["Todo"] }, collapsed: { status: ["Done"] } });
+    expect(puts).toEqual([]);
+    expect(get().savedViews[0]).toMatchObject({ hidden: {}, collapsed: {} });
+    expect(get().viewWorkingCopies[view.id]).toMatchObject({ hidden: { status: ["Todo"] }, collapsed: { status: ["Done"] } });
     expect(JSON.stringify(get().preferences)).toBe(before);
     // The board's own settings keep nothing hidden; the view keeps its hidden column when opened again.
     navigate({ board: 1 });
@@ -2584,7 +2585,12 @@ test("hiding, collapsing or ordering groups inside a saved view saves it to that
     setGroupOrder(1, ["Todo", "Done", "Doing"]);
     await saved();
     expect(effectiveSettings(1).order).toEqual({ status: ["Todo", "Done", "Doing"] });
+    expect(get().savedViews[0]).toMatchObject({ order: {} });
+    expect(puts).toEqual([]);
+    const { saveOverlayToView } = await import("../features/navigation/app-navigation");
+    await saveOverlayToView();
     expect(get().savedViews[0]).toMatchObject({ order: { status: ["Todo", "Done", "Doing"] } });
+    expect(puts).toHaveLength(1);
     expect(JSON.stringify(get().preferences)).toBe(before);
   } finally {
     globalThis.fetch = realFetch;
@@ -3478,5 +3484,41 @@ test("space shortcut slots use the sidebar order for the current instance", asyn
     expect(spaceAtSlot({ namespace: "other-slot-test", boards }, 0)?.id).toBe(1);
   } finally {
     localStorage.removeItem(key);
+  }
+});
+
+test("saved view Reset clears persisted working settings, and a refused Save retains the changes", async () => {
+  const { get, set } = await import("./store");
+  const { openSavedView, saveOverlayToView, setOverlay, navigate } = await import("../features/navigation/app-navigation");
+  const { hideGroup, resetSavedView, setDisplay, viewSettings } = await import("../features/views/view-settings");
+  const { savedViewWorkingCopies } = await import("./browser-preferences");
+  const { hasSavedViewChanges } = await import("@localboard/shared/saved-view-model");
+  const view = await viewFixture({ id: "explicit-save" });
+  set({ savedViews: [view], viewWorkingCopies: {} });
+  openSavedView(view);
+  setDisplay(1, { layout: "list", ordering: "title" });
+  hideGroup(1, "done");
+  setOverlay({ id: "overlay", join: "and", children: [{ id: "priority", field: "priority", op: "is", values: ["High"] }] });
+  expect(savedViewWorkingCopies()[view.id]?.display?.ordering).toBe("title");
+  const original = globalThis.fetch;
+  globalThis.fetch = Object.assign(async () => new Response("Refused", { status: 503 }), original);
+  try {
+    await expect(saveOverlayToView()).rejects.toThrow();
+    expect(get().savedViews[0]).toEqual(view);
+    expect(hasSavedViewChanges(view, get().effectiveViewPreferences!)).toBe(true);
+    expect(viewSettings(1).display.ordering).toBe("title");
+    resetSavedView();
+    expect(viewSettings(1).display).toEqual(view.display);
+    expect(viewSettings(1).hidden).toEqual(view.hidden);
+    expect(get().overlayFilters.children).toHaveLength(0);
+    expect(hasSavedViewChanges(view, get().effectiveViewPreferences!)).toBe(false);
+    expect(savedViewWorkingCopies()[view.id]).toBeUndefined();
+    setDisplay(1, { ordering: "priority" });
+    expect(viewSettings(1).display.ordering).toBe("priority");
+    expect(get().savedViews[0]!.display.ordering).toBe(view.display.ordering);
+  } finally {
+    globalThis.fetch = original;
+    navigate({ board: 1 });
+    set({ savedViews: [], viewWorkingCopies: {} });
   }
 });

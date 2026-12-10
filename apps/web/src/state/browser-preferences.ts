@@ -20,6 +20,7 @@ import {
   type LastVisitedPlace,
 } from "@localboard/shared/home-view";
 import { parseSendCommentOn, SEND_COMMENT_ON_DEFAULT, type SendCommentOn } from "@localboard/shared/send-comment";
+import { parseViewWorkingCopies, type ViewWorkingCopies } from "@localboard/shared/saved-view-model";
 import type { View } from "./store";
 import { decodeStored, readStorage } from "../lib/browser-storage";
 import { scopeSharedPreferences, writeSharedPreference } from "./shared-preferences";
@@ -32,6 +33,7 @@ const VIEWS = "localboard:views:v1",
   FAVORITES = "localboard:favorites:v1",
   DEFAULTS = "localboard:defaults:v1",
   SAVED_VIEWS = "localboard:saved-views:v1",
+  VIEW_WORKING = "localboard:view-working:v1",
   VIEW_DETAILS = "localboard:view-details:v1",
   AUTOMATIONS = "localboard:automations:v1",
   HOME_VIEW = "localboard:home-view:v1",
@@ -107,6 +109,8 @@ export function savedPageFilters(): PageFilters {
   if (stored === null) return migratePageFilters(storedViewPreferences());
   return decodeStored(stored, parsePageFilters, {});
 }
+export const savedViewWorkingCopies = (): ViewWorkingCopies => readJson(VIEW_WORKING, {}, parseViewWorkingCopies);
+
 /** Each board's default display, hidden groups, and group order ("Save my default"). */
 export const savedDefaults = (): Record<number, DisplayDefault> =>
   readJson(DEFAULTS, {}, (saved) =>
@@ -185,6 +189,7 @@ export function persistPreferences(patch: {
   sidebarWidth?: number;
   preferences?: Record<number, Preferences>;
   pageFilters?: PageFilters;
+  viewWorkingCopies?: ViewWorkingCopies;
   favorites?: string[];
 }, share = true): string | undefined {
   let failed: string | undefined;
@@ -203,6 +208,12 @@ export function persistPreferences(patch: {
       else localStorage.setItem(scoped(VIEWS), JSON.stringify(patch.preferences));
     } catch {
       failed = "Could not save view preferences in this browser";
+    }
+  if (patch.viewWorkingCopies)
+    try {
+      localStorage.setItem(scoped(VIEW_WORKING), JSON.stringify(patch.viewWorkingCopies));
+    } catch {
+      failed = "Could not save view changes in this browser";
     }
   if (patch.pageFilters)
     try {

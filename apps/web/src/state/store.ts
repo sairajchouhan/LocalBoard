@@ -20,6 +20,7 @@ import {
   savedSidebarHidden,
   savedSidebarWidth,
   savedPageFilters,
+  savedViewWorkingCopies,
   savedViewPreferences,
   viewDetailsOpen,
 } from "./browser-preferences";
@@ -147,6 +148,7 @@ export type State = {
   overlayFilters: import("@localboard/shared/view-model").FilterGroup;
   /** Each page's temporary filter (shared/page-filters.ts); `overlayFilters` is the one on screen. */
   pageFilters: PageFilters;
+  viewWorkingCopies: import("@localboard/shared/saved-view-model").ViewWorkingCopies;
   /** The page on screen's settings, its temporary filter included: the open view's or editor's, else its board's (or My
    *  issues'). Derived in `commit`; view-settings.ts and view-model.ts `boardView` both read it. */
   viewPreferences: Preferences | null;
@@ -239,6 +241,7 @@ queryClient.setQueryData<State>(application, {
   direct: false,
   overlayFilters: emptyOverlay(),
   pageFilters: savedPageFilters(),
+  viewWorkingCopies: savedViewWorkingCopies(),
   viewPreferences: null,
   effectiveViewPreferences: null,
   favorites: savedFavorites(),
@@ -301,6 +304,7 @@ export function commit(patch: Partial<State>, sharePreferences = true) {
     rememberViewDetails(now, patch.details);
   if (
     patch.savedViews ||
+    patch.viewWorkingCopies ||
     patch.activeViewId !== undefined ||
     patch.overlayFilters ||
     patch.editorDraft !== undefined ||
@@ -325,6 +329,7 @@ export function commit(patch: Partial<State>, sharePreferences = true) {
           hidden: v.hidden,
           collapsed: v.collapsed,
           order: v.order,
+          ...state.viewWorkingCopies[v.id],
           filters: state.overlayFilters,
         }
       : board

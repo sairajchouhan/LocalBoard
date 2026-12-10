@@ -222,3 +222,49 @@ for (const [entry, { open }] of Object.entries(deleteFrom))
     await expect(sidebar(page).getByRole("link", { name: "Browser audit", exact: true })).toBeVisible();
     await expect(link).toHaveCount(0);
   });
+
+test("saved display changes can be reset, saved, and undone by hand", async ({ page, app, browser }) => {
+  await app.seed();
+  const url = await createView(page, "Working settings", "Labels", /^test/);
+  const changes = page.getByRole("group", { name: "Unsaved view changes" });
+  const display = page.getByRole("dialog", { name: "Display options" });
+  await expect(changes).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(changes).toBeVisible();
+  await page.reload();
+  await expect(changes).toBeVisible();
+  await changes.getByRole("button", { name: "Reset", exact: true }).click();
+  await expect(changes).toHaveCount(0);
+  await expectShown(page, ["TEST-2", "TEST-3", "TEST-4", "TEST-5", "TEST-6"]);
+  await page.getByRole("button", { name: "Display options" }).click();
+  await expect(display.getByRole("tab", { name: "List", exact: true })).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(changes).toBeVisible();
+  await page.keyboard.press("ControlOrMeta+b");
+  await expect(changes).toHaveCount(0);
+  await page.getByRole("button", { name: "Display options" }).click();
+  await display.getByRole("button", { name: "Labels", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(changes).toBeVisible();
+  await changes.getByRole("button", { name: "Save to view", exact: true }).click();
+  await expect(changes).toHaveCount(0);
+  await page.reload();
+  await expect(changes).toHaveCount(0);
+  await page.getByRole("button", { name: "Display options" }).click();
+  await expect(display.getByRole("button", { name: "Labels", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await page.keyboard.press("Escape");
+  // A fresh browser has no local overrides and must see the saved display too.
+  const other = await browser.newContext();
+  const fresh = await other.newPage();
+  try {
+    await fresh.goto(url);
+    await fresh.getByRole("button", { name: "Display options" }).click();
+    await expect(fresh.getByRole("dialog", { name: "Display options" }).getByRole("button", { name: "Labels", exact: true }))
+      .toHaveAttribute("aria-pressed", "false");
+    await fresh.keyboard.press("Escape");
+    await expectShown(fresh, ["TEST-2", "TEST-3", "TEST-4", "TEST-5", "TEST-6"]);
+  } finally {
+    await other.close();
+  }
+});

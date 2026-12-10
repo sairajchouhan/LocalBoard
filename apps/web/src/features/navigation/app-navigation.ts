@@ -8,7 +8,7 @@ import { transitionUi, type UiContext, type UiEvent } from "../../state/machines
 import { MACHINE_FIELDS, placeOf, restoredTrail, transition, type Destination, type NavigationEvent, type Place, type Screen } from "./navigation";
 import { commit, get, set, subscribe, type State, type View, issueBoardId, ME } from "../../state/store";
 import { currentKey } from "../../state/browser-outbox";
-import { createViewDraft, editViewDraft, savedViewData, viewError } from "../views/saved-views";
+import { createViewDraft, editViewDraft, savedViewData } from "../views/saved-views";
 import { canMergeOverlay, emptyOverlay, mergeFilters, MERGE_CONFLICT, viewForRoute, type SavedView, type ViewDraft } from "@localboard/shared/saved-view-model";
 import { defaultPreferences, type FilterGroup } from "@localboard/shared/view-model";
 import {
@@ -170,7 +170,7 @@ const screen = (s = get()): Screen => ({
   direct: s.direct,
 });
 const data = () => ({
-  savedViews: get().savedViews,
+  savedViews: get().savedViews.map((v) => ({ ...v, ...get().viewWorkingCopies[v.id] })),
   preferences: get().preferences,
   pageFilters: get().pageFilters,
   defaults: get().defaults,
@@ -220,9 +220,10 @@ function go(event: NavigationEvent, uiPatch: Partial<State> = {}) {
     if (visited) rememberLastVisited(visited);
     if (t.history === "push") showAddress();
   }
-  // After the push: its optimistic write re-shows the address in place.
   if (t.viewDisplay)
-    void savedViewData.update(t.viewDisplay.id, { display: t.viewDisplay.display }).catch(viewError);
+    set({ viewWorkingCopies: { ...get().viewWorkingCopies, [t.viewDisplay.id]: {
+      ...get().viewWorkingCopies[t.viewDisplay.id], display: t.viewDisplay.display,
+    } } });
 }
 /** The view editor's draft, kept per address in sessionStorage (per tab), so history and reload keep it. */
 const drafts = {
@@ -393,7 +394,7 @@ export function openSavedView(view: SavedView | string, favorite?: string) {
   const v = typeof view === "string" ? get().savedViews.find((v) => v.id === view) : view;
   if (!v) return;
   startKeyboardAction("switch-view");
-  go({ type: "open-view", view: v, favorite });
+  go({ type: "open-view", view: { ...v, ...get().viewWorkingCopies[v.id] }, favorite });
   ui.send({ type: "toolbar.close" });
 }
 
@@ -442,8 +443,16 @@ export async function saveOverlayToView() {
   const v = get().savedViews.find((v) => v.id === get().activeViewId);
   if (!v) return;
   if (!canMergeOverlay(v.filters, get().overlayFilters)) throw new Error(MERGE_CONFLICT);
+  const working = get().viewWorkingCopies[v.id];
+  const overlay = get().overlayFilters;
   await savedViewData.update(v.id, {
-    filters: mergeFilters(v.filters, get().overlayFilters),
+    ...working,
+    filters: mergeFilters(v.filters, overlay),
   });
-  clearOverlay();
+  const s = get();
+  if (s.viewWorkingCopies[v.id] === working) {
+    const { [v.id]: _saved, ...viewWorkingCopies } = s.viewWorkingCopies;
+    set({ viewWorkingCopies });
+  }
+  if (get().activeViewId === v.id && get().overlayFilters === overlay) clearOverlay();
 }

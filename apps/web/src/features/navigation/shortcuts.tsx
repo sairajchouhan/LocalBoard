@@ -15,7 +15,7 @@ import { createToolbarView } from "../views/view-toolbar-actions";
 import { GROUPING_ACTION, ORDERING_ACTION } from "../views/view-choices";
 import { activeView } from "../views/saved-views";
 import { saveOverlayToView, backToInbox, canGoBack, goBack, goForward, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
-import { canMergeOverlay } from "@localboard/shared/saved-view-model";
+import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-view-model";
 import { boardView, filterCount, groupStep, groupVisibility, sprintScope, visibleOrder, type Scope } from "@localboard/shared/view-model";
 import { collapseTarget } from "../views/group-collapse";
 import { forgetIssueIntents, post, run as command } from "./commands";
@@ -1235,7 +1235,8 @@ export const shortcuts: Shortcut[] = [
     hotkey: "Alt+S",
     when: (s) => {
       const view = viewOf(s);
-      return boardVisible(s) && !!view && filterCount(s.overlayFilters) > 0 && canMergeOverlay(view.filters, s.overlayFilters);
+      return boardVisible(s) && !!view && !!s.effectiveViewPreferences &&
+        hasSavedViewChanges(view, s.effectiveViewPreferences) && canMergeOverlay(view.filters, s.overlayFilters);
     },
     run: () => {
       void saveOverlayToView().catch(() =>

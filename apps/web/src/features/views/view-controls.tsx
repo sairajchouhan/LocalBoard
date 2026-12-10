@@ -4,8 +4,8 @@ import { type Issue, type Board } from "@localboard/shared/issue-model";
 import { showNotification } from "../../state/app-notifications";
 import { useActiveView, useOverlayFilters } from "./saved-views";
 import { saveOverlayToView, ui } from "../navigation/app-navigation";
-import { clearFilters, resetDisplay, setDisplay, updateRule, useBoardHasEstimates, useViewSettings, saveDefault } from "./view-settings";
-import { canMergeOverlay } from "@localboard/shared/saved-view-model";
+import { clearFilters, resetDisplay, setDisplay, updateRule, useBoardHasEstimates, useViewSettings, saveDefault, resetSavedView } from "./view-settings";
+import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-view-model";
 import { viewShortcutId } from "./view-shortcut";
 import { createToolbarView } from "./view-toolbar-actions";
 import {
@@ -34,13 +34,12 @@ import { hotkeyOf } from "../navigation/shortcuts";
 import { shortcutTitle, type Keys } from "../../components/keycap";
 import { GROUPING_ACTION, ORDERING_ACTION, estimateChoices, groupingOptions, orderingOptions } from "./view-choices";
 import { shortDate } from "../../lib/due-date";
-import { boardPreferenceKey, ME, timed, useStore } from "../../state/store";
+import { boardPreferenceKey, effectiveViewSettings, ME, timed, useStore } from "../../state/store";
 import {
   canOrderGroups,
   defaultDisplayBaseline,
   defaultPreferences,
   hasDisplayChanges,
-  sameDisplay,
   filterCount,
   FIELDS,
   GROUPINGS,
@@ -152,6 +151,34 @@ function AddFilterButton({
   );
 }
 
+function SavedViewChanges({ board }: { board: Board }) {
+  const view = useActiveView();
+  const current = useStore((s) => effectiveViewSettings(s, board.id));
+  const editing = useStore((s) => !!s.editorDraft);
+  const overlay = useOverlayFilters();
+  const [saving, setSaving] = useState(false);
+  if (!view || editing || !hasSavedViewChanges(view, current)) return null;
+  const save = async () => {
+    setSaving(true);
+    try {
+      await saveOverlayToView();
+    } catch {
+      showNotification({ text: "Could not save view. Try again." });
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <div role="group" aria-label="Unsaved view changes" className="flex items-center gap-2">
+      <Text variant="small" color="muted">Unsaved changes</Text>
+      <Button variant="borderless" size="small" disabled={saving} onClick={resetSavedView}>Reset</Button>
+      <Button variant="secondary" size="small" disabled={saving || !canMergeOverlay(view.filters, overlay)} onClick={() => void save()}>
+        {saving ? "Saving…" : "Save to view"}
+      </Button>
+    </div>
+  );
+}
+
 export function BoardControls({ board }: { board: Board }) {
   const toolbar = useStore((s) => s.toolbar);
   const preferences = useViewSettings(board.id);
@@ -176,6 +203,7 @@ export function BoardControls({ board }: { board: Board }) {
   };
   return (
     <>
+      <SavedViewChanges board={board} />
       <AddFilterButton
         board={board}
         menu="filter"
@@ -229,14 +257,13 @@ export function BoardControls({ board }: { board: Board }) {
   );
 }
 
-/** The toolbar's dot and the Reset footer. On a board, whether there is anything Reset clears (against the saved default);
- *  a saved view keeps its hidden groups and order as its own, so there only a display unlike the view's counts. */
+/** The toolbar dot compares current display preferences with the saved view or the board default. */
 function useDisplayChanged(boardId: Board["id"]) {
   const view = useActiveView();
   const settings = useViewSettings(boardId);
   const savedDefault = useStore((s) => s.defaults[boardPreferenceKey(s, boardId)]);
   return view
-    ? !sameDisplay(settings.display, view.display)
+    ? hasDisplayChanges(settings, view)
     : hasDisplayChanges(settings, savedDefault ?? defaultDisplayBaseline());
 }
 

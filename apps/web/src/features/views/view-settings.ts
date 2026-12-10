@@ -1,17 +1,9 @@
 import { isMyIssues } from "../navigation/navigation";
 import { useSearchText } from "../../state/server-data";
-/** A board's view settings: filters, display, scope, hidden and collapsed groups.
- *
- * Callers say what they want ("remove this rule", "clear filters", "hide this group"); this module decides where
- * it goes. Filters are the temporary filter of the page on screen (each board tab, saved view and personal page tab keeps
- * its own, shared/page-filters.ts); a saved view's own filters are never edited here. Everything else goes to the board's
- * preferences on a plain board, and to the view while a saved view is open, as Linear keeps them in the view's
- * preferences. While the view editor is open, everything goes to the editor's draft. Any other board's settings are its
- * own preferences, which hold no filter.
- */
+/** Controls edit browser preferences on boards, a detached draft in the editor, and browser-local overrides on saved views. */
 import { boardPreferenceKey, get, set, storedViewPreferences, useStore, effectiveViewSettings } from "../../state/store";
 import { navigate, setOverlay, setViewDraft } from "../navigation/app-navigation";
-import { savedViewData, viewError } from "./saved-views";
+import { emptyOverlay } from "@localboard/shared/saved-view-model";
 import { saveDefaults } from "../../state/browser-preferences";
 import {
   defaultDisplayBaseline,
@@ -50,7 +42,7 @@ function save(s: State, board: number, patch: Partial<Preferences>) {
   if (filters && board === s.board) setOverlay(filters);
   if (!Object.keys(rest).length) return;
   if (s.activeViewId && board === s.board) {
-    void savedViewData.update(s.activeViewId, rest).catch(viewError);
+    set({ viewWorkingCopies: { ...s.viewWorkingCopies, [s.activeViewId]: { ...s.viewWorkingCopies[s.activeViewId], ...rest } } });
     return;
   }
   const prefs = { ...storedViewPreferences(s, board), ...rest };
@@ -58,6 +50,16 @@ function save(s: State, board: number, patch: Partial<Preferences>) {
 }
 const filters = (board: number, change: (f: FilterGroup) => FilterGroup) =>
   write(board, { filters: change(viewSettings(board).filters) });
+
+export function resetSavedView() {
+  const s = get();
+  if (!s.activeViewId) return;
+  const { [s.activeViewId]: _working, ...viewWorkingCopies } = s.viewWorkingCopies;
+  set({ viewWorkingCopies });
+  setOverlay(emptyOverlay());
+  const view = s.savedViews.find((v) => v.id === s.activeViewId);
+  if (view && s.view !== view.display.openIn) navigate({ view: view.display.openIn });
+}
 
 /** Patches a rule or group by id; `null` removes it. */
 export const updateRule = (board: number, id: string, change: Partial<Rule & FilterGroup> | null) =>

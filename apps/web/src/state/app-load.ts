@@ -54,6 +54,7 @@ import {
   savedOpenIn,
   savedViewPreferences,
   savedPageFilters,
+  savedViewWorkingCopies,
   scopePreferences,
 } from "./browser-preferences";
 import { resolveHomePlace } from "@localboard/shared/home-view";
@@ -203,6 +204,7 @@ async function loadApplication() {
     defaults,
     preferences,
     pageFilters,
+    viewWorkingCopies: savedViewWorkingCopies(),
     savedViews,
     favorites: liveFavorites(savedViews),
     ...history,

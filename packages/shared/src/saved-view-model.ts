@@ -1,5 +1,6 @@
 import {
   defaultPreferences,
+  sameDisplay,
   FIELDS,
   operatorsFor,
   parseGroupIds,
@@ -33,6 +34,38 @@ export type ViewDraft = Omit<SavedView, "id" | "createdAt" | "updatedAt"> & {
   /** A duplicate's source view: Cancel returns there. Never sent as part of the definition. */
   sourceId?: string;
 };
+/** Browser-local overrides of a saved definition. Filters keep their existing per-page overlay. */
+export type ViewWorkingPreferences = Partial<Pick<SavedView, "display" | "hidden" | "collapsed" | "order">>;
+export type ViewWorkingCopies = Record<string, ViewWorkingPreferences>;
+
+export function parseViewWorkingCopies(raw: unknown): ViewWorkingCopies {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw).flatMap(([id, value]) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return [];
+    const prefs = parsePreferences(value);
+    return [[id, Object.fromEntries(
+      (["display", "hidden", "collapsed", "order"] as const)
+        .filter((key) => key in value).map((key) => [key, prefs[key]]),
+    )]];
+  }));
+}
+
+const filterMeaning = (filter: FilterGroup | Rule): string =>
+  "children" in filter
+    ? JSON.stringify([filter.join, filter.children.map(filterMeaning).sort()])
+    : JSON.stringify([filter.field, filter.op, [...new Set(filter.values)].sort()]);
+const sameGroups = (a: GroupIds, b: GroupIds, ordered: boolean) =>
+  [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) =>
+    JSON.stringify(ordered ? a[key] ?? [] : [...new Set(a[key] ?? [])].sort()) ===
+    JSON.stringify(ordered ? b[key] ?? [] : [...new Set(b[key] ?? [])].sort()),
+  );
+/** Compare effective settings, ignoring filter ids, set order, and personal collapsed groups. */
+export function hasSavedViewChanges(saved: SavedView, current: Pick<SavedView, "filters" | "display" | "hidden" | "order">) {
+  return !sameDisplay(saved.display, current.display) ||
+    filterMeaning(saved.filters) !== filterMeaning(current.filters) ||
+    !sameGroups(saved.hidden, current.hidden, false) || !sameGroups(saved.order, current.order, true);
+}
+
 const object = (v: unknown): v is Record<string, any> =>
   !!v && typeof v === "object" && !Array.isArray(v);
 const text = (v: unknown, max = 1000): v is string => typeof v === "string" && v.length <= max;

@@ -1480,6 +1480,7 @@ function changeInJira(change: JiraChange) {
     priority: change.priority,
     assignee: change.assignee,
     labels: change.labels,
+    due: change.due,
   });
   if (createdIssues.has(key)) createdIssues.set(key, { ...createdIssues.get(key), ...fields });
   else edited.set(key, { ...edited.get(key), ...fields });

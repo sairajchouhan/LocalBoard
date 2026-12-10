@@ -20,6 +20,7 @@ const webkitSpecs = [
   "inbox-notifications.e2e.ts",
   "inbox-rich-content.e2e.ts",
   "inbox-layout-shift.e2e.ts",
+  "inbox-row-details.e2e.ts",
   "keyboard-journeys.e2e.ts",
   "keyboard-state-machine.e2e.ts",
   "search-dialog-parity.e2e.ts",

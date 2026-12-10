@@ -96,6 +96,8 @@ export type JiraChange = {
   /** A person id ("alex", "priya", "audit-me"), or null to unassign. */
   assignee?: string | null;
   labels?: string[];
+  /** Jira's due date as its field holds it ("2026-12-20"), or null to clear it. */
+  due?: string | null;
   /** Plain text (blank lines split paragraphs) or an ADF document. */
   description?: string | object;
   /** A comment someone else posts in Jira; `author` defaults to "Alex". */

@@ -35,10 +35,10 @@ export function calendarDate(iso: string | null | undefined): CalendarDate | nul
 }
 
 /** Linear's `Xwt`: no Jump to today while today's month is on screen; else its arrow points the way today lies. */
-export function jumpDirection(first: CalendarDate, now: CalendarDate): "back" | "forward" | null {
-  const second = startOfMonth(first).add({ months: 1 });
-  if (isSameMonth(first, now) || isSameMonth(second, now)) return null;
-  return second.compare(now) < 0 ? "forward" : "back";
+export function jumpDirection(first: CalendarDate, now: CalendarDate, months: number = CALENDAR.MONTHS): "back" | "forward" | null {
+  const shown = Array.from({ length: months }, (_, i) => startOfMonth(first).add({ months: i }));
+  if (shown.some((month) => isSameMonth(month, now))) return null;
+  return shown.at(-1)!.compare(now) < 0 ? "forward" : "back";
 }
 
 type Shown = {
@@ -57,12 +57,18 @@ export function Calendar({
   value,
   highlighted,
   onChange,
+  months = CALENDAR.MONTHS,
+  autoFocus = false,
 }: {
   label: string;
   value: string | null;
   /** The date being typed, circled and followed (Linear's `highlighted` modifier and `defaultMonth`). */
   highlighted?: string | null;
   onChange: (iso: string) => void;
+  /** Months side by side: two in the due-date dialog, one in a date picker's popover (Linear's project dates). */
+  months?: number;
+  /** Focus the chosen day (or today) as it opens, for a picker opened from the keyboard. */
+  autoFocus?: boolean;
 }) {
   const selected = calendarDate(value);
   const preview = calendarDate(highlighted);
@@ -71,7 +77,7 @@ export function Calendar({
     focus: preview ?? selected ?? today(getLocalTimeZone()),
     synced: previewMonth,
     generation: 0,
-    autoFocus: false,
+    autoFocus,
   }));
   // A new preview month brings the calendar to it (state adjusted during render, not in an effect).
   if (preview && previewMonth !== shown.synced)
@@ -84,19 +90,25 @@ export function Calendar({
       onChange={(date) => onChange(date.toString())}
       defaultFocusedValue={shown.focus}
       autoFocus={shown.autoFocus}
-      visibleDuration={{ months: CALENDAR.MONTHS }}
+      visibleDuration={{ months }}
       pageBehavior="single"
       selectionAlignment="start"
       weeksInMonth={CALENDAR.WEEKS}
       className="ui-calendar"
     >
       <div className="ui-calendar-months">
-        <Month offset={0} highlighted={preview} />
-        <Month
-          offset={1}
-          highlighted={preview}
-          onJump={(now) => setShown((s) => ({ ...s, focus: now, generation: s.generation + 1, autoFocus: true }))}
-        />
+        {Array.from({ length: months }, (_, offset) => (
+          <Month
+            key={offset}
+            offset={offset}
+            months={months}
+            highlighted={preview}
+            // The last month's caption carries the navigation.
+            onJump={offset === months - 1
+              ? (now) => setShown((s) => ({ ...s, focus: now, generation: s.generation + 1, autoFocus: true }))
+              : undefined}
+          />
+        ))}
       </div>
     </AriaCalendar>
   );
@@ -105,10 +117,12 @@ export function Calendar({
 /** One month: its caption and its grid (`rdp-month`). */
 function Month({
   offset,
+  months,
   highlighted,
   onJump,
 }: {
   offset: number;
+  months: number;
   highlighted: CalendarDate | null;
   /** Given on the month whose caption carries the navigation. */
   onJump?: (today: CalendarDate) => void;
@@ -119,7 +133,7 @@ function Month({
   const first = state.visibleRange.start;
   const month = startOfMonth(first).add({ months: offset });
   const now = today(state.timeZone);
-  const jump = jumpDirection(first, now);
+  const jump = jumpDirection(first, now, months);
   // Linear formats captions in en-US whatever the locale ("November 2026").
   const caption = month.toDate(state.timeZone).toLocaleDateString("en-US", { month: "long", year: "numeric" });
   return (

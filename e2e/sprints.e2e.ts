@@ -206,15 +206,30 @@ test("creates, edits, starts, completes into a future sprint, and deletes from s
   dialog = await open("Stabilization", "Edit sprint");
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Release hardening");
   await dialog.getByRole("textbox", { name: "Goal" }).fill("Resolve release blockers.");
-  await dialog.getByLabel("Start date").fill("2026-12-10T10:00");
-  await dialog.getByLabel("End date").fill("2026-12-24T10:00");
+  // The app's date picker: the month opens on today, Enter picks the focused day, ↓↓ is two weeks on.
+  const day = (days: number) => page.evaluate((n) => new Date(Date.now() + n * 86_400_000)
+    .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), days);
+  await dialog.getByRole("button", { name: "Start date: Set date" }).click();
+  await expect(page.locator("[data-surface='date-picker']")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await dialog.getByRole("button", { name: "End date: Set date" }).click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(dialog.getByRole("button", { name: `Start date: ${await day(0)}` })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `End date: ${await day(14)}` })).toBeVisible();
   await dialog.getByRole("button", { name: "Edit sprint" }).click();
+  // Jira gets ISO instants, two weeks apart at the time of day they were picked.
+  const edit = (await app.requests()).map(({ body }) => (body as { ops?: { command?: any }[] })?.ops?.[0]?.command)
+    .find((command) => command?.action === "edit");
+  expect(edit.details.startDate).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\.000Z$/);
+  expect(Math.abs(Date.parse(edit.details.endDate) - Date.parse(edit.details.startDate) - 14 * 86_400_000)).toBeLessThanOrEqual(120_000);
   await expect(page.getByText("Resolve release blockers.", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Stabilization", exact: true })).toHaveCount(0);
 
   dialog = await open("Release hardening", "Start sprint");
-  await expect(dialog.getByLabel("Start date")).toHaveValue("2026-12-10T10:00");
-  await expect(dialog.getByLabel("End date")).toHaveValue("2026-12-24T10:00");
+  await expect(dialog.getByRole("button", { name: `Start date: ${await day(0)}` })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: `End date: ${await day(14)}` })).toBeVisible();
   await dialog.getByRole("button", { name: "Start sprint", exact: true }).click();
   const current = page.getByRole("region", { name: "Current sprints" });
   await expect(current.getByRole("button", { name: "Release hardening", exact: true })).toBeVisible();
@@ -248,6 +263,68 @@ test("creates, edits, starts, completes into a future sprint, and deletes from s
   await page.getByRole("button", { name: "Backlog", exact: true }).click();
   await expect(page.getByText("Finish onboarding", { exact: true })).toBeVisible();
   expect((await app.jiraIssue("PLAN-1")).issue.sprintIds).toEqual([30, 31]);
+});
+
+test("starts a sprint with the app's date pickers from the keyboard: Tab, Enter, Escape closes the picker before the dialog", async ({ app, page }) => {
+  await app.seed({ sprints: true, writable: true });
+  await page.getByText("Delivery board", { exact: true }).first().click();
+  await page.getByRole("button", { name: "Backlog", exact: true }).click();
+  const group = page.locator("[data-list-group='Follow-up sprint']");
+  await group.hover();
+  const opener = group.getByRole("button", { name: "Start sprint", exact: true });
+  await opener.click();
+  const dialog = page.getByRole("dialog", { name: "Start sprint" });
+  const day = (days: number) => page.evaluate((n) => new Date(Date.now() + n * 86_400_000)
+    .toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }), days);
+  // No native datetime controls: two pickers showing Jira's defaults, today and two weeks on.
+  await expect(dialog.locator("input[type='datetime-local']")).toHaveCount(0);
+  const start = dialog.getByRole("button", { name: `Start date: ${await day(0)}` });
+  const end = dialog.getByRole("button", { name: `End date: ${await day(14)}` });
+  await expect(start).toBeVisible();
+  await expect(end).toBeVisible();
+
+  // Tab reaches the start picker, then the end picker.
+  await start.focus();
+  await page.keyboard.press("Tab");
+  await expect(end).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(start).toBeFocused();
+  // Enter opens the month on the chosen day; → and Enter pick the next day, close the month and keep the dialog open.
+  await page.keyboard.press("Enter");
+  const month = page.locator("[data-surface='date-picker']");
+  await expect(month).toBeVisible();
+  await expect(month.locator("[aria-selected='true']")).toHaveCount(1);
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(month).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  const moved = dialog.getByRole("button", { name: `Start date: ${await day(1)}` });
+  await expect(moved).toBeFocused();
+
+  // Escape closes the open month first, with focus back on its picker, then the dialog, with focus back on Start sprint.
+  await page.keyboard.press("Tab");
+  await expect(end).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(month).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(month).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(end).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  expect(await page.locator("[data-focus-visible='true']").count()).toBeLessThanOrEqual(1);
+
+  // One step on: Enter on Start sprint opens the dialog again, and Enter on its submit button starts the sprint with the dates.
+  await page.keyboard.press("Enter");
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Start sprint", exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(dialog).toHaveCount(0);
+  const command = (await app.requests()).map(({ body }) => (body as { ops?: { command?: any }[] })?.ops?.[0]?.command)
+    .find((sent) => sent?.action === "start");
+  expect(command).toMatchObject({ action: "start", id: 32 });
+  expect(Math.round((Date.parse(command.endDate) - Date.parse(command.startDate)) / 86_400_000)).toBe(14);
 });
 
 test("an offline sprint command survives reload and is sent through the durable journal once", async ({ app, context, page }) => {

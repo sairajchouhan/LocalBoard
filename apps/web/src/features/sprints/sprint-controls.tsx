@@ -8,6 +8,7 @@ import type { SprintCommand, SprintDestination } from "@localboard/shared/jira-o
 import { ActionMenu, type ActionEntry } from "../../components/action-menu";
 import { Button, IconButton } from "../../components/button";
 import { Dialog } from "../../components/dialog";
+import { DatePicker } from "../../components/date-picker";
 import { Icon } from "../../components/icons";
 import { queueSprintWrite } from "../../state/browser-outbox";
 import { useStore } from "../../state/store";
@@ -164,10 +165,10 @@ function SprintDialog({ board, action, sprint, close }: {
           </>}
           {dates && <div className="grid gap-4 sm:grid-cols-2">
             <Labelled id="sprint-start" label="Start date">
-              <TextInput id="sprint-start" type="datetime-local" required={requiredDates} className="w-full" value={start} onChange={(e) => setStart(e.currentTarget.value)} />
+              <DatePicker id="sprint-start" label="Start date" required={requiredDates} value={start} onChange={setStart} />
             </Labelled>
             <Labelled id="sprint-end" label="End date">
-              <TextInput id="sprint-end" type="datetime-local" required={requiredDates} className="w-full" value={end} onChange={(e) => setEnd(e.currentTarget.value)} />
+              <DatePicker id="sprint-end" label="End date" required={requiredDates} value={end} onChange={setEnd} />
             </Labelled>
           </div>}
           {action === "complete" && <>

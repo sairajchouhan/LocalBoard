@@ -265,8 +265,8 @@ export function installFocusObserver(getAppState: () => AppFocusBlockerState = (
         top.close();
       } else if (isEsc) {
         const box = top.element();
-        // A Select's list (React Aria's popover, portalled out of the layer's box) closes itself first.
-        const ownPopup = event.target instanceof Element && !!event.target.closest('[data-surface="select"]');
+        // A Select's list or a date picker's month (React Aria's popovers, portalled out of the layer's box) closes itself first.
+        const ownPopup = event.target instanceof Element && !!event.target.closest('[data-surface="select"], [data-surface="date-picker"]');
         if (!ownPopup && (!box || !box.contains(event.target as Node))) {
           event.preventDefault();
           event.stopPropagation();

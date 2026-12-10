@@ -1,0 +1,24 @@
+/* Tailwind's layer order, stated before this file's own layer: Bun's dev server may load this stylesheet first. */
+@layer properties, theme, base, components, utilities;
+
+@layer components {
+  /* Linear's project date popover: 271px wide, the field's name over one month, 8px in from the ring. */
+  .ui-date-picker-popup {
+    box-sizing: border-box;
+    width: 271px;
+    padding: 8px 8px 6px;
+  }
+  .ui-date-picker-head {
+    display: flex;
+    height: 28px;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+  }
+}
+
+/* Unlayered, as the Select's popup is: a thin ring over the menu shadow instead of the menu border. */
+[data-surface="date-picker"] {
+  border-color: transparent;
+  box-shadow: 0 0 0 var(--thin-pixel) var(--border-solid-thin), var(--menu-shadow);
+}

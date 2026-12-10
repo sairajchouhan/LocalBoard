@@ -1174,7 +1174,9 @@ type MenuItemProps = ItemSlots & {
   value: string;
   /** What the row is searched by instead of its value (menuFilter). */
   keywords?: string[];
-  onSelect?: () => void;
+  /** Runs on a press, with the modifiers the press held: Linear closes a menu differently for a press that holds Shift, Cmd,
+   *  Ctrl or Alt (J4e's preventClose). */
+  onSelect?: (press: ItemPress) => void;
   disabled?: boolean;
   "aria-disabled"?: boolean | "true" | "false";
   /** A multi-select row without a drawn checkbox. */
@@ -1183,8 +1185,15 @@ type MenuItemProps = ItemSlots & {
   /** The digit that picks the row (Linear's picker numbers). */
   "data-number"?: number | string;
   onPointerDown?: ComponentProps<"div">["onPointerDown"];
+  onClickCapture?: ComponentProps<"div">["onClickCapture"];
   children: ReactNode;
 };
+
+/** The modifiers a row was pressed with. */
+export type ItemPress = { shift: boolean; meta: boolean; ctrl: boolean; alt: boolean };
+const NO_PRESS: ItemPress = { shift: false, meta: false, ctrl: false, alt: false };
+/** Whether the press held the modifiers Linear keeps a menu open for (Shift, Cmd, Ctrl or Alt). */
+export const holdsMenuOpen = ({ shift, meta, ctrl, alt }: ItemPress) => shift || meta || ctrl || alt;
 
 /** A row's DOM props: React Aria's, with a checkbox row's role and state, a muted row's aria-disabled and its title laid over them.
  *  What isn't ours stays React Aria's (a disabled row's aria-disabled). */
@@ -1218,6 +1227,7 @@ function MenuItem({
   shortcut,
   hint,
   description,
+  onClickCapture,
   children,
   ...props
 }: MenuItemProps) {
@@ -1225,6 +1235,9 @@ function MenuItem({
   // `aria-disabled` reads as disabled and the keys pass it over (rowKeys), but a press still runs it: the filter
   // menu's Linear-only fields say why they are unavailable. `disabled` is React Aria's: no press at all.
   const muted = ariaDisabled === true || ariaDisabled === "true";
+  // The modifiers the row was pressed with. React Aria's onAction gets no event, and its click handler runs after the
+  // capture phase, so the press's own click is read first (a key's own `.click()` holds none, which is what Enter means).
+  const pressed = useRef<ItemPress>(NO_PRESS);
   return (
     <AriaMenuItem
       // React Aria can't change a mounted row's id (it throws, unmounting the app): a row whose value changes, like the labels
@@ -1235,10 +1248,19 @@ function MenuItem({
       // Kept on React Aria's node for the ranking (menuFilter's keywords) and the keys (rowKeys); not DOM attributes.
       {...({ keywords, muted } as object)}
       isDisabled={disabled}
-      onAction={onSelect}
+      onAction={() => {
+        // Read once: a later press by key must not inherit an earlier click's modifiers.
+        const press = pressed.current;
+        pressed.current = NO_PRESS;
+        onSelect?.(press);
+      }}
       // The row's `data-value`, which the row's own lookups read.
       data-value={value}
       {...props}
+      onClickCapture={(event) => {
+        pressed.current = { shift: event.shiftKey, meta: event.metaKey, ctrl: event.ctrlKey, alt: event.altKey };
+        onClickCapture?.(event);
+      }}
       render={
         checks !== undefined || title || muted
           ? (dom) => <div {...rowDom(dom as ComponentProps<"div">, { checks, muted, title })} />

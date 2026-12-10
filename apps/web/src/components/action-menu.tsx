@@ -3,7 +3,7 @@ import { actionScore, HOISTED_PER_PARENT, hoistedRow, menuFilter, MIN_APPLICABIL
 import { useAltKey } from "../lib/modifier-keys";
 import { Icon, type IconName } from "./icons";
 import type { Keys } from "./keycap";
-import { Menu } from "./menu";
+import { Menu, holdsMenuOpen } from "./menu";
 import { MenuSurface, MenuSurfaceContext, MENU_POPUP, useElevation } from "./menu-surface";
 import { NoMatchesFooter, splitByMatches } from "./no-matches";
 
@@ -309,6 +309,9 @@ export const Row = memo(function Row({ entry }: { entry: ActionEntry }) {
  * Linear's multi-select row (B4e with onCheckboxClick): a leading checkbox whose click toggles and keeps the menu open (preventClose),
  * while a click or Enter on the row toggles and closes it; Space and Shift+Enter toggle in place (Menu). The one checkbox row for
  * every multi-select menu: labels in Issue options and the L picker, and the inbox filter's values.
+ *
+ * Shift, Cmd, Ctrl or Alt held on the row is Linear's preventClose too (J4e's `e.shiftKey || Ww(e) && d || e.altKey && d`): the row
+ * toggles and the menu stays open, as its checkbox's own press does.
  */
 export function CheckRow({
   checked,
@@ -327,9 +330,9 @@ export function CheckRow({
       checkbox={checked}
       checkboxLabel={checkboxLabel ?? `${checked ? "Remove" : "Add"} ${props.value}`}
       onCheckboxClick={onToggle}
-      onSelect={() => {
+      onSelect={(press) => {
         onToggle();
-        surface?.close();
+        if (!holdsMenuOpen(press)) surface?.close();
       }}
     >
       {children}

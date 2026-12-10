@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { buildConfluenceAiRuns, findSiblingPageBundles, isThirdPartyAssignment } from "./inbox-context";
 import { summarizeJiraGroup, mergeJiraContexts } from "./inbox-jira-context";
-import type { InboxItem, InboxNote } from "./inbox-model";
+import { describe as describeNote, type InboxItem, type InboxNote } from "./inbox-model";
 import type { HistoryEntry } from "./jira-history";
 
 const baseItem = (overrides: Partial<InboxItem> = {}): InboxItem => ({
@@ -70,6 +70,20 @@ describe("inbox-context & inbox-jira-context", () => {
     ];
     const bundles = findSiblingPageBundles(items);
     expect(bundles.get("p1")?.map((i) => i.id)).toEqual(["p1", "p2", "p3"]);
+  });
+
+  test("a status change reads the same in the row's seeded summary as in its sentence", () => {
+    const item = baseItem({
+      kind: "status",
+      message: "Hitesh Shetty changed a task from To Do to In Progress",
+      status: "In Progress",
+      actor: { name: "Hitesh Shetty" },
+      time: "2026-12-10T13:20:42Z",
+    });
+    const ctx = summarizeJiraGroup({ item, notes: [], history: [], issue: { key: "KAN-353", status: "In Progress" } });
+    expect(ctx.netStatusDelta).toEqual({ from: "To Do", to: "In Progress" });
+    expect(ctx.summaryLine).toBe("Status updated by Hitesh Shetty");
+    expect(ctx.summaryLine).toBe(describeNote(item));
   });
 
   test("a mention with no comment text leaves the wording to the sentence that knows where it was", () => {

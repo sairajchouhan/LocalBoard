@@ -328,6 +328,16 @@ test("57. a notification that only says a work item was updated names the change
   expect(await historyReads()).toEqual(["/api/issues/TEST-2/history"]);
 });
 
+test("61. a status change reads as Linear words it, and the row still carries the move", async ({ page, app }) => {
+  await app.seed();
+  await inboxLink(page).click();
+  const test3 = row(page, "Unread", "TEST-3");
+  await expect(test3).toContainText("Status updated by Sam");
+  await expect(test3).not.toContainText("→");
+  // Jira's both names stay on the row: the hover title of its sentence, and the status icon's own.
+  await expect(test3.getByText("Status updated by Sam")).toHaveAttribute("title", "Doing → Done");
+});
+
 test("60. a mention Jira put in the description says where it was, with no dangling colon", async ({ page, app }) => {
   await app.seed();
   await app.pushInbox({

@@ -6,7 +6,7 @@
 import type { Board, Issue } from "@localboard/shared/issue-model";
 import { epicName, epicOf, isEpic, listedUnder, type IssueLookup } from "@localboard/shared/epics";
 import { directSubIssues } from "../issue/sub-issue-model";
-import { onBoard } from "@localboard/shared/board-membership";
+import { onBoard, projectBoard } from "@localboard/shared/board-membership";
 
 /**
  * The way an issue page was reached, kept in its history entry like Linear's `itemsLookup_`:
@@ -58,10 +58,12 @@ export type IssueCrumbs =
    *  an issue, so it doesn't count (it truncates instead). */
   | { form: "hierarchy"; space?: Board; epic?: AncestorCrumb; parents: readonly AncestorCrumb[]; siblings?: readonly Issue[]; compactEpic: boolean };
 
-/** The space an issue's breadcrumb leads with: `current` when it holds the issue, else the first board that does, else `current`. */
+/** The space an issue's breadcrumb leads with: `current` when it holds the issue, else the first board that does, else the
+ *  board of the issue's own Jira project (an epic a board's filter leaves out), else `current`. */
 export const spaceOf = (issue: Issue, boards: readonly Board[], current?: number | null): Board | undefined =>
   boards.find((b) => b.id === current && onBoard(issue, b.id)) ??
   boards.find((b) => onBoard(issue, b.id)) ??
+  projectBoard(issue, boards) ??
   boards.find((b) => b.id === current);
 
 const epicCrumb = (key: string | undefined, lookup: IssueLookup): AncestorCrumb | undefined =>

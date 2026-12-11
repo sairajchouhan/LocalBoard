@@ -122,6 +122,18 @@ test("shows only closed epics resolved or moved to a closed status within the se
   expect(visible({ display: { closed: "month" } })).toEqual(["E-2", "E-4", "E-3", "E-1"]);
 });
 
+test("an epic no board's filter holds reads its space from its own Jira project", () => {
+  const spr: Board = { ...board, id: 34, name: "SPR", project: { key: "SPR", name: "Sprint Lab" } };
+  const orphan = epic("SPR-26", "QA Planning Epic", { boards: [], project: { key: "SPR", name: "Sprint Lab" } });
+  const [row] = epicRows(new Map([[orphan.key, orphan]]), [board, spr]);
+  expect(row!.spaces.map((s) => s.name)).toEqual(["SPR"]);
+  // Its space groups it, out of "No space".
+  expect(groupEpicRows([row!], { layout: "list", grouping: "space" }).map((g) => g.label)).toEqual(["SPR"]);
+  // A board that holds it still names that board.
+  const held = epic("SPR-27", "Held", { boards: [34], project: { key: "SPR", name: "Sprint Lab" } });
+  expect(epicRows(new Map([[held.key, held]]), [board, spr])[0]!.spaces.map((s) => s.name)).toEqual(["SPR"]);
+});
+
 test("display preferences retain supported values and fill in defaults for malformed saved selections", () => {
   expect(parseEpicDisplay({ layout: "board", grouping: "space", ordering: "health", closed: "week", properties: ["id", "id", "unknown"] }))
     .toEqual({ ...DEFAULT_EPIC_DISPLAY, layout: "board", grouping: "space", closed: "week", properties: ["id"] });

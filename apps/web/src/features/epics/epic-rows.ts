@@ -3,6 +3,7 @@ import { dueQualifier } from "../../lib/due-date";
 import { issueStatus } from "@localboard/shared/board-catalog";
 import { compareText } from "@localboard/shared/compare";
 import { epicOf, isEpic } from "@localboard/shared/epics";
+import { projectBoard } from "@localboard/shared/board-membership";
 import type { Board, Issue, Status } from "@localboard/shared/issue-model";
 import { priorityRank } from "@localboard/shared/priority";
 import { progressOf, type Completion } from "@localboard/shared/progress";
@@ -62,10 +63,13 @@ function buildEpicRows(issues: ReadonlyMap<string, Issue>, boards: readonly Boar
         done: closed(status),
         progress: subIssueCount(issues, boards, epic.key, "descendants") ?? { done: 0, total: 0 },
         milestones: [...(milestones.get(epic.key)?.values() ?? [])].sort((a, b) => compareText(a.name, b.name)),
-        spaces: epic.boards.flatMap((id) => {
-          const board = byId.get(id);
-          return board ? [board] : [];
-        }),
+        spaces: epic.boards.length
+          ? epic.boards.flatMap((id) => {
+              const board = byId.get(id);
+              return board ? [board] : [];
+            })
+          // An epic a board's filter leaves out is still in its space: its Jira project's board.
+          : [projectBoard(epic, boards)].flatMap((board) => (board ? [board] : [])),
       };
     })
     .sort((a, b) => Number(a.done) - Number(b.done) || compareText(a.epic.summary, b.epic.summary));

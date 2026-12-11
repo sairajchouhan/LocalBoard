@@ -27,6 +27,7 @@ import { createInboxEnrichmentStore } from "./inbox-enrichment-store";
 import { droppedBoardMeta, issueStore } from "./issue-store";
 import { readWholeBoard, saveBoardPage, syncHealthOf } from "./board-sync";
 import { boardEstimation, readSprints, refreshOpenSprints } from "./jira-sprints";
+import { readEpics } from "./jira-epics";
 import { siteFieldReader } from "./site-fields";
 import { keptChildren, keptIssues } from "./kept-issues";
 import {
@@ -169,7 +170,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
 
   const sprintReads = new Map<number, Promise<boolean>>();
   const lastClosedRead = new Map<number, number>();
-  const CLOSED_REFRESH_MS = 15 * 60_000;
+  /** Every sprint, closed ones included, is read this often: only a full read notices a closed sprint Jira no longer has. */
+  const CLOSED_REFRESH_MS = 60_000;
   async function readSprintCatalog(board: number, previous: Sprint[] | null, probe: boolean) {
     if (!previous || probe || Date.now() - (lastClosedRead.get(board) ?? 0) >= CLOSED_REFRESH_MS) {
       const all = await readSprints(jira, board);
@@ -263,6 +265,46 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     setMeta(`inc:${board}`, String(t0));
     setMeta(`fields:${board}`, version);
     console.log(`[sync] board ${board}: full, ${total} issues, ${gone} removed, ${Date.now() - t0}ms`);
+  }
+
+  /** The level-one issue types of a project (its epics), as Jira lists them, kept for a day. */
+  const epicTypes = new Map<string, { at: number; names: string[] }>();
+  async function epicTypeNames(project: string) {
+    const cached = epicTypes.get(project);
+    if (cached && Date.now() - cached.at < 86_400_000) return cached.names;
+    const names = await jira<{ issueTypes?: { name?: string; hierarchyLevel?: number }[] }>(
+      `/rest/api/3/issue/createmeta/${encodeURIComponent(project)}/issuetypes`,
+    ).then(
+      (r) => (r.issueTypes ?? []).flatMap((t) => (t.hierarchyLevel === 1 && t.name ? [t.name] : [])),
+      () => ["Epic"],
+    );
+    const value = names.length ? names : ["Epic"];
+    epicTypes.set(project, { at: Date.now(), names: value });
+    return value;
+  }
+  /**
+   * A project's epics, read apart from its board: Jira's board filters may leave epics out (the SPR board's does), and the
+   * Epics page lists every epic of a space. Each is kept on no board until a board's own sync holds it.
+   */
+  async function syncEpics(project: string) {
+    const t0 = Date.now(),
+      marker = `epics:${project}`,
+      since = getMeta(marker);
+    const epics = await readEpics(jira, {
+      project,
+      types: await epicTypeNames(project),
+      fields: projection.fields,
+      ...(since === undefined ? {} : { since: Number(since), now: t0 }),
+    });
+    let changed = false;
+    for (const raw of epics) {
+      const before = store.updated(raw.key);
+      if (before === raw.fields?.updated) continue;
+      saveContent(raw);
+      changed = true;
+    }
+    setMeta(marker, String(t0));
+    return changed;
   }
 
   /** Fetch issues updated since the last sync (with a minute of overlap). Returns the keys that actually changed. */
@@ -447,17 +489,30 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     while (!lifetime.signal.aborted) {
       if (siteFields.due(missingSprintField())) await readProjection();
       const due = boardSchedule.due(BOARDS);
-      const changed = await Promise.all(
-        due.map(async (b) => {
-          const synced = await syncBoard(b).then(
-            (changed) => (recordSync(b), changed),
-            (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
-          );
-          const prs = await pullRequestMirror.refreshBoard(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
-          return synced || prs;
-        }),
-      );
-      const anyChanged = changed.includes(true);
+      const catalog = boards();
+      // Every due board's project has its epics read too: they may not be on any board's filter.
+      const projects = [...new Set(due.flatMap((id) => {
+        const project = catalog.find((board) => board.id === id)?.project;
+        return project ? [project.key] : [];
+      }))];
+      const [changed, epics] = await Promise.all([
+        Promise.all(
+          due.map(async (b) => {
+            const synced = await syncBoard(b).then(
+              (changed) => (recordSync(b), changed),
+              (e) => (console.error(`[sync] board ${b}:`, e.message), recordSync(b, e), false),
+            );
+            const prs = await pullRequestMirror.refreshBoard(b).catch((e) => (console.error(`[prs] board ${b}:`, e.message), false));
+            return synced || prs;
+          }),
+        ),
+        Promise.all(
+          projects.map((project) =>
+            syncEpics(project).catch((e) => (console.error(`[epics] ${project}:`, String(e).slice(0, 200)), false)),
+          ),
+        ),
+      ]);
+      const anyChanged = changed.includes(true) || epics.includes(true);
       boardSchedule.record(due.map((b, i) => [b, changed[i]!] as const), hasActiveClients());
       if (anyChanged) notify();
       pullRequestMirror.poll(anyChanged);
@@ -799,8 +854,10 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
       throw error;
     }
     // `board` is the board a new issue was made on (jira-writes.ts sends it for a create only): it starts there. An issue no
-    // board holds (one linked from a board issue) is kept on none.
-    if (board !== undefined) store.claim(raw.key, board, BOARDS);
+    // board holds (one linked from a board issue) is kept on none, and so is an epic: a board's filter decides whether a board
+    // holds one, and the Epics page reads epics from their Jira project (syncEpics), so claiming one would only make the board's
+    // next sync sweep it away.
+    if (board !== undefined && Number(raw.fields?.issuetype?.hierarchyLevel ?? 0) < 1) store.claim(raw.key, board, BOARDS);
     const held = store.boardsOf(raw.key);
     saveContent(raw);
     // The write's own `updated` isn't news to the open issue's check: the details below re-read its web links.

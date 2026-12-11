@@ -136,10 +136,8 @@ const caretMenus = [
   [activeLinkPaste, dismissLinkPaste],
 ] as const;
 
-/** One look for every formatting and link control: Linear's borderless small Button, pressed while its mark or block is on. */
-const ToolbarButton = (props: ComponentProps<typeof Button>) => <Button variant="borderless" size="small" {...props} />;
-/** FormattingToolbar's divider between button groups: 1×16px in bgBorder. */
-const ToolbarSeparator = () => <span role="separator" aria-orientation="vertical" className="rich-toolbar-separator" />;
+/** One look for every formatting and link control: Linear's borderless medium Button, pressed while its mark or block is on. */
+const ToolbarButton = (props: ComponentProps<typeof Button>) => <Button variant="borderless" size="medium" {...props} />;
 
 type DropdownOption = { id: string; name: string; icon?: EditorGlyph; run: () => void };
 /** Linear's toolbar dropdown (AAe), for text styles and lists alike: the current option (its icon or its name) over a chevron,
@@ -230,7 +228,7 @@ export function RichEditor(props: EditorEngineProps) {
   });
   const [, refresh] = useState(0),
     [linkOpen, setLinkOpen] = useState(false),
-    [toolbarMenu, setToolbarMenu] = useState<"Text style" | "List" | null>(null);
+    [toolbarMenu, setToolbarMenu] = useState<"Text style" | "List" | "Show more" | null>(null);
   const [uploadBusy, setUploadBusy] = useState(false),
     [uploadNotice, setUploadNotice] = useState("");
   // Linear sends while a pasted file is still uploading; locally we send once the save finishes. A failed file still blocks until Retry.
@@ -725,7 +723,7 @@ export function RichEditor(props: EditorEngineProps) {
     selecting && `${selection!.from} ${selection!.to}`,
   );
   // One toolbar menu open at a time; closing it hands focus back to the text, as Linear's does.
-  const toolbarMenuProps = (label: "Text style" | "List") => ({
+  const toolbarMenuProps = (label: "Text style" | "List" | "Show more") => ({
     label,
     open: toolbarMenu === label,
     onOpenChange: (open: boolean) => {
@@ -733,17 +731,33 @@ export function RichEditor(props: EditorEngineProps) {
       if (!open) view.current?.focus();
     },
   });
+  const moreButton = useRef<HTMLButtonElement>(null);
+  const more = (label: string, icon: EditorGlyph, action: () => void, extra: { shortcut?: ReturnType<typeof editorKey>; pressed?: boolean; disabled?: boolean } = {}) => ({
+    name: label,
+    image: <EditorIcon name={icon} />,
+    shortcut: extra.shortcut,
+    selected: extra.pressed,
+    disabledReason: extra.disabled ? "Not available here" : undefined,
+    run: action,
+  });
+  const moreEntries = [
+    more("Strikethrough", "strike", () => run(toggleMark(richSchema.marks.strike!)), { shortcut: editorKey("strike"), pressed: marked("strike") }),
+    more("Underline", "underline", () => run(toggleMark(richSchema.marks.underline!)), { shortcut: editorKey("underline"), pressed: marked("underline") }),
+    more("Quote", "quote", () => run(toggleQuote), { shortcut: editorKey("quote"), pressed: within("blockquote"), disabled: block === "heading" }),
+    more("Collapse", "collapse", () => run(toggleExpand), { shortcut: editorKey("expand"), pressed: within("expand") }),
+    more("Code block", "code-block", () => changeBlock("codeBlock"), { shortcut: editorKey("code-block"), pressed: block === "codeBlock", disabled: block === "heading" }),
+  ];
   const formatting = (!presentation.selectionToolbar || selecting) && (
     <Toolbar
       ref={toolbar}
       label={`${subject === "comment" ? "Comment" : "Description"} formatting`}
       style={floating}
-      className={`z-10 items-center gap-0.5 rounded-lg border border-line-2 bg-card p-1 shadow-[var(--menu-shadow)] ${selecting ? "ui-hide-scrollbars fixed flex flex-nowrap overflow-x-auto" : "absolute right-0 bottom-full mb-1 hidden max-w-full flex-nowrap overflow-x-auto group-focus-within/editor:flex"}`}
+      className={`z-10 items-center gap-0.5 rounded-full border-[0.5px] border-line-2 bg-[var(--menu)] p-1 shadow-[var(--menu-shadow)] ${selecting ? "ui-hide-scrollbars fixed flex flex-nowrap overflow-x-auto" : "absolute right-0 bottom-full mb-1 hidden max-w-full flex-nowrap overflow-x-auto group-focus-within/editor:flex"}`}
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) e.preventDefault();
       }}
     >
-      {/* Linear's order (LB): text style, marks, link, quote, collapse, inline code, code block, lists, then selection actions. */}
+      {/* Linear's order (LB): text style, list, marks, link, then an overflow (Show more) and the selection actions. */}
       <ToolbarDropdown
         {...toolbarMenuProps("Text style")}
         show="name"
@@ -755,12 +769,21 @@ export function RichEditor(props: EditorEngineProps) {
           run: () => changeBlock(n ? "heading" : "paragraph", n ? { level: n } : {}),
         }))}
       />
+      <ToolbarDropdown
+        {...toolbarMenuProps("List")}
+        show="icon"
+        current={within("taskList") ? "checklist" : within("orderedList") ? "ordered" : within("bulletList") ? "bullet" : undefined}
+        disabled={block === "heading"}
+        options={[
+          { id: "bullet", name: "List", icon: "list", run: () => list("bulletList") },
+          { id: "ordered", name: "Numbered list", icon: "numbered-list", run: () => list("orderedList") },
+          { id: "checklist", name: "Checklist", icon: "checklist", run: () => list("taskList") },
+        ]}
+      />
       {(
         [
           ["strong", "Bold", "bold"],
           ["em", "Italic", "italic"],
-          ["strike", "Strikethrough", "strike"],
-          ["underline", "Underline", "underline"],
         ] as const
       ).map(([name, label, icon]) => (
         <ToolbarButton
@@ -775,35 +798,6 @@ export function RichEditor(props: EditorEngineProps) {
         </ToolbarButton>
       ))}
       <ToolbarButton
-        aria-label="Insert link"
-        tooltip="Link"
-        shortcut={editorKey("link")}
-        aria-pressed={marked("link")}
-        onClick={() => setLinkOpen(!linkOpen)}
-      >
-        <EditorIcon name="link" />
-      </ToolbarButton>
-      <ToolbarButton
-        aria-label="Block quote"
-        tooltip="Quote"
-        shortcut={editorKey("quote")}
-        aria-pressed={within("blockquote")}
-        disabled={block === "heading"}
-        onClick={() => run(toggleQuote)}
-      >
-        <EditorIcon name="quote" />
-      </ToolbarButton>
-      <ToolbarButton
-        aria-label="Collapsible section"
-        tooltip="Collapse"
-        shortcut={editorKey("expand")}
-        aria-pressed={within("expand")}
-        onClick={() => run(toggleExpand)}
-      >
-        <EditorIcon name="collapse" />
-      </ToolbarButton>
-      <ToolbarSeparator />
-      <ToolbarButton
         aria-label="Inline code"
         tooltip="Inline code"
         shortcut={editorKey("code")}
@@ -813,26 +807,33 @@ export function RichEditor(props: EditorEngineProps) {
         <EditorIcon name="inline-code" />
       </ToolbarButton>
       <ToolbarButton
-        aria-label="Code block"
-        tooltip="Code block"
-        shortcut={editorKey("code-block")}
-        aria-pressed={block === "codeBlock"}
-        disabled={block === "heading"}
-        onClick={() => changeBlock("codeBlock")}
+        aria-label="Insert link"
+        tooltip="Link"
+        shortcut={editorKey("link")}
+        aria-pressed={marked("link")}
+        onClick={() => setLinkOpen(!linkOpen)}
       >
-        <EditorIcon name="code-block" />
+        <EditorIcon name="link" />
       </ToolbarButton>
-      <ToolbarDropdown
-        {...toolbarMenuProps("List")}
-        show="icon"
-        current={within("taskList") ? "checklist" : within("orderedList") ? "ordered" : within("bulletList") ? "bullet" : undefined}
-        disabled={block === "heading"}
-        options={[
-          { id: "bullet", name: "List", icon: "list", run: () => list("bulletList") },
-          { id: "ordered", name: "Numbered list", icon: "numbered-list", run: () => list("orderedList") },
-          { id: "checklist", name: "Checklist", icon: "checklist", run: () => list("taskList") },
-        ]}
-      />
+      <ToolbarButton
+        ref={moreButton}
+        aria-label="Show more"
+        tooltip="Show more"
+        aria-haspopup="menu"
+        aria-expanded={toolbarMenu === "Show more"}
+        onClick={() => toolbarMenuProps("Show more").onOpenChange(toolbarMenu !== "Show more")}
+      >
+        <Icon name="dots" />
+      </ToolbarButton>
+      {toolbarMenu === "Show more" && (
+        <ActionMenu
+          label="Show more"
+          anchor={moreButton.current}
+          highlight="first"
+          close={() => toolbarMenuProps("Show more").onOpenChange(false)}
+          entries={moreEntries}
+        />
+      )}
       {subject === "description" && selectedText.trim() && (
         <ToolbarButton
           aria-label="Create issue from selection"

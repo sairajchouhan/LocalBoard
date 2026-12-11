@@ -18,6 +18,7 @@ import {
   moveGroup,
   orderGroups,
   storedGroupOrder,
+  defaultDisplay,
   defaultPreferences,
   rankBetween,
   resultsFeedback,
@@ -753,9 +754,18 @@ test("toggle-all gives every group the opposite of the clicked group's state (Li
   expect(collapseAllFrom(["gone", "todo"], groups, "todo")).toEqual(["gone"]);
 });
 
-test("cards show no comment count or creator, as Linear's (its card flags `bd` have neither): no such properties, and a saved view drops them", () => {
-  expect(PROPERTIES.some(([id]) => ["comments", "creator"].includes(id))).toBe(false);
+test("cards offer Linear's Creator property (its Display properties list) and no comment count; a saved view drops the unknown one", () => {
+  // Live Linear's Display properties: … Assignee, Creator, Priority … (2026-12-11). Comments is not one.
+  expect(PROPERTIES.some(([id]) => id === "creator")).toBe(true);
+  expect(PROPERTIES.some(([id]) => (id as string) === "comments")).toBe(false);
+  expect(PROPERTIES.slice(2, 5).map(([id]) => id)).toEqual(["assignee", "creator", "priority"]);
   expect(defaultPreferences().display.properties).not.toContain("comments" as never);
   const saved = parsePreferences({ display: { properties: ["id", "comments", "creator", "labels"] } });
-  expect(saved.display.properties).toEqual(["id", "labels"]);
+  expect(saved.display.properties).toEqual(["id", "creator", "labels"]);
+});
+
+test("a new view's cards show Created by default, as Linear's team board cards do (live: 'Created Feb 2025')", () => {
+  expect(defaultDisplay().properties).toContain("created");
+  // Still off unless asked for: the badge is Linear's plain Created row, not a hidden extra.
+  expect(defaultDisplay().properties).not.toContain("creator");
 });

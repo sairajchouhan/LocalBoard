@@ -31,9 +31,7 @@ test("Open issue matches live dialog geometry and keeps preview navigation usabl
   await expect(result).toBeVisible();
   await capture("typed");
   await input.press("ArrowLeft");
-  await expect(dialog.getByRole("button", { name: /Quick look/ })).toHaveCount(0);
-  await input.press("ArrowRight");
-  await expect(dialog.getByRole("button", { name: /Quick look/ })).toBeVisible();
+  await expect(dialog.getByRole("complementary", { name: "Quick look" })).toHaveCount(0);
   await input.press("ArrowRight");
   const peek = dialog.getByRole("complementary", { name: "Quick look" });
   await expect(peek).toContainText("Browser fixture 5");
@@ -45,7 +43,7 @@ test("Open issue matches live dialog geometry and keeps preview navigation usabl
   });
   await writeFile(join(directory, `${test.info().project.name}-geometry.json`), JSON.stringify(geometry, null, 2));
   expect(geometry.input).toMatchObject({ x: 366.5, y: 123.5, width: 708, height: 40 });
-  expect(geometry.peek).toMatchObject({ x: 665.5, y: 163.5, width: 415, height: 369 });
+  expect(geometry.peek).toMatchObject({ x: 665.5, y: 163.5, width: 415, height: 404 });
   await input.press("ArrowLeft");
   await expect(peek).toHaveCount(0);
   await input.press("ArrowRight");
@@ -59,7 +57,7 @@ test("Open issue matches live dialog geometry and keeps preview navigation usabl
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveValue("Browser fixture 5");
 });
 
-test("Quick look can expand for a long description without moving the search or footer out of reach", async ({ page, app }) => {
+test("Quick look can expand for a long description without moving the search out of reach", async ({ page, app }) => {
   await app.seed();
   await app.changeInJira({ key: "TEST-5", description: "A synthetic paragraph for preview height. ".repeat(300) });
   await expect(page.getByRole("grid").first()).toBeVisible();
@@ -73,7 +71,6 @@ test("Quick look can expand for a long description without moving the search or 
   await expect(dialog.getByRole("complementary", { name: "Quick look" })).toContainText("A synthetic paragraph");
   await expect.poll(async () => (await dialog.boundingBox())?.height).toBe(600);
   await expect(input).toBeInViewport();
-  await expect(dialog.getByRole("button", { name: /More actions/ })).toBeInViewport();
 });
 
 

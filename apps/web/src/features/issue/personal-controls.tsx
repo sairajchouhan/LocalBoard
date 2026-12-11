@@ -15,7 +15,7 @@ import { IssueDescriptionHistory } from "./description-history";
 import { Tabs } from "../../components/tabs";
 import { CountBadge } from "../../components/count-badge";
 import { Shortcut, Keycap } from "../../components/keycap";
-import { ConfirmDialog, Dialog } from "../../components/dialog";
+import { ConfirmDialog, Dialog, DIALOG } from "../../components/dialog";
 import { TextInput, NO_AUTOFILL } from "../../components/field";
 import { Button, IconButton } from "../../components/button";
 import { createSubIssue, issueMenuEntries, type IssueMenuDialog } from "./issue-menu";
@@ -413,7 +413,7 @@ export function CreateIssue() {
       label="Create issue"
       close={close}
       dismiss={minimize}
-      width={expanded ? Math.max(640, window.innerWidth - 48) : 640}
+      width={expanded ? Math.max(DIALOG.WIDTH, window.innerWidth - 48) : DIALOG.WIDTH}
     >
       <Attachments attachments={attachments} listed={listed} onChange={setAttachments} onBusy={setFilesBusy}>
       <div ref={composerRef} className="create-issue">

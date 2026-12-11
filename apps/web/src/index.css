@@ -1278,15 +1278,6 @@ body.loaded #loading {
     transition-duration: 0s;
   }
 }
-/* FormattingToolbar's separator: 1×16px in bgBorder with 2px inline margin. */
-.rich-toolbar-separator {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  margin: 0 2px;
-  background: var(--bg-border);
-}
-
 /* Collapsible section (Jira's expand) as Linear's .collapsible-section: no box, its content one list inset in, the
    title line pulled back into the gutter where a 20px toggle sits at -5px; the chevron turns 90° over .15s. */
 .rich-doc .rich-expand {
@@ -1613,7 +1604,7 @@ li[data-done="true"] > .todo-content {
   flex: 0 0 48px;
   height: 28px;
 }
-/* Linear's tooltip (RAJ-52 property hover): menu surface, 5px 8px, 12px/450, bordered key caps. React Aria's Tooltip places it. */
+/* Linear's tooltip (RAJ-52 property hover, live Linear: 11px/16.5, 28px box): menu surface, 5px 8px, 11px/450, bordered key caps. React Aria's Tooltip places it. */
 .app-tooltip {
   display: flex;
   align-items: center;
@@ -1626,9 +1617,9 @@ li[data-done="true"] > .todo-content {
   background: var(--menu);
   box-shadow: lch(0 0 0 / 0.3) 0 0.5px 1px 1px;
   color: var(--fg-2);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 450;
-  line-height: 18px;
+  line-height: 16.5px;
   pointer-events: none;
 }
 /* Linear's multi-line tooltip (CollapseListGroupButton `x`: a column, gap 6), each line a shortcut then its text (`N_`, shortcutPosition "start"). */
@@ -2301,17 +2292,27 @@ li[data-done="true"] > .todo-content {
   #prop-type {
     order: 2;
   }
-  #prop-project {
+  #prop-due {
     order: 3;
   }
-  #prop-labels {
+  #prop-project {
     order: 4;
   }
-  #prop-due {
+  #prop-milestone {
     order: 5;
   }
-  #prop-milestone {
+  /* The label chips and their + are one row. */
+  .prop-label-chips,
+  #prop-labels {
     order: 6;
+  }
+  #prop-estimate {
+    order: 7;
+  }
+  /* Linear puts the cycle last (live 800×800: status, priority, assignee, project, milestone, labels, cycle). */
+  #prop-sprint,
+  [id^="prop-sprint-"] {
+    order: 8;
   }
 }
 /* RAJ-65 composer: 83px with its 0.5px border + card shadow, 15px/24px text 16px in, 24px buttons 12px apart 14px from the bottom and 18px from the right. */
@@ -3011,7 +3012,7 @@ li[data-done="true"] > .todo-content {
 .palette .menu-input input {
   height: 40px;
   border-radius: 12px;
-  padding: 11px 12px 11px 36px;
+  padding: 11px 12px;
   font-size: 13px;
   font-weight: 400;
 }
@@ -3031,6 +3032,11 @@ li[data-done="true"] > .todo-content {
 }
 .palette .menu-input:has(> .menu-input-chip) input {
   padding-left: 0;
+}
+/* Linear's command-menu header row lines up with the search input above it (live: header box x = input x, 708 wide),
+   and insets its text 12px. */
+.palette .menu-group-header {
+  margin-inline: 6px;
 }
 .palette .menu-item {
   padding-left: 18px;
@@ -4014,6 +4020,11 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   flex-direction: column;
   margin-top: 8px;
 }
+/* Linear turns an active row's label labelTitle but leaves its icon labelMuted (live: the active Inbox row's icon is
+   lch(60.621 1.2 272) while the label is lch(100 0 272)). A status or avatar in a wrapper keeps its own colours. */
+[aria-label="Main navigation"] [aria-current="page"] > svg:first-child {
+  color: var(--sidebar-label);
+}
 .sidebar-section-header {
   display: flex;
   align-items: center;
@@ -4035,6 +4046,7 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   padding: 0 4px;
   font-size: 12px;
   font-weight: 500;
+  line-height: normal;
   color: var(--sidebar-label);
   outline: none;
 }

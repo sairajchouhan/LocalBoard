@@ -12,7 +12,7 @@ import { epicChoices, epicLocked, epicOf, epicPatch, nestable, parentOf } from "
 import { createIssueDocument } from "./issue-resources";
 import { withMoveEntry } from "./sub-issue-model";
 import { MOVES, moveAvailability, runShortcut, hotkeyOf } from "../navigation/shortcuts";
-import { copyAltNames, copyIssue, copyKinds, copyIcons, copyShortcuts } from "./issue-copy";
+import { copyAltNames, copyIssue, copyKinds, copyIcons, copyNames, copyShortcuts } from "./issue-copy";
 import { reminderSubmenu } from "../reminders/reminders";
 import { post } from "../navigation/commands";
 import { RELATION_ISSUE, jiraLinkType, relationName } from "@localboard/shared/relations";
@@ -472,7 +472,7 @@ export function issueMenuEntries(
 /** Linear's copy actions (`TX`), one row per kind: the issue menu's Copy submenu and the breadcrumb menu list the same rows. */
 export const copyEntries = (issue: Issue): ActionEntry[] =>
   copyKinds.map((kind) => ({
-    name: `Copy ${kind}`,
+    name: copyNames[kind],
     altName: copyAltNames[kind],
     icon: copyIcons[kind],
     shortcut: hotkeyOf(copyShortcuts[kind] ?? ""),

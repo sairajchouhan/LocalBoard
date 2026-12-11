@@ -40,7 +40,7 @@ import "./dialog.css";
  * back to what opened the menu that opened the dialog, or to the opener's re-rendered node (useReturnFocus). Escape and a press
  * on the backdrop are ours too, so a press closes on mousedown without landing below and `dismiss` can differ from `close`.
  */
-export const DIALOG = { WIDTH: 640, CONFIRM_WIDTH: 360 } as const;
+export const DIALOG = { WIDTH: 750, CONFIRM_WIDTH: 360 } as const;
 
 const DialogContext = createContext<{ close: () => void } | null>(null);
 

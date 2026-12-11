@@ -60,19 +60,18 @@ import {
   type SearchFilter,
   type SearchOrdering,
 } from "./issue-search";
-import { Button } from "../../components/button";
 import { useStoredState } from "../../state/stored-state";
 import { SelectRow } from "../../components/display-options";
 import { recentIssues, recentSearches, recordSearch, resolveRecents } from "./recents";
 import { hotkeyOf, runShortcut, shortcutApplies, shortcuts } from "./shortcuts";
-import { isMac, Shortcut, type Keys } from "../../components/keycap";
+import { isMac, type Keys } from "../../components/keycap";
 import { appURL } from "../issue/issue-urls";
 import { useSmartLinkDetails } from "../../state/smart-link-details";
 import { browseURL, opensNewTab, pastedIssue, pastedRow, type PastedIssue } from "./pasted-issue";
 import { openTab } from "./jira-trips";
 import type { SmartLinkDetails } from "@localboard/shared/smart-link";
 import { IssuePeek } from "../issue/issue-peek";
-import { copyIssue } from "../issue/issue-copy";
+import { copyIssue, copyNames } from "../issue/issue-copy";
 import { useJiraSearch } from "./jira-search";
 import { useSearchText } from "../../state/server-data";
 import { SearchFilterBar } from "./search-filter-bar";
@@ -482,7 +481,6 @@ function PaletteBody({
   const [selected, setSelected] = useState("");
   const [preview, setPreview] = useState(false);
   const [peekHeight, setPeekHeight] = useState(0);
-  const [cursorAtEnd, setCursorAtEnd] = useState(true);
   const [nested, setNested] = useState<{ issue: Issue; remote: boolean; point: { x: number; y: number } }>();
   const menu = useRef<HTMLDivElement>(null);
   const remote = selected.startsWith("jira:");
@@ -493,7 +491,7 @@ function PaletteBody({
   const local = useStore((s) => s.issues.get(selected));
   const candidate = remote ? hit ?? (details && smartLinkIssue(remoteKey, details)) : local;
   const peek = preview && candidate;
-  const chromeHeight = 46 + (title ? 34 : 0) + (candidate ? 35 : 0);
+  const chromeHeight = 46 + (title ? 34 : 0);
   const height = peek ? Math.max(PALETTE_HEIGHT, Math.min(PALETTE_PEEK_HEIGHT, peekHeight + chromeHeight)) : PALETTE_HEIGHT;
   const listHeight = height - chromeHeight;
   const measurePeek = useCallback((pane: HTMLElement | null) => {
@@ -505,8 +503,6 @@ function PaletteBody({
     observer.observe(content);
     return () => observer.disconnect();
   }, []);
-  const updateCursor = (input: HTMLInputElement) =>
-    setCursorAtEnd(input.selectionStart === input.value.length && input.selectionEnd === input.value.length);
   const focusedRow = () => menu.current?.querySelector<HTMLElement>(".menu-item[data-focused]");
   const focusInput = () => menu.current?.querySelector("input")?.focus();
   const togglePeek = (open: boolean) => {
@@ -526,7 +522,6 @@ function PaletteBody({
         search={q}
         onSearchChange={(value) => {
           setPreview(false);
-          setCursorAtEnd(true);
           setQ(value);
         }}
         width="auto"
@@ -559,14 +554,11 @@ function PaletteBody({
           aria-label={label}
           placeholder={placeholder}
           chip={chip}
-          leadingIcon={!chip && (issuePicker ? (
+          leadingIcon={!chip && issuePicker && (
             <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.5">
               <circle cx="8" cy="8" r="6.25" />
             </svg>
-          ) : <Icon name="search" size={16} />)}
-          onSelect={(event) => updateCursor(event.currentTarget)}
-          onKeyUp={(event) => updateCursor(event.currentTarget)}
-          onPointerUp={(event) => updateCursor(event.currentTarget)}
+          )}
         />
         <div className="palette-results relative flex min-h-0" style={peek ? { minHeight: PALETTE_HEIGHT - chromeHeight } : undefined}>
           <div className="min-w-0 flex-1" style={peek ? { borderRight: "1px solid var(--menu-line)" } : undefined}>
@@ -587,27 +579,6 @@ function PaletteBody({
             />
           )}
         </div>
-        {candidate && (
-          <div className="mark-footer justify-between">
-            <Button variant="borderless" size="small" onClick={() => focusedRow()?.click()}>
-              <Shortcut keys="Enter" size="small" /> Open
-            </Button>
-            <div className="flex gap-1.5">
-              <Button variant="borderless" size="small" onClick={() => moreActions(candidate)}>
-                <Shortcut keys="Alt+Enter" size="small" /> More actions
-              </Button>
-              {peek ? (
-                <Button variant="borderless" size="small" onClick={() => togglePeek(false)}>
-                  <Shortcut keys="ArrowLeft" size="small" /> Close
-                </Button>
-              ) : cursorAtEnd && (
-                <Button variant="borderless" size="small" onClick={() => togglePeek(true)}>
-                  Quick look <Shortcut keys="ArrowRight" size="small" />
-                </Button>
-              )}
-            </div>
-          </div>
-        )}
       </Menu>
       {footer && <div className="palette-footer">{footer}</div>}
     </>
@@ -682,7 +653,7 @@ function paletteIssueActions(issue: Issue, remote: boolean): ActionEntry[] {
         name: "Copy",
         icon: "clipboard",
         children: (["ID", "URL", "title", "title as link"] as const).map((kind) => ({
-          name: `Copy ${kind}`,
+          name: copyNames[kind],
           run: () => {
             close();
             void copyIssue(kind, issue, url);
@@ -1183,7 +1154,7 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
               {g.rows.map(([, c]) => <CommandRow key={c.id ?? c.name} cmd={c} />)}
             </Menu.Group>
           ))}
-          <IssueResults results={results} q={q} />
+          <IssueResults results={results} q={q} quick />
           {q.trim() && <DocumentResults q={q} />}
         </PaletteBody>
       )}

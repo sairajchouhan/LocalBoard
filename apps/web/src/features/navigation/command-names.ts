@@ -18,6 +18,8 @@ export const COMMAND_NAMES: Readonly<Record<string, string>> = {
   "team-open": "Open board…",
   "view-open": "Open view…",
   "epic-open": "Open epic…",
+  // Linear's ⌘K names the composer "Create new issue…" (live); the registry keeps its shorter panel row.
+  new: "Create new issue…",
   // The issue's Rename, description focus and subscribers, as live ⌘K lists them.
   rename: "Rename issue…",
   description: "Focus issue description",

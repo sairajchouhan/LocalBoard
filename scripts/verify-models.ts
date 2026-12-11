@@ -222,6 +222,12 @@ const MODELS: ModelRun[] = [
         expectedInvariant: "SingleFocusOwnership",
         pastCommit: "60b596a4",
       },
+      {
+        name: "second-picker-returns-to-first-pickers-row",
+        bugFlag: "BUG_PICKER_TRIGGER_STALE",
+        expectedInvariant: "FocusRestoration",
+        pastCommit: "qa-week-v-ui-F5",
+      },
     ],
   },
 ];

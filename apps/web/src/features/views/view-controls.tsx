@@ -106,8 +106,6 @@ function AddFilterButton({
   const own = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? own;
   const popup = useRef<HTMLDivElement>(null);
-  // The toolbar's filter panel lines up with the toolbar's end, where Linear puts it (its own button sits left of it).
-  const [alignEdge, setAlignEdge] = useState<HTMLElement | null>(null);
   return (
     <>
       <IconButton
@@ -122,7 +120,6 @@ function AddFilterButton({
         onFocus={() => void loadFilterMenu()}
         onClick={(event) => {
           setByPointer(!open && event.detail > 0);
-          setAlignEdge(placement === "bottom-right" ? (trigger.current?.parentElement ?? null) : null);
           ui.send({ type: "toolbar.toggle", toolbar: menu });
         }}
         className={className}
@@ -130,7 +127,14 @@ function AddFilterButton({
         {children}
       </IconButton>
       {open && (
-        <Popover trigger={trigger} placement={placement} popup={popup} close={closeToolbar} alignTo={alignEdge}>
+        <Popover
+          trigger={trigger}
+          placement={placement}
+          popup={popup}
+          close={closeToolbar}
+          // The toolbar's panel is pinned to the window's end, where Linear puts it (its own button sits left of it).
+          alignTo={placement === "bottom-right" ? "window" : null}
+        >
           <Suspense
             fallback={
               <div className="filter-menu w-[248px] p-3">
@@ -585,7 +589,6 @@ export function ViewFilterBar({ board }: { board: Board }) {
               name={FIELDS.find(([f]) => f === rule.field)?.[1] ?? rule.field}
               board={board}
               onBack={close}
-              target={edit.page ? "page" : "view"}
             />
           )}
         </MenuSurface>

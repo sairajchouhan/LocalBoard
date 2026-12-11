@@ -213,7 +213,17 @@ function DialogError({ label }: { label: string }) {
 
 /** `shortcut` names the key that also closes it, in the button's tooltip (Linear's "Close" tooltip with Esc). Inside
  *  Dialog.Header it sits 16px from the right edge, centred (Linear's `closeIconButton`); elsewhere it stays in the flow. */
-function Close({ label = "Close", shortcut, size }: { label?: string; shortcut?: string; size?: "small" | "medium" }) {
+function Close({
+  label = "Close",
+  shortcut,
+  size,
+  className = "",
+}: {
+  label?: string;
+  shortcut?: string;
+  size?: "small" | "medium";
+  className?: string;
+}) {
   const dialog = use(DialogContext);
   return (
     <IconButton
@@ -222,7 +232,7 @@ function Close({ label = "Close", shortcut, size }: { label?: string; shortcut?:
       shortcut={shortcut}
       variant="muted"
       size={size}
-      className="ui-dialog-close"
+      className={className ? `ui-dialog-close ${className}` : "ui-dialog-close"}
       onClick={dialog?.close}
     >
       <Icon name="close" />

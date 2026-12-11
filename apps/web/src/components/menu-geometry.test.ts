@@ -41,7 +41,7 @@ test("a box names the edge its anchor pinned, never both", () => {
 });
 
 test("the Add filter panel keeps its right edge 11px inside the window", () => {
-  // Live Linear, measured at both of this task's viewports and two more.
+  // Live Linear: right edges 1429, 789, 1089 and 1589 at 1440, 800, 1100 and 1600.
   expect(addFilterLeft(1440)).toBe(1237);
   expect(addFilterLeft(800)).toBe(597);
   expect(addFilterLeft(1100)).toBe(897);

@@ -68,7 +68,6 @@
   [data-layout="list"] .ui-virtual-row[data-dragging] {
     height: auto;
     opacity: 0.7;
-    background: var(--row-hover);
   }
   [data-layout="list"] .ui-virtual-row[data-dragging][data-selected] {
     opacity: 1;

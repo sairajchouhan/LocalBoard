@@ -5,6 +5,7 @@ import { choiceLabels, type FilterCatalog } from "../filters/property-filter";
 import { statuses } from "@localboard/shared/board-catalog";
 import { epicName, epicOf, lookupIn, parentOf, type IssueLookup } from "@localboard/shared/epics";
 import { issueDescription } from "@localboard/shared/issue-search-text";
+import { priorityLabel } from "@localboard/shared/priority";
 /** The view name the editor suggests while its name is empty: the filtered values, by the names the filter chips show (a
  *  status's name, a person's, "Current user" for `$me`), else Linear's fallback `All issues` (`Z`: `All ${modelType}`). */
 export function viewPlaceholder(
@@ -49,7 +50,7 @@ export function issuesCSV(issues: Issue[], board: Board, lookup: IssueLookup = l
       issueDescription(i),
       names.get(i.status) ?? i.status,
       i.estimate?.toString() ?? "",
-      i.priority ?? "No priority",
+      i.priority ? priorityLabel(i.priority) : "No priority",
       ((epic) => (epic ? epicName(epic, lookup) : ""))(epicOf(i, lookup)),
       i.creator?.name ?? "",
       i.assignee?.name ?? "",

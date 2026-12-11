@@ -21,7 +21,7 @@
     border-radius: 5px 5px 0 0;
     background: var(--col-top);
   }
-  .board-column:not(:has(.board-column-heading)) > .board-column-body {
+  .board-column:not(:has(.board-column-heading)) .board-column-body {
     border-radius: 5px 5px 0 0;
   }
   .board-column-body {

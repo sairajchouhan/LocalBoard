@@ -4,7 +4,7 @@ import { type Issue, type Board } from "@localboard/shared/issue-model";
 import { showNotification } from "../../state/app-notifications";
 import { useActiveView, useOverlayFilters } from "./saved-views";
 import { saveOverlayToView, ui } from "../navigation/app-navigation";
-import { clearFilters, resetDisplay, setDisplay, updateRule, useBoardHasEstimates, useViewSettings, saveDefault, resetSavedView } from "./view-settings";
+import { clearFilters, filterBarChips, resetDisplay, setDisplay, updateRule, updateViewRule, useBoardHasEstimates, useFilterBarCount, useViewSettings, saveDefault, resetSavedView } from "./view-settings";
 import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-view-model";
 import { viewShortcutId } from "./view-shortcut";
 import { createToolbarView } from "./view-toolbar-actions";
@@ -106,6 +106,8 @@ function AddFilterButton({
   const own = useRef<HTMLButtonElement>(null);
   const trigger = triggerRef ?? own;
   const popup = useRef<HTMLDivElement>(null);
+  // The toolbar's filter panel lines up with the toolbar's end, where Linear puts it (its own button sits left of it).
+  const [alignEdge, setAlignEdge] = useState<HTMLElement | null>(null);
   return (
     <>
       <IconButton
@@ -120,6 +122,7 @@ function AddFilterButton({
         onFocus={() => void loadFilterMenu()}
         onClick={(event) => {
           setByPointer(!open && event.detail > 0);
+          setAlignEdge(placement === "bottom-right" ? (trigger.current?.parentElement ?? null) : null);
           ui.send({ type: "toolbar.toggle", toolbar: menu });
         }}
         className={className}
@@ -127,7 +130,7 @@ function AddFilterButton({
         {children}
       </IconButton>
       {open && (
-        <Popover trigger={trigger} placement={placement} popup={popup} close={closeToolbar}>
+        <Popover trigger={trigger} placement={placement} popup={popup} close={closeToolbar} alignTo={alignEdge}>
           <Suspense
             fallback={
               <div className="filter-menu w-[248px] p-3">
@@ -181,14 +184,13 @@ function SavedViewChanges({ board }: { board: Board }) {
 
 export function BoardControls({ board }: { board: Board }) {
   const toolbar = useStore((s) => s.toolbar);
-  const preferences = useViewSettings(board.id);
   const displayChanged = useDisplayChanged(board.id);
   const [confirmSaveDefault, setConfirmSaveDefault] = useState(false);
   const [savingDefault, setSavingDefault] = useState(false);
   const filterRef = useRef<HTMLButtonElement>(null);
   const displayRef = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
-  const count = filterCount(preferences.filters);
+  const count = useFilterBarCount(board.id);
   const handleConfirmSaveDefault = async () => {
     setSavingDefault(true);
     const ok = await saveDefault(board.id);
@@ -519,24 +521,31 @@ export function ViewFilterBar({ board }: { board: Board }) {
   const { filters } = useViewSettings(board.id);
   // Inside the view editor these chips are the definition being edited; the editor owns Cancel/Save.
   const editing = useStore((s) => !!s.editorDraft);
+  // A saved view's own filters lead the bar, as Linear's do: they narrow the list, so they are chips the list can be cleared by.
+  const view = useActiveView();
+  const own = view && !editing ? view.filters : null;
   const [edit, setEdit] = useState<{
     rule: Rule;
     segment: "operator" | "value";
     anchor: HTMLElement;
     openedBy: OpenedBy;
+    page: boolean;
   } | null>(null);
-  const rule = filters.children.find(
-    (c): c is Rule => !("children" in c) && c.id === edit?.rule.id,
-  );
-  const patch = (r: Rule, change: Partial<Rule>) => updateRule(board.id, r.id, change);
+  const rule = edit
+    ? (edit.page ? filters : own ?? filters).children.find(
+        (c): c is Rule => !("children" in c) && c.id === edit.rule.id,
+      )
+    : undefined;
+  const patch = (r: Rule, change: Partial<Rule>) =>
+    edit?.page ? updateRule(board.id, r.id, change) : updateViewRule(board.id, r.id, change);
+  const remove = (ruleId: string, page: boolean) =>
+    page ? updateRule(board.id, ruleId, null) : updateViewRule(board.id, ruleId, null);
   const close = () => {
-    if (rule && !rule.values.length && !["empty", "notEmpty"].includes(rule.op))
-      updateRule(board.id, rule.id, null);
+    if (rule && !rule.values.length && !["empty", "notEmpty"].includes(rule.op) && edit)
+      remove(rule.id, edit.page);
     setEdit(null);
   };
-  const chips = filters.children.filter(
-    (c) => !("children" in c) || filterCount(c),
-  );
+  const chips = filterBarChips(own, filters).filter(({ rule: c }) => !("children" in c) || filterCount(c));
   if (!chips.length) return null;
   // Dates, numbers and text edit through PropertyFilter's operator form rather than a value list.
   const form =
@@ -576,21 +585,22 @@ export function ViewFilterBar({ board }: { board: Board }) {
               name={FIELDS.find(([f]) => f === rule.field)?.[1] ?? rule.field}
               board={board}
               onBack={close}
+              target={edit.page ? "page" : "view"}
             />
           )}
         </MenuSurface>
       )}
       <FilterBar.Blocks>
-      {filters.join === "or" && chips.length > 1 && (
+      {(own?.join === "or" || filters.join === "or") && chips.length > 1 && (
         <Button variant="muted" size="small" onClick={() => ui.send({ type: "toolbar.open", toolbar: "advanced" })}>
           Any of
         </Button>
       )}
-      {chips.map((c) => {
-        const remove = () => updateRule(board.id, c.id, null);
+      {chips.map(({ rule: c, page }) => {
+        const drop = () => remove(c.id, page);
         if ("children" in c)
           return (
-            <FilterBlock key={c.id} onRemove={remove}>
+            <FilterBlock key={c.id} onRemove={drop}>
               <FilterBlock.Value onOpen={openAdvanced}>
                 {`${c.join.toUpperCase()} group · ${filterCount(c)} rule${filterCount(c) === 1 ? "" : "s"}`}
               </FilterBlock.Value>
@@ -603,8 +613,8 @@ export function ViewFilterBar({ board }: { board: Board }) {
             rule={c}
             board={board}
             open={edit?.rule.id === c.id ? edit.segment : null}
-            onEdit={(segment, anchor, openedBy) => setEdit({ rule: c, segment, anchor, openedBy })}
-            remove={remove}
+            onEdit={(segment, anchor, openedBy) => setEdit({ rule: c, segment, anchor, openedBy, page })}
+            remove={drop}
           />
         );
       })}
@@ -620,7 +630,8 @@ export function ViewFilterBar({ board }: { board: Board }) {
         <Icon name="plus" />
       </AddFilterButton>
       </FilterBar.Blocks>
-      {!editing && <FilterSaveActions board={board} />}
+      {/* Linear's Clear and Save belong to the page's temporary filters only; a view's own chips carry their own ×. */}
+      {!editing && filters.children.length > 0 && <FilterSaveActions board={board} />}
     </FilterBar>
   );
 }

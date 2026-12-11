@@ -3,11 +3,13 @@ import { useSearchText } from "../../state/server-data";
 /** Controls edit browser preferences on boards, a detached draft in the editor, and browser-local overrides on saved views. */
 import { boardPreferenceKey, get, set, storedViewPreferences, useStore, effectiveViewSettings } from "../../state/store";
 import { navigate, setOverlay, setViewDraft } from "../navigation/app-navigation";
+import { viewError, savedViewData } from "./saved-views";
 import { emptyOverlay } from "@localboard/shared/saved-view-model";
 import { saveDefaults } from "../../state/browser-preferences";
 import {
   defaultDisplayBaseline,
   defaultPreferences,
+  filterCount,
   hasContentFilter,
   hasEstimates,
   collapseAllFrom,
@@ -78,6 +80,51 @@ export const setOnlyRule = (board: number, rule: Rule) =>
     ...f,
     children: [...f.children.filter((c) => !("field" in c && c.field === rule.field)), rule],
   }));
+
+/**
+ * Replaces the open saved view's own filters. Linear edits a view's filters on the view itself (its filter chips write to the
+ * view model), not to a page override, so a removed chip is gone for the view, on every reload.
+ */
+function writeViewFilters(board: number, change: (f: FilterGroup) => FilterGroup) {
+  const s = get(),
+    view = s.savedViews.find((v) => v.id === s.activeViewId);
+  if (!view || board !== s.board) return Promise.resolve();
+  const next = change(view.filters);
+  set({ savedViews: s.savedViews.map((v) => (v.id === view.id ? { ...v, filters: next } : v)) });
+  return savedViewData.update(view.id, { filters: next }).catch(viewError);
+}
+/** Patches one of the open saved view's rules or groups; `null` removes it. */
+export const updateViewRule = (board: number, id: string, change: Partial<Rule & FilterGroup> | null) =>
+  writeViewFilters(board, (f) => updateFilter(f, id, change));
+/** Replaces one of the open saved view's top-level rules, or adds it at the end. */
+export const setViewRule = (board: number, rule: Rule) =>
+  writeViewFilters(board, (f) => ({
+    ...f,
+    children: f.children.some((c) => c.id === rule.id)
+      ? f.children.map((c) => (c.id === rule.id ? rule : c))
+      : [...f.children, rule],
+  }));
+/** A saved view's filters first, then the page's temporary ones: the chips its filter bar shows, in order. */
+export const filterBarChips = (own: FilterGroup | null, page: FilterGroup) => [
+  ...(own?.children ?? []).map((rule) => ({ rule, page: false })),
+  ...page.children.map((rule) => ({ rule, page: true })),
+];
+/**
+ * The settings a filter menu counts among: a saved view's own filters and the page's temporary ones together, less the rule
+ * being edited (a rule never narrows its own values). Linear's counts respect the whole filter bar.
+ */
+export function countSettings(
+  prefs: Preferences,
+  own: FilterGroup | null,
+  page: FilterGroup,
+  ruleId: string,
+): Preferences {
+  const rest = (g: FilterGroup) => g.children.filter((c) => c.id !== ruleId);
+  const filters = own
+    ? { id: "count", join: "and" as const, children: [...rest(own), ...rest(page)] }
+    : { ...prefs.filters, children: rest(prefs.filters) };
+  return { ...prefs, filters };
+}
 /** Clears the filters being edited; a saved view keeps its base filters. */
 export const clearFilters = (board: number) => write(board, { filters: defaultPreferences().filters });
 
@@ -143,6 +190,8 @@ export async function saveDefault(board: number): Promise<boolean> {
 export const viewSettings = (board: number, s = get()) =>
   (board === s.board ? s.viewPreferences : null) ?? storedViewPreferences(s, board);
 export const useViewSettings = (board: number) => useStore((s) => viewSettings(board, s));
+/** How many filters the page holds, a saved view's own ones included: the toolbar says "Add another filter" once it has any. */
+export const useFilterBarCount = (board: number) => useStore((s) => filterCount(effectiveViewSettings(s, board).filters));
 /** The settings the issues are selected with. Inside a saved view, `filters` is its base AND its overlay. */
 export { effectiveSettings } from "../../state/store";
 export function useEffectiveSettings(board: number) {

@@ -8,6 +8,7 @@ import { childrenByParent } from "./sub-issue-model";
 import { statusOf } from "./sub-issue-model";
 import { Text } from "../../components/text";
 import { statusDuration } from "@localboard/shared/view-model";
+import { priorityLabel } from "@localboard/shared/priority";
 import { epicName, epicOf } from "@localboard/shared/epics";
 import { issueDescription } from "@localboard/shared/issue-search-text";
 import { useSearchText } from "../../state/server-data";
@@ -69,7 +70,7 @@ export function IssuePeekContent({ issue: candidate }: { issue: Issue }) {
               <span className="mr-2 flex items-center">
                 <PriorityIcon name={issue.priority} />
               </span>
-              {issue.priority ?? "No priority"}
+              {priorityLabel(issue.priority ?? "No priority")}
             </span>
             {issue.assignee && (
               <span className="flex items-center">

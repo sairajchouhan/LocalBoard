@@ -327,6 +327,7 @@ export function matchActivityAnchor(
  * Matches all non-comment unread notes in a stacked notification to their Activity entry IDs, one entry each. Jira notifies
  * once per change, so two notes of one edit share a timestamp and actor; a note that names its field claims its entry
  * before a note that only knows the actor and time, so neither can take the other's entry and leave it unhighlighted.
+ * A record that split into several rows (its small fields go two to a row) covers them all.
  */
 export function matchUnreadActivityIds(
   events: readonly MatchableActivity[],
@@ -339,9 +340,15 @@ export function matchUnreadActivityIds(
   for (const note of [...notes].sort((a, b) => confidence(a) - confidence(b))) {
     const anchor = matchActivityAnchor(events, note, false, taken);
     if (!anchor?.startsWith("activity-")) continue;
-    const id = anchor.slice("activity-".length);
-    taken.add(id);
-    ids.add(id);
+    const row = events.find((ev) => ev.id === anchor.slice("activity-".length));
+    if (!row) continue;
+    // Every row of the record the note is about: one actor's rows written at one moment are one record.
+    for (const ev of events) {
+      if (ev.at === row.at && ev.actorName === row.actorName) {
+        taken.add(ev.id);
+        ids.add(ev.id);
+      }
+    }
   }
   return ids;
 }

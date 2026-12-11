@@ -1025,17 +1025,15 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
     const targetAnchor = matchActivityAnchor(matchableEvents, notificationReveal.head, !!creation);
     if (targetAnchor) showAnchor(targetAnchor);
   }, [loaded, notificationReveal, matchableEvents, creation]);
-  const unreadActivityIds = useMemo(
-    () =>
-      notificationReveal && notificationReveal.unreadNotes.length > 1
-        ? matchUnreadActivityIds(matchableEvents, notificationReveal.unreadNotes)
-        : null,
-    [notificationReveal, matchableEvents],
-  );
+  const unreadActivityIds = useMemo(() => {
+    if (!notificationReveal) return null;
+    // Rows a notification covers are highlighted only when there is more than one; a lone row keeps Linear's ring alone.
+    const covered = matchUnreadActivityIds(matchableEvents, notificationReveal.unreadNotes);
+    return covered.size > 1 ? covered : null;
+  }, [notificationReveal, matchableEvents]);
   // A notification covering several entries holds one ring over all of them, as Linear rings the one history entry it is
   // about. The rows' own rings stay off then, so none draws a second rounded box inside the run's.
-  const covering = (unreadActivityIds?.size ?? 0) > 1;
-  const revealRing = useRevealRing(notificationReveal?.seq ?? 0, covering);
+  const revealRing = useRevealRing(notificationReveal?.seq ?? 0, unreadActivityIds !== null);
   const items: ActivityItem[] = creation
     ? [
         {
@@ -1069,7 +1067,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
               event={event}
               issue={issue}
               unread={unreadActivityIds?.has(event.id)}
-              reveal={covering && unreadActivityIds?.has(event.id) ? { phase: revealRing } : undefined}
+              reveal={unreadActivityIds?.has(event.id) ? { phase: revealRing } : undefined}
               viewImage={viewImage}
             />
           ),

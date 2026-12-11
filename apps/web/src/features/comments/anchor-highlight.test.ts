@@ -40,30 +40,44 @@ describe("non-comment activity notification reveal and multi-event matching", ()
   });
 
   test("one notification covering an edit made at one moment highlights every entry, not one twice", () => {
-    // Jira records a status move and a label removal as two entries at the same second, and notifies for each.
-    const sameMoment: MatchableActivity[] = [
-      { id: "s1", at: "2026-12-08T10:00:00Z", actorName: "Kirtesh Suthar", fields: ["status", "resolution"] },
-      { id: "l1", at: "2026-12-08T10:00:00Z", actorName: "Kirtesh Suthar", fields: ["labels"] },
+    // Jira records the status move and the label removal as two records a moment apart (measured on a sandbox issue), and
+    // stamps both notifications to the same second, so both notes are closest to the first record.
+    const events: MatchableActivity[] = [
+      { id: "s1", at: "2026-12-11T15:26:32.172+05:30", actorName: "Kirtesh Suthar", fields: ["status", "resolution"] },
+      { id: "l1", at: "2026-12-11T15:26:32.858+05:30", actorName: "Kirtesh Suthar", fields: ["labels"] },
     ];
-    const unread = matchUnreadActivityIds(sameMoment, [
-      { kind: "status", actorName: "Kirtesh Suthar", time: "2026-12-08T10:00:00Z" },
-      { kind: "updated", actorName: "Kirtesh Suthar", time: "2026-12-08T10:00:00Z" },
+    const unread = matchUnreadActivityIds(events, [
+      { kind: "status", actorName: "Kirtesh Suthar", time: "2026-12-11T15:26:32.000+05:30" },
+      { kind: "updated", actorName: "Kirtesh Suthar", time: "2026-12-11T15:26:32.000+05:30" },
     ]);
     expect([...unread].sort()).toEqual(["l1", "s1"]);
   });
 
   test("three notes at one moment claim three entries", () => {
-    const sameMoment: MatchableActivity[] = [
+    const events: MatchableActivity[] = [
       { id: "a", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["status"] },
-      { id: "b", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["labels"] },
-      { id: "c", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["assignee"] },
+      { id: "b", at: "2026-12-08T10:00:01Z", actorName: "Ana", fields: ["labels"] },
+      { id: "c", at: "2026-12-08T10:00:02Z", actorName: "Ana", fields: ["assignee"] },
     ];
-    const unread = matchUnreadActivityIds(sameMoment, [
+    const unread = matchUnreadActivityIds(events, [
       { kind: "status", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
       { kind: "updated", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
       { kind: "assigned", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
     ]);
     expect([...unread].sort()).toEqual(["a", "b", "c"]);
+  });
+
+  test("a notification for one record highlights every row that record split into", () => {
+    // One Jira changelog record lists its small fields two to a row, so a single notification can cover several rows.
+    const oneRecord: MatchableActivity[] = [
+      { id: "p1", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["priority"] },
+      { id: "l1", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["labels"] },
+      { id: "e1", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["estimate"] },
+    ];
+    const unread = matchUnreadActivityIds(oneRecord, [
+      { kind: "updated", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
+    ]);
+    expect([...unread].sort()).toEqual(["e1", "l1", "p1"]);
   });
 
   test("activity highlight timeline uses 2000ms duration matching Linear", () => {

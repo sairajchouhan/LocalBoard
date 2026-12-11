@@ -431,6 +431,7 @@ export async function loadFull(key: string, force = false) {
   } catch (err) {
     const detail = err instanceof Error && err.message ? err.message : "";
     error(detail ? `Could not load issue details: ${detail}` : "Could not load issue details");
+    listenForReconnect();
   }
 }
 /** An issue pane that failed while offline reads the issue again as soon as the browser is back: it shows the issue, not the
@@ -438,7 +439,12 @@ export async function loadFull(key: string, force = false) {
 export function retryFailedDetails() {
   for (const [key, message] of get().fullErrors) if (message) void loadFull(key, true);
 }
-if (typeof window !== "undefined") window.addEventListener("online", retryFailedDetails);
+let listening = false;
+function listenForReconnect() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("online", retryFailedDetails);
+}
 const fullPath = (key: string) => `/api/issues/${encodeURIComponent(key)}`;
 /** An issue the tab lacks, opened by key (a link, an inbox row): reading it has the mirror keep it on no board (server mirror.ts
  *  `kept`, as Linear's `hydrateModel` loads a model its sync didn't bring), and the poll then brings it here (BJ-341).

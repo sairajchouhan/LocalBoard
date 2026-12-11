@@ -15,7 +15,6 @@ import {
 } from "@localboard/shared/board-catalog";
 import { useStore, ME, issueBoardId, issueBoard } from "../../state/store";
 import { refreshOptions } from "../../state/server-data";
-
 import { priorityLabel } from "@localboard/shared/priority";
 import { personKeywords, rowKeywords } from "../../lib/fuzzy-score";
 import { hotkeyOf } from "../navigation/shortcuts";

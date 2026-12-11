@@ -3740,7 +3740,7 @@ test("finishing a saved draft shelves the composer's own draft instead of destro
     localStorage.removeItem(savedDraftsKey(ns));
     localStorage.removeItem(localDraftKey(ns));
   }
-
+});
 test("Enter opens the issue where the list says (Open issues in), as a click on its row does", async () => {
   const { get, set, navigate } = await navigationFixture();
   const { runShortcut } = await import("../features/navigation/shortcuts");

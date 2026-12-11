@@ -1,200 +1,275 @@
-<div align="center">
+# LocalBoard
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/logo-dark.svg" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/logo-light.svg" />
-  <img alt="LocalBoard logo" src="docs/screenshots/logo-light.svg" width="52" height="52" />
-</picture>
+LocalBoard is a local-first client for Jira Cloud with Linear's speed and keyboard model. A small Bun server on `127.0.0.1` mirrors your boards into SQLite, serves the app, and writes changes back to Jira through a durable local journal. It supports Kanban and Scrum boards, including sprints, story points, epics, and milestones.
 
-<h1>LocalBoard</h1>
+Your Jira stays the source of truth. The app, the cache, and the write queue live on your computer, and the server only talks to your own Atlassian site (plus optional GitHub and link previews, described below).
 
-<p>
-  <strong>A fast, Linear-inspired local UI for Jira Cloud Kanban boards.</strong><br />
-  Runs on <code>127.0.0.1</code> with a local SQLite mirror for instant navigation, keyboard-first triage, and reliable two-way Jira sync.
-</p>
+## Why LocalBoard
 
-<p>
-  <a href="https://github.com/sairajchouhan/LocalBoard/actions/workflows/ci.yml"><img src="https://github.com/sairajchouhan/LocalBoard/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="https://github.com/sairajchouhan/LocalBoard/releases/latest"><img src="https://img.shields.io/github/v/release/sairajchouhan/LocalBoard?color=5B60E0&label=release" alt="Latest Release" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/github/license/sairajchouhan/LocalBoard?color=6e7681" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-6e7681" alt="macOS and Linux" />
-</p>
+- **Fast navigation.** Spaces, issues, filters, and search read from a local SQLite mirror instead of waiting on Jira page loads. Active issues arrive first; history fills in behind them.
+- **Linear ergonomics.** A command menu, single-key issue actions, issue peek, saved views, a list layout, and `G`/`O` navigation chords.
+- **Reliable writing.** Edits paint immediately, then a durable server journal commits them to Jira with retry, restart recovery, and conflict handling. Accepted writes finish even if you close the browser.
+- **Local and private.** No LocalBoard account, no cloud proxy. The API token is a private file on your machine and the server binds only to `127.0.0.1`.
 
-<p>
-  <a href="#quick-start">Quick Start</a> &nbsp;·&nbsp;
-  <a href="#features">Features</a> &nbsp;·&nbsp;
-  <a href="#keyboard-shortcuts">Shortcuts</a> &nbsp;·&nbsp;
-  <a href="#local-first--private">Security & Storage</a> &nbsp;·&nbsp;
-  <a href="#development">Development</a>
-</p>
+## Install
 
-<br />
+### Desktop app
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/board-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/board-light.png" />
-  <img alt="localboard Kanban board view" src="docs/screenshots/board-dark.png" width="100%" />
-</picture>
+The desktop app is a macOS build for Apple silicon. Download `LocalBoard-<version>-arm64.dmg` from the [latest release](https://github.com/sairajchouhan/LocalBoard/releases/latest), open it, and drag LocalBoard into Applications.
 
-<sub>Adapts automatically to dark and light mode. Active board issues load first while older history streams in the background.</sub>
+The app is self-signed rather than notarized, so the first launch is blocked by macOS. Open **System Settings > Privacy & Security**, click **Open Anyway**, and confirm. Later versions update from inside the app. Closing the window keeps the local server running on macOS, so browser tabs and notifications stay warm.
 
-</div>
+The app runs the same local server as the CLI and adds a `localboard` command plus the background service.
 
-<br />
+### CLI
 
-## Why LocalBoard?
-
-- **Local-first speed** — Mirrors your Jira Cloud boards into a local SQLite database (`cache.db`), so switching spaces, opening issues, filtering, and searching thousands of tickets happens in milliseconds instead of waiting on Jira page loads.
-- **Keyboard-first ergonomics** — Command palette (<kbd>⌘K</kbd>), single-key triage (<kbd>S</kbd>, <kbd>A</kbd>, <kbd>P</kbd>, <kbd>L</kbd>), instant peek (<kbd>Space</kbd>), and saved views designed around Linear's workflow.
-- **Reliable two-way sync (or read-only mode)** — Edits display optimistically, then a durable local server journal syncs them to Jira with restart recovery and conflict detection, and [TLA+-verified](./specs) sync and inbox invariants. Prefer browsing without writes? Toggle **Send edits to Jira** off anytime.
-- **100% local, zero cloud proxy** — Ships as a single standalone binary that binds strictly to `127.0.0.1`. Your Jira API token never leaves your machine except directly to your own Atlassian Cloud site.
-
----
-
-## Quick Start
-
-Install the standalone binary on **macOS** (`arm64` / `x64`) or **Linux** (`x64` / `arm64`) — no Bun, Node, or Git required:
+The installer needs only `sh`, `curl`, `tar`, and `shasum` or `sha256sum`. It supports macOS (`arm64`, `x64`) and Linux (`x64`, `arm64`).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/sairajchouhan/LocalBoard/main/install.sh | sh
 localboard
 ```
 
-On first launch, `localboard` opens a local setup wizard at `http://127.0.0.1:4747`:
-
-1. Enter your **Jira Cloud site** (`https://your-team.atlassian.net`), **Atlassian email**, and a **Jira API token** (linked directly from the form).
-2. Search and select the **Jira spaces** (Kanban boards) you want in your sidebar, and choose whether edits write back to Jira or stay local-only.
-3. Click **Launch LocalBoard** — active issues load first so you can start working right away.
-
-<p align="center">
-  <img src="docs/screenshots/setup-wizard.png" alt="localboard two-step setup wizard" width="82%" />
-</p>
-
-The installer also sets up a background service (a macOS LaunchAgent) that starts the server at login and restarts it if it crashes, so LocalBoard is always at `http://127.0.0.1:4747`. You never start or stop it yourself. When a new release is out, LocalBoard offers it inside the app; accepting downloads it, verifies its checksum, and restarts the service on the new version. Open tabs reconnect on their own.
-
-### Desktop app
-
-The desktop app opens the same server in its own window, so the browser and the app always show the same data. Download `LocalBoard-<version>-arm64.dmg` from the [latest release](https://github.com/sairajchouhan/LocalBoard/releases/latest) (Apple silicon) and drag LocalBoard into Applications. The app is self-signed, not notarized: the first time you open it, macOS blocks it; open **System Settings → Privacy & Security** and click **Open Anyway**. Later versions install themselves from inside the app.
-
-To build it from a checkout instead: `bun install && bun run dist:desktop` (writes LocalBoard.app and a DMG to `apps/desktop/release/`).
-
-On first launch it sets up the same background service and adds a `localboard` command unless you already have one. Closing the window leaves the server running for your browser tabs.
-
-### CLI commands
+The installer verifies the release checksum, unpacks the binary under the app home, installs the `localboard` launcher in `~/.local/bin`, and registers a background service (launchd on macOS, a systemd user service on Linux). The service starts at login and restarts after a crash. `localboard` opens the app in your browser and repairs the service if needed.
 
 ```sh
-localboard                    # open LocalBoard in your browser (repairs the service if needed)
-localboard uninstall          # remove the service, runtime and command; keeps your boards and settings
+localboard             # open LocalBoard
+localboard uninstall   # remove the service, runtime, and command; asks before deleting data
 localboard --version
+localboard --help
 ```
 
-The desktop app's **Uninstall LocalBoard…** menu item does the same, with an option to also delete your data. If you delete the app and the command, the service removes itself the next time it starts, and your data stays.
+The installer reads `LOCALBOARD_VERSION`, `LOCALBOARD_INSTALL_DIR`, `LOCALBOARD_HOME`, and `LOCALBOARD_RELEASE_BASE_URL` if you need a specific version, location, app home, or mirror.
 
-`install.sh` unpacks each release into `<app home>/runtime/versions/<version>` and the service runs `runtime/current`. Set `LOCALBOARD_VERSION`, `LOCALBOARD_INSTALL_DIR` or `LOCALBOARD_RELEASE_BASE_URL` (a mirror) to change what it installs and where.
+## Connect Jira
 
----
+The first launch opens a setup wizard at `http://127.0.0.1:4747`.
 
-## Features
+1. Enter your Jira Cloud site (`https://your-team.atlassian.net`), your Atlassian email, and a Jira API token. The form links to Atlassian's token page.
+2. Choose the Jira boards for your sidebar. Search by name, or paste a board link or board ID.
+3. Leave **Send edits to Jira** on for two-way sync, or turn it off to browse read-only.
+4. Click **Launch LocalBoard**.
 
-### Rich issue peek, ADF editor & linked GitHub PRs
+You can connect more Jira accounts from the workspace menu at the top of the sidebar, under **Add an account**. Each account gets its own profile, token, and local data.
 
-Inspect and edit issues right alongside your board or in full-screen view. Full Atlassian Document Format (ADF) descriptions, syntax-highlighted code blocks, inline property chips, epics (projects), fix versions (milestones), sub-issues, attachments, threaded comments, and live GitHub PR statuses stay in sync with Jira.
+To replace an expiring token later, open **Settings** (`G` then `S`), go to **Jira connection**, and paste a new token. The server verifies it and resumes sync without a restart.
 
-<p align="center">
-  <img src="docs/screenshots/issue-detail.png" alt="Issue peek drawer with linked GitHub PRs, inline properties, and rich ADF editor" width="100%" />
-</p>
+## Feature tour
 
-### Command menu & multi-space sidebar
+### Boards and views
 
-Press <kbd>⌘K</kbd> / <kbd>Ctrl+K</kbd> from anywhere to jump between spaces, filter boards, create issues, or search your entire local mirror instantly. Click **+** next to **Your spaces** (or run **Add space** in the command menu) to browse all Jira boards visible to your account and add or remove them in one click.
+- Kanban and Scrum boards, with Active, Backlog, and All issues scopes.
+- Sprints, backlog, story points, and sprint progress for Scrum boards.
+- Board and list layouts, grouping, ordering, filters, and display options.
+- Saved views with their own filters and display settings, plus favorites.
+- Epics, shown as projects, and fix versions, shown as milestones.
+- Issues with sub-issues, relations, links, attachments, and Jira history.
 
-<p align="center">
-  <img src="docs/screenshots/command-menu.png" alt="Command menu open over the Kanban board" width="100%" />
-</p>
+### Issue view and editor
 
-### Split-pane Jira & Confluence Inbox
+- A rich editor for Jira's document format: headings, lists, checklists, tables, code blocks with highlighting, panels, expands, mentions, emoji, smart links, and inline media.
+- Comments with threads, replies, reactions, editing, deletion, and undo.
+- Property menus for status, assignee, priority, labels, issue type, due date, epic, milestone, sprint, and estimate.
+- Watchers, subscribers, issue links, web links, and file or image attachments.
+- GitHub pull requests linked from Jira, or found through a local `gh` login or `GITHUB_TOKEN` (read-only).
 
-Triage Jira mentions, comments, status milestones, reactions, and Confluence page edits in a unified split-pane inbox. Confluence edits show section-grouped diffs and inline Q&A threads right inside the notification, with unread badges and reliable read/unread syncing back to Atlassian.
+### Finding and moving around
 
-<p align="center">
-  <img src="docs/screenshots/inbox.png" alt="Split-pane Jira notifications inbox with live issue preview" width="100%" />
-</p>
+- `⌘K` command menu for boards, views, issues, actions, and settings.
+- Instant search over the local mirror, plus find-in-view.
+- Recents, favorites, and a keyboard shortcuts panel (`⌘/`).
+- Light and dark themes that follow your system.
 
-### Full-page Settings & zero-restart API token rotation
+### Inbox and notifications
 
-Press <kbd>G</kbd> then <kbd>S</kbd> (or click your workspace menu → **Settings**) to configure default home view, comment submit shortcuts, theme, and workflow automations — synced across browser tabs via `user.db`. Under **Jira connection**, rotate expiring Atlassian API tokens in place with live verification and zero server restart.
+- A split-pane inbox for Jira mentions, comments, status changes, reactions, and Confluence page activity, including section diffs and inline Q&A threads.
+- Read/unread sync back to Atlassian, snooze, delete, bulk cleanup, and undo.
+- Desktop notifications for new inbox items.
 
-### What syncs to Jira
+### Local-first sync
 
-When **Send edits to Jira** is enabled (footer shows **Edits write to Jira**):
+- The board mirror updates over Server-Sent Events, so open tabs stay current without polling every screen.
+- Edits are optimistic; the server accepts them into a durable journal before acknowledging. Creates and comments carry deduplication keys so a retry cannot duplicate them.
+- Unsent drafts and files stay in the browser while the server is unreachable, and are submitted when it is back. Drafts survive reloads.
+- Undo history is per client. Accepted writes can be reversed with another write, not by pretending they never happened.
 
-- **Fields:** title, rich ADF description, status, priority, assignee, labels, issue type, due date, epic, fix versions (milestones), estimate
-- **Actions:** creating and deleting issues, comments (add, edit, reply, delete), issue links and web links, file/image attachments, drag-and-drop card ordering
-- **Collaboration:** subscribing/watching an issue, marking inbox notifications read or unread
-- **GitHub PRs (optional):** displays PRs linked in Jira plus GitHub PRs mentioning the issue key using your local `gh auth token` or `GITHUB_TOKEN` (read-only; set `GITHUB_PR_SOURCES=off` to disable)
+### Jira terms in LocalBoard
 
-> **Intentionally out of scope:** Sprints/cycles, story points, components, time tracking, bulk actions, templates, recurring issues, and real-time collaboration. LocalBoard is built specifically for fast Kanban workflows on Jira Cloud.
-
----
-
-## Keyboard Shortcuts
-
-| Shortcut | Action |
-| :--- | :--- |
-| <kbd>⌘</kbd> <kbd>K</kbd> / <kbd>Ctrl</kbd> <kbd>K</kbd> | Open command menu |
-| <kbd>⌘</kbd> <kbd>/</kbd> / <kbd>Ctrl</kbd> <kbd>/</kbd> | View all keyboard shortcuts |
-| <kbd>C</kbd> | Create new issue |
-| <kbd>/</kbd> | Instant search across cached issues |
-| <kbd>Space</kbd> / <kbd>Enter</kbd> | Peek issue / open full issue view |
-| <kbd>S</kbd> · <kbd>A</kbd> · <kbd>P</kbd> · <kbd>L</kbd> | Change Status · Assignee · Priority · Labels |
-| <kbd>F</kbd> | Add filter |
-| <kbd>G</kbd> then <kbd>M</kbd> | Go to **My issues** |
-
----
-
-## Local-First & Private
-
-LocalBoard keeps one app-owned data root, with rebuildable cache beside it:
-
-| Path | Contents | Notes |
+| LocalBoard | Jira object | Linear analogue |
 | :--- | :--- | :--- |
-| `~/Library/Application Support/LocalBoard/secrets/jira-credential.bin` (each profile has its own `secrets/`) | `JIRA_EMAIL` and `JIRA_TOKEN` | Private record: `0700` folder, `0600` file, plain text protected by file permissions. Never in SQLite, responses, exports or browser storage |
-| `~/Library/Application Support/LocalBoard/settings.json` | Jira site URL, selected board IDs, write toggle | Plain JSON, no secrets |
-| `~/Library/Application Support/LocalBoard/user.db` | Views, preferences and recovery copies | Durable local data |
-| `~/Library/Application Support/LocalBoard/profiles/<id>/` | Additional Jira workspaces | Same layout as the default workspace |
-| `~/Library/Caches/LocalBoard/cache.db` | Local SQLite mirror of your boards | Rebuildable after the first upgraded startup imports old write receipts |
-| `~/Library/Caches/LocalBoard/trips.jsonl` | Local log of links opened in Jira | Local diagnostics only |
+| Space | A board in **Your boards** | Team |
+| Epic | Epic | Project |
+| Milestone | Fix version | Milestone |
+| Sprint | Sprint | Cycle |
+| Issue | Issue | Issue |
 
-On Linux the durable root is `$XDG_DATA_HOME/localboard` (`~/.local/share/localboard`) and the cache root is `$XDG_CACHE_HOME/localboard` (`~/.cache/localboard`); the token uses the same private `secrets/` record. `LOCALBOARD_HOME` overrides both roots for dev copies and tests.
+## Keyboard basics
 
-- Binds strictly to `127.0.0.1` — never listens on LAN/public interfaces.
-- Release archives include SHA-256 checksums (`SHA256SUMS`, also published as `checksums.txt` for older installers) verified by `install.sh` and the in-app updater.
-- See [SECURITY.md](./SECURITY.md) for the full threat model and vulnerability reporting instructions.
+| Keys | Action |
+| :--- | :--- |
+| `⌘K` / `Ctrl+K` | Open the command menu |
+| `⌘/` / `Ctrl+/` | Show keyboard shortcuts |
+| `/` | Search |
+| `C` | New issue |
+| `V` | New issue in full screen |
+| `Space` | Peek at the focused or hovered issue |
+| `Enter` | Open the focused issue |
+| `↑` `↓` or `K` `J` | Move through issues |
+| `←` `→` | Move across board columns |
+| `⌘B` / `Ctrl+B` | Switch between board and list layouts |
+| `S` `A` `P` `L` | Change status, assignee, priority, labels |
+| `F` | Add a filter |
+| `⌘F` / `Ctrl+F` | Find in the current view |
+| `⇧V` | Show display options |
+| `G` then `I` | Go to the inbox |
+| `G` then `M` | Go to my issues |
+| `G` then `P` | Go to epics |
+| `G` then `B` | Go to the backlog |
+| `G` then `A` | Go to active issues |
+| `G` then `E` | Go to all issues |
+| `G` then `C` | Go to sprints (Scrum boards) |
+| `O` then `B` | Open a board |
+| `O` then `I` | Open an issue |
+| `O` then `V` | Open a view |
+| `⌘Z` / `Ctrl+Z` | Undo |
+| `⌘⇧Z` / `Ctrl+Shift+Z` | Redo |
+| `Escape` | Close the top layer, peek, or clear the selection |
 
----
+The full list is in the app under `⌘/`.
 
-See [How LocalBoard runs](./ARCHITECTURE.md) for startup, storage and write recovery.
+## Out of scope
+
+LocalBoard handles Kanban and Scrum boards, but it is not trying to reproduce all of Jira. These stay out:
+
+- Components and time logging.
+- Bulk actions, shared views, triage, templates, and recurring issues.
+- Real-time collaboration.
+- Anything Jira cannot store or run.
+
+Sprints and story points are supported. The old limitation that excluded them no longer applies.
+
+## Privacy and local data
+
+LocalBoard is not a hosted service. There is no LocalBoard account and no proxy between you and Jira.
+
+| Location | Contents |
+| :--- | :--- |
+| `~/Library/Application Support/LocalBoard/` (macOS) or `$XDG_DATA_HOME/localboard` (Linux) | Durable app root: `settings.json`, `user.db`, saved views, preferences, and profiles |
+| `<profile>/secrets/jira-credential.json` | Your Atlassian email and API token. Folder `0700`, file `0600`. Never written to SQLite, API responses, exports, or browser storage |
+| `<profile>/user.db` | Saved views, preferences, accepted writes, upload bytes, and receipts |
+| `~/Library/Caches/LocalBoard/` (macOS) or `$XDG_CACHE_HOME/localboard` (Linux) | Rebuildable `cache.db` mirror and `trips.jsonl` diagnostics |
+| `LOCALBOARD_HOME` | Overrides both roots for a dev copy, test run, or alternate profile |
+
+The server binds to `127.0.0.1` and does not listen on LAN or public interfaces. Network requests go to your Atlassian site, to GitHub when pull request data is configured or available through `gh`, and to URLs you ask it to preview. Nothing is sent to LocalBoard.
+
+Releases publish SHA-256 checksums. `install.sh` and the in-app updater verify them before installing. See [SECURITY.md](./SECURITY.md) for the threat model and vulnerability reporting.
 
 ## Development
 
-Requires [Bun](https://bun.sh):
+Requirements:
+
+- [Bun](https://bun.sh) 1.4.4, the version pinned in `package.json`.
+- Java 21+ and `tla2tools.jar` 1.7.4 for the formal models. Set `TLA2TOOLS_JAR` if it is not in a default location.
+- A Playwright browser for the end-to-end suite.
+
+Clone and install:
 
 ```sh
 git clone https://github.com/sairajchouhan/LocalBoard.git
 cd LocalBoard
 bun install
+```
 
-# Try the full UI immediately with synthetic fixture data (no Jira account needed):
-bun scripts/fixture-server.ts
+### Run without a Jira account
 
-# Or build the standalone binary locally:
+The fixture server drives the whole app against a disposable fake Jira.
+
+```sh
+FIXTURE_PORT=3200 bun scripts/fixture-server.ts
+```
+
+Open `http://127.0.0.1:3200`.
+
+### Run against your own Jira
+
+```sh
+bun run setup personal
+bun run dev personal
+```
+
+`setup` asks for your site, email, token, boards, and whether edits should go to Jira. `dev` restarts the backend when source changes. The instance keeps its data outside source control. Use a personal sandbox site, not a production Jira you do not want to write to.
+
+To run the production server from source instead, use `bun run start personal`.
+
+### Build the desktop app
+
+```sh
+bun run dev:desktop   # disposable home, fake Jira, hot reload
+bun run dist:desktop  # the app and a DMG under apps/desktop/release/
+```
+
+You can also build the standalone binary:
+
+```sh
 bun run build:binary
 ./dist/bin/localboard
 ```
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for running unit tests, linting, Playwright E2E suites, and TLA+ sync model verification.
+### Checks
 
----
+```sh
+bun run typecheck
+bun run lint
+bun test
+bun run build
+```
+
+All the fast checks, including the TLA+ models and their bug replays, run together:
+
+```sh
+bun run check:all
+```
+
+To check only what your branch touched:
+
+```sh
+bun run check:changed
+```
+
+End-to-end suites:
+
+```sh
+bunx playwright install chromium
+bun run test:e2e      # disposable fake Jira, one worker per core
+bun run test:keyboard # Chromium and WebKit keyboard journeys
+bun run test:real     # your own sandbox Jira, restores every edit
+```
+
+Formal verification of the sync, write journal, inbox, focus, and lazy-loading models lives in [`specs/`](./specs):
+
+```sh
+bun run verify:models --prove-bugs
+```
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for the pre-PR workflow and [ARCHITECTURE.md](./ARCHITECTURE.md) for startup, storage, write recovery, and the keyboard focus contract.
+
+## Release
+
+Releases are built by [`.github/workflows/release.yml`](./.github/workflows/release.yml) from a `v*` tag.
+
+```sh
+bun run release 0.3.5
+git add package.json
+git commit -m "Bump version to 0.3.5"
+git tag v0.3.5
+git push origin main v0.3.5
+```
+
+The tag must match `package.json`. The workflow builds:
+
+- CLI archives for macOS `arm64` and `x64`, and Linux `x64` and `arm64`.
+- A macOS `arm64` DMG and ZIP with the signed CLI sidecar inside the app.
+- `SHA256SUMS` and the updater manifests for the release.
 
 ## License
 

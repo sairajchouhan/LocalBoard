@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { anchoredPlacement, asBox, settledBox } from "./menu-geometry";
+import { addFilterLeft, anchoredPlacement, asBox, settledBox } from "./menu-geometry";
 
 /** 900px window, a 300px-wide menu that opened at 400 among a long list. */
 const WINDOW = 900;
@@ -38,6 +38,14 @@ test("a box names the edge its anchor pinned, never both", () => {
   expect(asBox({ left: 40, right: 99, top: 1, maxHeight: 2 })).toEqual({ left: 40, top: 1, maxHeight: 2 });
   expect(asBox({ right: 99, top: 1, maxHeight: 2 })).toEqual({ right: 99, top: 1, maxHeight: 2 });
   expect(asBox({ top: "12vh", maxHeight: "80vh" })).toEqual({ top: "12vh", maxHeight: "80vh" });
+});
+
+test("the Add filter panel keeps its right edge 11px inside the window", () => {
+  // Live Linear, measured at both of this task's viewports and two more.
+  expect(addFilterLeft(1440)).toBe(1237);
+  expect(addFilterLeft(800)).toBe(597);
+  expect(addFilterLeft(1100)).toBe(897);
+  expect(addFilterLeft(1600)).toBe(1397);
 });
 
 test("a held box still fits the window from the top it settled at", () => {

@@ -299,7 +299,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     let changed = false;
     for (const raw of epics) {
       const before = store.updated(raw.key);
-      if (before === raw.fields?.updated) continue;
+      // Jira's search index can lag a newer read: keep the newer copy, as a board's page does (board-sync.ts).
+      if (before && before >= (raw.fields?.updated ?? "")) continue;
       saveContent(raw);
       changed = true;
     }

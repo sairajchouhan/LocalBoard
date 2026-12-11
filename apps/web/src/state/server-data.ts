@@ -176,7 +176,8 @@ function listen() {
 
 let readingBoards: Promise<void> | undefined;
 let nextBoards: Promise<void> | undefined;
-function refreshBoards(): Promise<void> {
+/** Reads the board list again: a board added or removed here or in another tab, and a sprint catalog that changed. */
+export function refreshBoards(): Promise<void> {
   if (nextBoards) return nextBoards;
   if (readingBoards) {
     nextBoards = readingBoards.catch(() => {}).then(() => {
@@ -196,8 +197,11 @@ async function readBoards() {
   const current = get().boards;
   const boards = replaceEqualDeep(current, await json<Board[]>("/api/boards"));
   if (boards === current) return;
-  const remote = await fetchIssueList();
-  applyMirrorUpdate({ source: "boards", boards, issues: remote.issues, revision: remote.revision });
+  // The list is what this read is for: an issue read that fails now must not hold back a catalog the server already has.
+  const remote = await fetchIssueList().catch(() => undefined);
+  applyMirrorUpdate(remote
+    ? { source: "boards", boards, issues: remote.issues, revision: remote.revision }
+    : { source: "boards", boards, issues: [], revision: 0 });
   void refetchProperties();
 }
 /** Removes a board added in the app from the sidebar, in every tab (BJ-24). */
@@ -313,11 +317,14 @@ export function applyMirrorUpdate(update: MirrorUpdate): "applied" | "stale" | "
         ...parseDisplayDefault(get().defaults[b.id]),
         scope: b.sprints ? "active" : "all",
       };
+    // This read adds only what a board the tab lacked holds, so an issue on a board it knows stays out. Leaving the cursor
+    // where it was keeps those coming: the next poll sends every change it has not passed, no reload needed (qa-board-1).
+    const missing = !stale && update.issues.some((issue) => !state.issues.has(issue.key) && !issues.has(issue.key));
     set({
       boards: update.boards,
       issues,
       preferences,
-      mirrorRevision: Math.max(state.mirrorRevision, update.revision),
+      mirrorRevision: stale || missing ? state.mirrorRevision : update.revision,
     });
     if (removed.has(get().board) && update.boards[0])
       mirrorEffects?.selectFallbackBoard(update.boards[0].id);

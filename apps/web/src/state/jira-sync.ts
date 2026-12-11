@@ -30,6 +30,7 @@ import { flushLocalChanges, queueSave } from "./local-database";
 import { forgetWriteReceipt } from "./write-receipts";
 import { get, set } from "./store";
 import { forgetSelectionCreate } from "./selection-create";
+import { refreshBoards } from "./server-data";
 
 /** The URLs of an issue's Jira remote links, or undefined if they can't be read. */
 async function jiraLinks(key: string) {
@@ -45,6 +46,8 @@ const { writes, recoverWrites } = connectBrowserOutbox({
   uploadsOnly: (key) => releaseAttachments(key),
   answered,
   beforeRecovered,
+  // The app's own sprint write answered: read the board list again rather than wait for a push (qa-planning-4).
+  boardsChanged: () => void refreshBoards().catch(() => {}),
   moved: (from, to) => {
     if (get().issues.has(from)) rekey(from, to);
   },

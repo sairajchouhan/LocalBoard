@@ -14,6 +14,7 @@ import {
   statuses,
 } from "@localboard/shared/board-catalog";
 import { useStore, ME, issueBoardId, issueBoard } from "../../state/store";
+import { refreshOptions } from "../../state/server-data";
 import { personKeywords, rowKeywords } from "../../lib/fuzzy-score";
 import { hotkeyOf } from "../navigation/shortcuts";
 import { LoadingState } from "../../components/empty-state";
@@ -398,6 +399,8 @@ export function ProjectMenu({
         keywords={["No epic", ...rowKeywords({ keywords: "project delete" })]}
         current={!value}
         number={0}
+        // Linear's "No project" row carries no trailing text: the key that picks it is not part of its name.
+        hint={null}
         icon={<Icon name="layers" />}
         onSelect={() => {
           onChange(null);
@@ -436,7 +439,7 @@ export function SprintMenu({ anchor, board, value, onChange, close }: FieldMenuP
         <PickerRow key={id ?? "none"} value={name} current={value === id} number={i}
           keywords={id === null ? ["backlog"] : undefined}
           icon={<Icon name={sprint ? "cycle" : "cycle-none"} />}
-          hint={sprint && board ? <SprintHint board={board} sprint={sprint} now={clock} /> : i}
+          hint={sprint && board ? <SprintHint board={board} sprint={sprint} now={clock} /> : null}
           onSelect={() => { onChange(id); close(); }}>
           {name}
         </PickerRow>
@@ -467,7 +470,7 @@ export function EstimateMenu({ anchor, board, value, onChange, close }: FieldMen
   return (
     <PropertyMenu label="Set estimate" placeholder="Set estimate to…" hotkey={hotkeyOf("estimate")} anchor={anchor}
       close={close} query={query} onQuery={setQuery} current={value === null ? "No estimate" : `${value} ${unitOf(value)}`}>
-      <PickerRow value="No estimate" current={value === null} number={0} icon={<Icon name="estimate-none" />} onSelect={() => pick(null)}>
+      <PickerRow value="No estimate" current={value === null} number={0} hint={null} icon={<Icon name="estimate-none" />} onSelect={() => pick(null)}>
         No estimate
       </PickerRow>
       {values.map((n, i) => (
@@ -494,6 +497,10 @@ export function MilestoneMenu({
   project,
 }: FieldMenuProps<NonNullable<Issue["milestones"]>> & { project?: string }) {
   const { issues, options } = useCatalog(board);
+  // A version created in Jira since the last read belongs here now (a milestone added a minute ago).
+  useEffect(() => {
+    void refreshOptions();
+  }, []);
   return (
     <PropertyMenu
       label="Set milestone"

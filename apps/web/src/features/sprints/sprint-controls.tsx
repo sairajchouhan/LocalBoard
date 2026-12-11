@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { inSprint, sprintProgress } from "@localboard/shared/sprint-model";
+import { inSprint, sprintDateError, sprintProgress, SPRINT_NAME_MAX } from "@localboard/shared/sprint-model";
 import { AutoResizingTextArea, TextInput } from "../../components/field";
 import { Select } from "../../components/select";
 import { Text } from "../../components/text";
@@ -103,11 +103,13 @@ function SprintDialog({ board, action, sprint, close }: {
   const [end, setEnd] = useState(() => localTime(sprint?.endDate ?? (action === "start" ? new Date(Date.now() + 14 * 86_400_000).toISOString() : undefined)));
   const [next, setNext] = useState("backlog");
   const [nextName, setNextName] = useState("");
-  const [error, setError] = useState("");
+  // The date error follows the dates as they change: a range corrected after a refused submit clears at once.
+  const [attempted, setAttempted] = useState(false);
   const label = labels[action];
   const details = action === "create" || action === "edit";
   const dates = action === "start" || (details && sprint?.state !== "closed");
   const requiredDates = action === "start";
+  const error = attempted && dates ? sprintDateError(toIso(start), toIso(end)) : undefined;
   const future = board.sprints?.filter((item) => item.state === "future" && item.originBoardId === board.id) ?? [];
   const issues = useStore((s) => s.issues);
   const summary = useMemo(() => {
@@ -119,8 +121,8 @@ function SprintDialog({ board, action, sprint, close }: {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const startDate = toIso(start), endDate = toIso(end);
-    if (dates && startDate && endDate && Date.parse(endDate) <= Date.parse(startDate)) {
-      setError("End date must be after the start date.");
+    if (dates && sprintDateError(startDate, endDate)) {
+      setAttempted(true);
       return;
     }
     let command: SprintCommand;
@@ -157,7 +159,7 @@ function SprintDialog({ board, action, sprint, close }: {
         <Dialog.Body className="grid gap-4 text-[13px]">
           {details && <>
             <Labelled id="sprint-name" label="Name">
-              <TextInput id="sprint-name" data-autofocus required className="w-full" value={name} onChange={(e) => setName(e.currentTarget.value)} />
+              <TextInput id="sprint-name" data-autofocus required maxLength={SPRINT_NAME_MAX} className="w-full" value={name} onChange={(e) => setName(e.currentTarget.value)} />
             </Labelled>
             <Labelled id="sprint-goal" label="Goal">
               <AutoResizingTextArea id="sprint-goal" className="w-full" value={goal} onChange={(e) => setGoal(e.currentTarget.value)} />
@@ -188,7 +190,7 @@ function SprintDialog({ board, action, sprint, close }: {
             )}
             {summary.open > 0 && next === "new" && (
               <Labelled id="sprint-next-name" label="New sprint name">
-                <TextInput id="sprint-next-name" required className="w-full" value={nextName} onChange={(e) => setNextName(e.currentTarget.value)} />
+                <TextInput id="sprint-next-name" required maxLength={SPRINT_NAME_MAX} className="w-full" value={nextName} onChange={(e) => setNextName(e.currentTarget.value)} />
               </Labelled>
             )}
           </>}

@@ -494,6 +494,11 @@ body.loaded #loading {
 .filter-menu.filter-sub {
   box-shadow: var(--shadow-high);
 }
+/* Linear's Add filter panel is 191.5 wide, its search field 132.6 (live), narrower than a property picker's: the shared
+   menu input is 148 there, which made the panel 207. */
+.filter-menu .menu-input input {
+  min-width: 132px;
+}
 
 /* Menu (apps/web/src/components/menu.tsx): Linear's IB, startup-root.CnUSfl4j.js (Vw, fT, aT, pT, O6e, Qw) and style-kMXsq6uH.css. The values are MENU's.
    These are the only menu row styles: every dropdown renders its rows through Menu, so a change here reaches all of them. */

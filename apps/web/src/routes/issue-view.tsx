@@ -2,6 +2,7 @@ import { IssueHoverCard } from "../features/issue/issue-hover-card";
 import { ActivityEntry, ActivityPropertyRow, LinkedTarget } from "../features/issue/activity-entry";
 import { fullTime } from "../features/issue/issue-dates";
 import { type FullFields, type Issue } from "@localboard/shared/issue-model";
+import { priorityLabel } from "@localboard/shared/priority";
 import { useLocation } from "@tanstack/react-router";
 import { Group } from "react-aria-components";
 import { pageURL, showAnchor } from "../features/navigation/app-navigation";
@@ -566,7 +567,7 @@ function Properties({ issue }: { issue: Issue }) {
           state={issue.priority ? "value" : "empty"}
           icon={<PriorityIcon name={issue.priority} />}
         >
-          {issue.priority ?? <Placeholder wide="Set priority" short="Priority" />}
+          {issue.priority ? priorityLabel(issue.priority) : <Placeholder wide="Set priority" short="Priority" />}
         </PropertyPill>
         <PropertyPill
           id="prop-assignee"

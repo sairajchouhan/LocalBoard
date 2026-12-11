@@ -15,6 +15,8 @@ import {
 } from "@localboard/shared/board-catalog";
 import { useStore, ME, issueBoardId, issueBoard } from "../../state/store";
 import { refreshOptions } from "../../state/server-data";
+
+import { priorityLabel } from "@localboard/shared/priority";
 import { personKeywords, rowKeywords } from "../../lib/fuzzy-score";
 import { hotkeyOf } from "../navigation/shortcuts";
 import { LoadingState } from "../../components/empty-state";
@@ -322,7 +324,7 @@ export function PriorityMenu({
             close();
           }}
         >
-          {p || empty}
+          {p ? priorityLabel(p) : empty}
         </PickerRow>
       ))}
     </PropertyMenu>

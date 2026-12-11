@@ -2,6 +2,7 @@ import { EntityIdentifier } from "../../components/entity-identifier";
 import { COMPOSER_TITLE, focusEditorAt, titleKeyDown } from "../editor/title-flow";
 import { useTitleLimit } from "../editor/title-limit";
 import { type Issue } from "@localboard/shared/issue-model";
+import { priorityLabel } from "@localboard/shared/priority";
 import { Text } from "../../components/text";
 import { SubIssueProgressButton } from "../../components/sub-issue-progress-button";
 import "./issue-header.css";
@@ -506,7 +507,7 @@ export function SubIssues({ issue }: { issue: Issue }) {
             {/* Linear names the value on each chip: "Priority", the assignee, "Labels". */}
             <FieldMenuButton
               className={button}
-              aria-label={`Sub-issue priority. ${draft.priority ?? noPriority} is selected`}
+              aria-label={`Sub-issue priority. ${draft.priority ? priorityLabel(draft.priority) : noPriority} is selected`}
               menu={PriorityMenu}
               menuProps={{
                 board,
@@ -517,7 +518,7 @@ export function SubIssues({ issue }: { issue: Issue }) {
             >
               <span className="flex items-center gap-1.5">
                 <PriorityIcon name={draft.priority} />
-                {draft.priority ?? "Priority"}
+                {draft.priority ? priorityLabel(draft.priority) : "Priority"}
               </span>
             </FieldMenuButton>
             <FieldMenuButton
@@ -771,7 +772,7 @@ function SubIssueRow({
       {display.properties.includes("priority") &&
         control(
           "priority",
-          child.priority ?? "No priority",
+          child.priority ? priorityLabel(child.priority) : "No priority",
           <PriorityIcon name={child.priority} />,
         )}
       {display.properties.includes("id") && (

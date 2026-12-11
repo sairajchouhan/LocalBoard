@@ -6,7 +6,7 @@ import { sharedMemo } from "../../lib/shared-memo";
 import { useBoardIssues } from "../../state/board-issues";
 import { Avatar } from "../../components/avatar";
 import { statuses } from "@localboard/shared/board-catalog";
-import { priorityRank } from "@localboard/shared/priority";
+import { priorityLabel, priorityRank } from "@localboard/shared/priority";
 import { epicOf, isEpic, lookupIn, parentOf } from "@localboard/shared/epics";
 import { FilterIcon } from "./filter-icons";
 import { hue, PriorityIcon, StatusIcon, TypeDot } from "../../components/icons";
@@ -18,7 +18,8 @@ import { Select } from "../../components/select";
 import { Button } from "../../components/button";
 import { TextInput } from "../../components/field";
 import { Text } from "../../components/text";
-import { setRule, updateRule, useViewSettings } from "../views/view-settings";
+import { useActiveView, useOverlayFilters } from "../views/saved-views";
+import { countSettings, setRule, setViewRule, updateRule, updateViewRule, useViewSettings } from "../views/view-settings";
 import { ME, timed, useStore } from "../../state/store";
 import { ui } from "../navigation/app-navigation";
 import {
@@ -112,7 +113,7 @@ export function filterChoices(
       icon: <FilterIcon name={glyph} />,
     }));
   if (field === "priority" || field === "projectPriority")
-    for (const p of catalog.priorities ?? []) add(p, p, <PriorityIcon name={p} />);
+    for (const p of catalog.priorities ?? []) add(p, priorityLabel(p), <PriorityIcon name={p} />);
   if (field === "labels") for (const l of catalog.labels ?? []) add(l, l, dot(l));
   const epics = issues.filter(isEpic);
   if (field === "projectStatus")
@@ -122,7 +123,7 @@ export function filterChoices(
   const lookup = lookupIn(issues);
   for (const e of epics) {
     if (field === "project") add(e.key, e.summary, <FilterIcon name="Project" />);
-    if (field === "projectPriority" && e.priority) add(e.priority, e.priority, <PriorityIcon name={e.priority} />);
+    if (field === "projectPriority" && e.priority) add(e.priority, priorityLabel(e.priority), <PriorityIcon name={e.priority} />);
     if (field === "projectLabels") for (const l of e.labels) add(l, l, dot(l));
     if (field === "projectLead" && e.assignee) add(e.assignee.id, e.assignee.name, person(e.assignee));
   }
@@ -133,7 +134,7 @@ export function filterChoices(
     }
     if (field === "labels") for (const l of i.labels) add(l, l, dot(l));
     if (field === "priority" && i.priority)
-      add(i.priority, i.priority, <PriorityIcon name={i.priority} />);
+      add(i.priority, priorityLabel(i.priority), <PriorityIcon name={i.priority} />);
     const epic = field === "project" ? epicOf(i, lookup) : undefined;
     if (epic && !opts.has(epic)) add(epic, epic, <FilterIcon name="Project" />);
     if (field === "type" && i.type) add(i.type, i.type, <TypeDot type={i.type} />);
@@ -173,11 +174,6 @@ const noMatches = (name: string) => `No matching ${plural(name.toLowerCase())}`;
 /** Relations are single-select in Linear (aria-multiselectable=false): picking one replaces the filter and closes the menu. */
 const isSingle = (field: Field) => field === "relations";
 
-/** The settings without rule `ruleId`; a rule that isn't in the view yet (a new pick) leaves them as they are. */
-export function withoutRule(prefs: Preferences, ruleId: string): Preferences {
-  const children = prefs.filters.children.filter((c) => c.id !== ruleId);
-  return children.length === prefs.filters.children.length ? prefs : { ...prefs, filters: { ...prefs.filters, children } };
-}
 /** What settings select, as a cache key: settings that say the same thing share one result, whichever object holds them, so
  *  toggling a field's own values (new settings, the same issues once its rule is left out) keeps its list, counts and rows. */
 export const settingsKey = (prefs: Preferences) => JSON.stringify(prefs);
@@ -189,9 +185,13 @@ export const settingsKey = (prefs: Preferences) => JSON.stringify(prefs);
 function useFilteredIssues(board: Board, ruleId: string) {
   const issuesMap = useStore((s) => s.issues);
   const prefs = useViewSettings(board.id);
+  const page = useOverlayFilters();
+  const view = useActiveView();
+  const editing = useStore((s) => !!s.editorDraft);
   const mine = useStore((s) => s.mine);
   const query = useStore((s) => s.query);
-  const base = withoutRule(prefs, ruleId);
+  // A saved view's own filters count too, not just the page's temporary ones (a view's chip row narrows the results).
+  const base = countSettings(prefs, view && !editing && view.board === board.id ? view.filters : null, page, ruleId);
   return shared(issuesMap, `issues:${board.id}:${mine}:${query}:${settingsKey(base)}`, [board], () =>
     selectIssues([...issuesMap.values()], board, base, mine, query, ME.id),
   );
@@ -228,17 +228,21 @@ export const choiceLabels = (field: Field, board: Board, issuesMap: Map<string, 
 /**
  * The board's issues under every filter except this field's own, its rule and the edits Linear's menu makes.
  * `editingId` edits a chip's rule: unchecking its last value keeps the empty rule, and the chip removes it when its menu closes.
+ * `target: "view"` edits the open saved view's own rule (a chip in its own filter bar) rather than the page's.
  */
-export function useFieldFilter(field: Field, board: Board, editingId?: string) {
+export function useFieldFilter(field: Field, board: Board, editingId?: string, target: "page" | "view" = "page") {
   const [newRuleId] = useState(newId);
   const ruleId = editingId ?? newRuleId;
   const prefs = useViewSettings(board.id);
+  const view = useActiveView();
+  const own = target === "view" && view && view.board === board.id ? view.filters : null;
   const issues = useFilteredIssues(board, ruleId);
-  const rule = prefs.filters.children.find(
+  const rule = (own ?? prefs.filters).children.find(
     (c): c is Rule => !("children" in c) && c.id === ruleId,
   );
   function apply(values: string[], operator = rule?.op ?? "is") {
-    setRule(board.id, { id: ruleId, field, op: operator, values });
+    if (own) setViewRule(board.id, { id: ruleId, field, op: operator, values });
+    else setRule(board.id, { id: ruleId, field, op: operator, values });
   }
   // Picking a value leaves "is empty" for "is".
   const valueOp = () => (rule && !["empty", "notEmpty"].includes(rule.op) ? rule.op : "is");
@@ -253,8 +257,10 @@ export function useFieldFilter(field: Field, board: Board, editingId?: string) {
     }
     const vals = rule?.values ?? [];
     const next = vals.includes(v) ? vals.filter((x) => x !== v) : [...vals, v];
-    if (!next.length && rule && !editingId) updateRule(board.id, rule.id, null);
-    else timed("filter", () => apply(next, valueOp()));
+    if (!next.length && rule && !editingId) {
+      if (own) updateViewRule(board.id, rule.id, null);
+      else updateRule(board.id, rule.id, null);
+    } else timed("filter", () => apply(next, valueOp()));
     return false;
   };
   return { issues, rule, apply, select };
@@ -507,6 +513,7 @@ export function PropertyFilter({
   onBack,
   inline = false,
   autoFocus = true,
+  target = "page",
 }: {
   field: Field;
   ruleId?: string;
@@ -516,8 +523,10 @@ export function PropertyFilter({
   onBack?: () => void;
   inline?: boolean;
   autoFocus?: boolean;
+  /** "view" edits a chip from the open saved view's own filter bar, which saves to the view. */
+  target?: "page" | "view";
 }) {
-  const { issues, rule, apply } = useFieldFilter(field, board, ruleId);
+  const { issues, rule, apply } = useFieldFilter(field, board, ruleId, target);
   const [value, setValue] = useState(rule?.values[0] ?? "");
   const [op, setOp] = useState<Rule["op"]>(
     rule?.op ?? (field === "content" || field === "links" ? "contains" : "is"),

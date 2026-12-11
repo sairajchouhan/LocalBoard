@@ -35,6 +35,7 @@ import { PropertyPicker, type IssueField } from "../features/issue/personal-cont
 import { hasPullRequests, LinkBadges, PullRequestBadge, SubIssueBadge } from "../features/issue/card-badges";
 import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot } from "../components/icons";
 import { ME, get, set, subscribe, timed, useStore, statusOf, issueBoardId } from "../state/store";
+import { priorityLabel } from "@localboard/shared/priority";
 import { countRender } from "../lib/render-counts";
 import { actions, beginCreateInView, record } from "../state/issue-actions";
 import { historyWarmer, loadFull } from "../state/server-data";
@@ -918,7 +919,9 @@ function GroupHeading({
     });
   return (
     <ContextMenu label={`Group ${bucket.name}`} entries={entries}>
-      <GroupDrop aria-label={bucket.name} onDropIssues={onDropIssues} data-list-group={bucket.name} className="group/header sticky top-0 z-[2] mb-0.5 flex h-9 items-center gap-2 border-y border-line bg-col px-5 text-[12px] font-medium text-fg-2">
+      {/* Linear's group band: an inset 8px, 8px-radius 36px band on bgBase with no divider (live: x 252.5 in a row starting
+          at 244.5, radius 8, bg lch(9.232 0.85 272)), sticky over its rows. */}
+      <GroupDrop aria-label={bucket.name} onDropIssues={onDropIssues} data-list-group={bucket.name} className="group/header sticky top-0 z-[2] mb-0.5 isolate flex h-9 items-center gap-2 px-5 text-[12px] font-medium text-fg-2 before:absolute before:inset-x-2 before:inset-y-0 before:-z-10 before:rounded-lg before:bg-card before:content-['']">
         <button
           aria-label={`${collapsed ? "Expand" : "Collapse"} ${bucket.name}`}
           aria-expanded={!collapsed}
@@ -1144,39 +1147,47 @@ const ColumnView = memo(function ColumnView({
   const card = useCallback((key: string) => <BoardCard issueKey={key} display={display} />, [display]);
   return (
     <section data-board-column={bucket.name} className="board-column flex w-[340px] shrink-0 flex-col rounded-t-[5px]">
-      {header && (
-        <ColumnHeading
-          bucket={bucket}
-          count={keys.length}
-          display={display}
-          milestone={milestone}
-          actions={actions}
-        />
-      )}
-      <div
-        data-scroll-restoration-id={scroll}
-        className={`board-column-body flex flex-1 flex-col px-2 pt-[9px] ${scroll ? "board-column-scroller overflow-y-auto" : ""}`}
+      {/* Linear drops a card on a column's header or on the gap above its first card, landing it at the top of the column;
+          the cards themselves are the list's own targets. */}
+      <GroupDrop
+        aria-label={`${bucket.name} column`}
+        onDropIssues={(dropped) => actions.drop(bucket.id, swimlane ? lane.id : undefined, keys, dropped, keys[0])}
+        className="flex flex-1 flex-col"
       >
-        <VirtualGridList
-          aria-label={label}
-          items={keys}
-          itemKey={identityKey}
-          itemText={issueKeyText}
-          subscribeText={subscribe}
-          rowClassName="px-px pb-2"
-          selected={selected}
-          selectedKeys={columnSelection}
-          estimate={124}
-          column={!!scroll}
-          drop={drop}
-          onRowKeyDown={issueKeys}
-          className="flex-1"
-          footer={footer}
-          shown={shown}
+        {header && (
+          <ColumnHeading
+            bucket={bucket}
+            count={keys.length}
+            display={display}
+            milestone={milestone}
+            actions={actions}
+          />
+        )}
+        <div
+          data-scroll-restoration-id={scroll}
+          className={`board-column-body flex flex-1 flex-col px-2 pt-[9px] ${scroll ? "board-column-scroller overflow-y-auto" : ""}`}
         >
-          {card}
-        </VirtualGridList>
-      </div>
+          <VirtualGridList
+            aria-label={label}
+            items={keys}
+            itemKey={identityKey}
+            itemText={issueKeyText}
+            subscribeText={subscribe}
+            rowClassName="px-px pb-2"
+            selected={selected}
+            selectedKeys={columnSelection}
+            estimate={124}
+            column={!!scroll}
+            drop={drop}
+            onRowKeyDown={issueKeys}
+            className="flex-1"
+            footer={footer}
+            shown={shown}
+          >
+            {card}
+          </VirtualGridList>
+        </div>
+      </GroupDrop>
     </section>
   );
 });
@@ -1484,16 +1495,18 @@ const IssueRow = memo(function IssueRow({
   return (
       <IssueTarget
         issue={issue}
-        className="flex h-11 cursor-default items-center gap-3 border-b border-line px-5 -outline-offset-1 hover:bg-(--row-hover) data-menu:bg-(--row-hover) data-menu:shadow-[inset_2px_0_0_var(--accent)] in-data-selected:bg-(--row-hover) in-data-selected:shadow-[inset_2px_0_0_var(--accent)] in-data-focus-visible:outline-1 in-data-focus-visible:outline-accent in-data-focus-visible:outline-solid"
+        // Linear's row band: a 44px row whose hover, menu and selection fill an 8px-inset 8px-radius band, with no divider
+        // of its own (live Linear, `::before` inset `0 8px`, radius 8, listItem `bgBaseHover`).
+        className="relative isolate flex h-11 cursor-default items-center gap-3 px-5 -outline-offset-1 before:absolute before:inset-x-2 before:inset-y-0 before:-z-10 before:rounded-lg before:content-[''] hover:before:bg-(--row-hover) data-menu:before:bg-(--row-hover) in-data-selected:before:bg-(--row-hover) in-data-dragging:before:bg-(--row-hover) data-menu:before:shadow-[inset_2px_0_0_var(--accent)] in-data-selected:before:shadow-[inset_2px_0_0_var(--accent)] in-data-focus-visible:outline-1 in-data-focus-visible:outline-accent in-data-focus-visible:outline-solid"
         style={depth ? { paddingLeft: 20 + depth * 20 } : undefined}
       >
         {show("priority") && (
-          <FieldIcon issue={issue} field="priority" label="Priority" title={issue.priority ?? "No priority"} className="text-fg-3">
+          <FieldIcon issue={issue} field="priority" label="Priority" title={issue.priority ? priorityLabel(issue.priority) : "No priority"} className="text-fg-3">
             <PriorityIcon name={issue.priority} />
           </FieldIcon>
         )}
         {show("id") && (
-          <Text variant="mini" color="muted" numeric="tabular" className="w-[85px] shrink-0">
+          <Text variant="small" color="muted" numeric="tabular" className="min-w-[50px] shrink-0 whitespace-nowrap">
             {depth > 0 && "↳ "}
             {issue.key}
           </Text>
@@ -1505,7 +1518,9 @@ const IssueRow = memo(function IssueRow({
           <SubIssueBadge issue={issue} layout="list" />
         </span>
         <span className="flex max-w-[45%] shrink-0 items-center gap-1 overflow-hidden">
-          <IssueProperties issue={issue} display={d} labels={1} />
+          {/* Linear's list row draws two label names with their colour dots; past two it keeps one and a "+N labels" badge
+              (`LabelsBadges`). Bulk-select is out of scope, so the row has no hover checkbox slot. */}
+          <IssueProperties issue={issue} display={d} labels={2} />
         </span>
         {show("assignee") && <IssueAssignee issue={issue} />}
         <span className="flex shrink-0 items-center gap-1">
@@ -1557,7 +1572,7 @@ function CardContent({ issue, display: d }: { issue: Issue; display: Display }) 
       {/* data-badges: Linear's badge row; the label menu opens left of a label badge here (`horizontal-left`). */}
       <div data-badges className="mt-2.5 flex flex-wrap items-center gap-1 empty:hidden">
         {show("priority") && (
-          <FieldBadge issue={issue} field="priority" label="Priority" title={issue.priority ?? "No priority"}>
+          <FieldBadge issue={issue} field="priority" label="Priority" title={issue.priority ? priorityLabel(issue.priority) : "No priority"}>
             <Badge.Icon>
               <PriorityIcon name={issue.priority} />
             </Badge.Icon>

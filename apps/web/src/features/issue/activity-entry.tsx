@@ -18,7 +18,7 @@ import {
 import type { RunPlace, TimelineEvent } from "../comments/comment-threads";
 import { collapseLabel, partition, type SummaryItem } from "./activity-collapse";
 import { statusById, statuses } from "@localboard/shared/board-catalog";
-import { priorityRank } from "@localboard/shared/priority";
+import { priorityLabel, priorityRank } from "@localboard/shared/priority";
 import { truncate } from "@localboard/shared/view-model";
 import { Avatar } from "../../components/avatar";
 import { Icon, type IconName, PriorityIcon, RelationIcon, StatusIcon, TypeDot, hue } from "../../components/icons";
@@ -193,7 +193,7 @@ export function describeActivity(event: PropertyActivity, issue: Issue, then = f
           "removed priority"
         ) : (
           <>
-            set to <B>{String(after)}</B>
+            set to <B>{priorityLabel(String(after))}</B>
           </>
         );
       const from = activityPriorityRank(before),
@@ -202,12 +202,12 @@ export function describeActivity(event: PropertyActivity, issue: Issue, then = f
       if (from === 0)
         return (
           <>
-            set priority to <B>{String(after)}</B>
+            set priority to <B>{priorityLabel(String(after))}</B>
           </>
         );
       return (
         <>
-          {from < to ? "lowered" : "raised"} priority from <B>{String(before)}</B> to <B>{String(after)}</B>
+          {from < to ? "lowered" : "raised"} priority from <B>{priorityLabel(String(before))}</B> to <B>{priorityLabel(String(after))}</B>
         </>
       );
     }

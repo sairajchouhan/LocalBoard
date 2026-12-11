@@ -29,6 +29,7 @@ import {
   statuses,
 } from "@localboard/shared/board-catalog";
 import { boardIssues as boardIssuesOf } from "../../state/board-issues";
+import { priorityLabel } from "@localboard/shared/priority";
 export type IssueMenuDialog =
   | "status"
   | "priority"
@@ -108,7 +109,7 @@ export function issuePropertyEntries(issue: Issue, { close, menu }: { close: () 
         ...(clearPriorityRow(get().writable) ? [""] : []),
         ...priorityChoices(get().options, boardIssues, get().writable),
       ].map((p, i, rows) => ({
-        name: p || "No priority",
+        name: p ? priorityLabel(p) : "No priority",
         image: createElement(PriorityIcon, { name: p || undefined }),
         selected: p === (issue.priority ?? ""),
         // Linear numbers No priority 0, so the named rows keep 1… when Jira can't clear the priority.

@@ -3,7 +3,7 @@ import { type Board, type Issue, type IssueDraft, type Sprint } from "./issue-mo
 
 import { personIssues, type PersonTab } from "./people";
 import { statusById } from "./board-catalog";
-import { priorityRank } from "./priority";
+import { priorityLabel, priorityRank } from "./priority";
 import { epicName, epicOf, hierarchyLevel, lookupIn, parentOf, type IssueLookup } from "./epics";
 import { onBoard } from "./board-membership";
 import { includesIssueField, indexedIssueText, issueDescription } from "./issue-search-text";
@@ -776,7 +776,7 @@ function groupValues(
       return [epic ? { id: epic, name: epicName(epic, lookup) } : { id: "$none", name: "No epic" }];
     }
     case "priority":
-      return [{ id: i.priority ?? "$none", name: i.priority ?? "No priority" }];
+      return [{ id: i.priority ?? "$none", name: priorityLabel(i.priority ?? "No priority") }];
     case "type":
       return [{ id: i.type ?? "$none", name: i.type ?? "No type" }];
     case "parent": {

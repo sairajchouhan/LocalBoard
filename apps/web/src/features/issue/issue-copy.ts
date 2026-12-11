@@ -4,6 +4,7 @@ import { actions } from "../../state/issue-actions";
 import { issueURL } from "./issue-urls";
 import { loadFull, loadSearchText } from "../../state/server-data";
 import { issueDescription } from "@localboard/shared/issue-search-text";
+import { priorityLabel } from "@localboard/shared/priority";
 import { isLocalIssue } from "../../state/local-edits";
 import { COPY_FAILED, showNotification, type Notification } from "../../state/app-notifications";
 import type { AdfNode } from "../editor/rich-document";
@@ -203,7 +204,7 @@ export function issueCopy(
       const comments = (full?.fields.comment?.comments ?? [])
         .map((c) => `${escape(c.author?.displayName ?? "Unknown")}: ${adfToMarkdown(c.body)}`)
         .join("\n\n");
-      return `${base}\n\nStatus: ${status}\nAssignee: ${issue.assignee?.name ?? "Unassigned"}\nPriority: ${issue.priority ?? "None"}\nLabels: ${issue.labels.join(", ")}\n${issue.due ? `Due date: ${issue.due}\n` : ""}\n${comments}`;
+      return `${base}\n\nStatus: ${status}\nAssignee: ${issue.assignee?.name ?? "Unassigned"}\nPriority: ${issue.priority ? priorityLabel(issue.priority) : "None"}\nLabels: ${issue.labels.join(", ")}\n${issue.due ? `Due date: ${issue.due}\n` : ""}\n${comments}`;
     }
   }
 }

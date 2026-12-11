@@ -310,12 +310,16 @@ export function Popover({
   placement,
   popup,
   close,
+  alignTo,
   children,
 }: {
   trigger: RefObject<HTMLElement | null>;
   placement: "bottom-left" | "bottom-right";
   popup: RefObject<HTMLDivElement | null>;
   close: () => void;
+  /** The element a "bottom-right" popover lines its right edge up with, when that is not its trigger: Linear's Add filter
+   *  panel lines up with the toolbar's end (live: 5px past its last button), not with its own button. */
+  alignTo?: HTMLElement | null;
   children: ReactNode;
 }) {
   const { keys } = usePopupFocus(popup, close, POPOVER_FOCUS, "popover", trigger);
@@ -340,7 +344,8 @@ export function Popover({
           gap: placement === "bottom-left" ? 4 : 6,
         }),
         edge = MENU.VIEWPORT_PADDING,
-        wanted = placement === "bottom-left" ? r.left : r.right - width;
+        right = alignTo?.getBoundingClientRect().right ?? r.right,
+        wanted = placement === "bottom-left" ? r.left : right - width;
       return {
         top: place.top,
         left: Math.round(Math.max(edge, Math.min(wanted, innerWidth - width - edge))),

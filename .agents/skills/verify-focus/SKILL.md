@@ -9,7 +9,7 @@ This skill checks `specs/focus_state.tla` with TLC (`tla2tools.jar` v1.7.4) so e
 
 ## Covered files and functions
 
-Use commit `05fb0e4b` as the audit baseline. Before advancing it, confirm every guarded transition in `specs/focus_state.tla` still matches the implementation below.
+Use commit `07007402` as the audit baseline. Before advancing it, confirm every guarded transition in `specs/focus_state.tla` still matches the implementation below.
 
 - `specs/focus_state.tla` + `specs/focus_state.cfg` + `specs/focus_state.view.mjs`
   - `apps/web/src/lib/focus-store.ts`: `focusItem`, `syncFocusFromDom`, `clearFocus`, `setHoveredItem`, `setInputModality`, `setSurfaceOrder`, `syncFocusFromRoute`, `pushFocusLayer`, `popFocusLayer`, `togglePeek`, `closePeek`, `resolveIssueKey`, `resolveEscapeAction`

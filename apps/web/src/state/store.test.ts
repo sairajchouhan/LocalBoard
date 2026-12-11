@@ -3686,6 +3686,8 @@ test("saved view Reset clears persisted working settings, and a refused Save ret
 
 test("a sprint dialog's submit queues one command, so a double click never makes two sprints", async () => {
   const { get, set } = await import("./store");
+  // The app connects the outbox's effects when jira-sync loads; this test run alone must too.
+  await import("./jira-sync");
   const { queueSprintWrite } = await import("./browser-outbox");
   const original = globalThis.fetch,
     sent: unknown[] = [];

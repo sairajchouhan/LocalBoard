@@ -83,16 +83,12 @@ export type Keys = string | readonly string[];
 
 /**
  * The one place a `title` spells a shortcut: "text (keys)" from registry chords. apps/web/src/components/tooltip.tsx draws the brackets
- * back as caps (`tipCaps`), so caps are space-separated, a sequence says "then" and an `alternate` follows "/". ⌘ sits
- * just before the key ("⇧ ⌘ ."), as live Linear tooltips show it; b4's menu caps put it first.
+ * back as caps (`tipCaps`), so caps are space-separated, a sequence says "then" and an `alternate` follows "/". The caps keep
+ * b4's order (Ctrl, ⌘, ⌥, ⇧, key), as live Linear's tooltips and keyboard-shortcuts panel show them ("⌘ ⇧ ,").
  */
 export function shortcutTitle(text: string, keys?: Keys, alternate?: string, mac = isMac()): string {
   if (!keys?.length) return text;
-  const caps = (chord: string) => {
-    const all = chordKeys(chord, mac),
-      key = all.pop()!;
-    return [...all.filter((cap) => cap !== "⌘"), ...all.filter((cap) => cap === "⌘"), key].join(" ");
-  };
+  const caps = (chord: string) => chordKeys(chord, mac).join(" ");
   const spelled = (typeof keys === "string" ? [keys] : keys).map(caps).join(" then ");
   return `${text} (${alternate ? `${spelled} / ${caps(alternate)}` : spelled})`;
 }

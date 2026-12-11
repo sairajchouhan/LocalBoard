@@ -45,7 +45,7 @@ import { SidebarToggle } from "../features/navigation/breadcrumbs";
 import { useRouterState } from "@tanstack/react-router";
 import { toggleFavorite } from "../features/navigation/favorites";
 
-import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useReminders, useUnreadCount, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "../features/inbox/inbox";
+import { usePush, changeView, toggleFilter, clearFilters, selectRow, toggleRead, markAllRead, deleteRow, deleteAll, openSnooze, snoozeMenu, snoozeRow, unsnoozeRow, showTab, inbox, statusOf, ROW_PARAM, useKeptOutcome, useFeed, useSelected, useView, useShownView, useFind, openFind, setFind, closeFind, useLocal, useReminders, orderOf, facets, itemsOf, clearUnseen, useConfirmation } from "../features/inbox/inbox";
 import { InboxIssuePane, NARROW_INBOX_PANE } from "./issue-view";
 import { firstKey } from "../state/browser-outbox";
 import { Unreachable } from "../state/jira-media";
@@ -839,7 +839,7 @@ function InboxFind({ ref, place }: { ref: Ref<HTMLInputElement>; place: "tabs" |
   );
 }
 
-/** The list pane: Linear's 416px column with its own 44px header. Older pages load as the end of the list scrolls into view. */
+/** The list pane: Linear's 400px column with its own 44px header. Older pages load as the end of the list scrolls into view. */
 export function InboxList() {
   const v = useView();
   const category = feedCategory(useShownView());
@@ -962,7 +962,7 @@ export function InboxList() {
   return (
     <section
       aria-label="Inbox"
-      className="flex w-[416px] shrink-0 flex-col border-r-[0.5px] border-frame max-md:w-full"
+      className="flex w-[400px] shrink-0 flex-col border-r-[0.5px] border-frame max-md:w-full"
     >
       <header className="relative flex h-11 shrink-0 items-center gap-1 border-b-[0.5px] border-frame px-2">
         <SidebarToggle />
@@ -1235,7 +1235,6 @@ export function InboxScreen() {
 export function InboxPane() {
   const row = useSelectedRow();
   const mirrored = useStore((s) => !!row && s.issues.has(row.key));
-  const unread = useUnreadCount().count;
   if (row && !mirrored) {
     const source = notificationSource(row);
     const copyButtons = row.key ? COPY.slice(0, 2) : COPY.slice(1, 2);
@@ -1268,14 +1267,14 @@ export function InboxPane() {
       </div>
     );
   }
-  return <InboxEmptyPane unread={unread} />;
+  return <InboxEmptyPane />;
 }
 
 /** The pane with no notification selected: Linear's `Bt` (Inbox.Dwc57oAi.js). Not the shared EmptyState, which is Linear's
  *  ViewEmptyState, whose icon wrapper is `justify-content: flex-start` (left-aligned): `Bt` is a centred flex column
  *  (`G auto center column gap 24`) holding the tray (in a 105×100 Suspense box) and one smallPlus labelMuted line, so the
- *  tray and the line share one centre. */
-export function InboxEmptyPane({ unread }: { unread: number }) {
+ *  tray and the line share one centre. The line reads "No notification selected" whatever the unread count, as Linear's. */
+export function InboxEmptyPane() {
   return (
     <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center max-md:hidden">
       <div data-inbox-empty className="flex flex-auto flex-col items-center justify-center gap-6">
@@ -1293,7 +1292,7 @@ export function InboxEmptyPane({ unread }: { unread: number }) {
           <path d="M12 58h24l5 9h23l5-9h24" />
         </svg>
         <Text as="h2" variant="smallPlus" color="muted">
-          {unread > 0 ? `${unread} unread notification${unread === 1 ? "" : "s"}` : "No notification selected"}
+          No notification selected
         </Text>
       </div>
     </div>

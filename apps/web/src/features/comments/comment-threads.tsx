@@ -542,7 +542,7 @@ function Thread({
       data-thread={root.id}
       data-editing={editing ? "true" : undefined}
       id={state.resolved && !expanded ? `comment-${root.id}` : undefined}
-      className="comment-thread rounded-lg bg-card"
+      className="comment-thread rounded-[10px] bg-card"
     >
       {/* Linear's resolved thread bar (RAJ-65): 45px total outer height (43px inner + 1px border), check-bubble icon + summary + opposing chevron. */}
       {state.resolved && !expanded ? (

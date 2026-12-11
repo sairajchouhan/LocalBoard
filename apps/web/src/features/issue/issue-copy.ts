@@ -145,6 +145,17 @@ export const copyAltNames: Partial<Record<CopyKind, string>> = {
   "title as link": "Copy title without ID as link",
   "git branch name": "Copy git branch without side effects",
 };
+/** Linear's `TX` row names for the Copy submenu (live 2026-12-11): its parent already reads "Copy", so the rows don't repeat it. */
+export const copyNames: Record<CopyKind, string> = {
+  ID: "ID",
+  URL: "URL",
+  title: "Title",
+  "title as link": "Title as link",
+  "issue as Markdown": "Issue as Markdown",
+  "everything as Markdown": "Everything as Markdown",
+  "git branch name": "Git branch name",
+  "as prompt": "As prompt",
+};
 export const copyShortcuts: Partial<Record<CopyKind, string>> = {
   ID: "copy-id",
   URL: "copy-url",

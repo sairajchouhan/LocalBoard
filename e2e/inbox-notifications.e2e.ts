@@ -22,7 +22,7 @@ test("52. the inbox lists notifications, and opening one marks it read in Jira",
 
   for (const key of ["TEST-2", "TEST-1", "TEST-3", "TEST-6", "OUT-9"]) await expect(row(page, "Unread", key)).toBeVisible();
   for (const key of ["TEST-4", "TEST-5"]) await expect(row(page, "Read", key)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "5 unread notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No notification selected" })).toBeVisible();
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 5");
 
   await row(page, "Unread", "TEST-1").click();
@@ -152,7 +152,7 @@ test("53. mark all as read, then undo, and Jira receives both", async ({ page, a
 
   await page.reload();
   for (const key of ["TEST-2", "TEST-1", "TEST-3", "TEST-6", "OUT-9"]) await expect(row(page, "Unread", key)).toBeVisible();
-  await expect(page.getByRole("heading", { name: "5 unread notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No notification selected" })).toBeVisible();
   await expect(inboxLink(page)).toHaveAccessibleName("Inbox 5");
 });
 
@@ -168,7 +168,7 @@ test("54. a new notification arrives live and the badge updates", async ({ page,
   await inboxLink(page).click();
   await expect(row(page, "Unread", "TEST-7")).toBeVisible();
   await expect(row(page, "Unread", "TEST-7")).toContainText("Priya assigned the task to you");
-  await expect(page.getByRole("heading", { name: "6 unread notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No notification selected" })).toBeVisible();
 });
 
 test("55. a comment notification opens the issue at that comment", async ({ page, app }) => {
@@ -386,7 +386,7 @@ test("8. unread-only holds every unread row Jira counts, not just the first page
   await app.seed({ writable: true, inboxExtra: 40, inboxExtraUnread: true });
   await inboxLink(page).click();
   // 5 fixture rows and the 40 older ones, more than the 20 rows of a page.
-  await expect(page.getByRole("heading", { name: "45 unread notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No notification selected" })).toBeVisible();
 
   await page.getByRole("button", { name: "Show unreads only" }).click();
 

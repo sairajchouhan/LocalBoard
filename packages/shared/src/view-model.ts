@@ -36,6 +36,7 @@ export type Property =
   | "id"
   | "status"
   | "assignee"
+  | "creator"
   | "priority"
   | "project"
   | "due"
@@ -180,6 +181,8 @@ export const PROPERTIES: [Property, string][] = [
   ["id", "ID"],
   ["status", "Status"],
   ["assignee", "Assignee"],
+  // Linear's Display properties list Creator right after Assignee (live).
+  ["creator", "Creator"],
   ["priority", "Priority"],
   ["project", "Epic"],
   ["due", "Due date"],
@@ -396,7 +399,7 @@ export const defaultDisplay = (): Display => ({
   subIssues: true,
   emptyGroups: false,
   nested: "matching",
-  properties: ["id", "status", "assignee", "priority", "type", "labels", "updated"],
+  properties: ["id", "status", "assignee", "priority", "type", "labels", "created", "updated"],
   openIn: "side",
 });
 export const defaultPreferences = (): Preferences => ({

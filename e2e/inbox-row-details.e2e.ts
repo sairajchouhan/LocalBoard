@@ -76,7 +76,7 @@ test("hovering an inbox row shows Linear's delete button, which deletes the noti
   // The click deleted the row instead of opening it: no issue pane, just Linear's toast.
   await expect(page.getByRole("textbox", { name: "Issue title" })).toHaveCount(0);
   await expect(page.getByText("Notification deleted")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "4 unread notifications" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "No notification selected" })).toBeVisible();
 
   // The same undo path as ⌫.
   await page.keyboard.press("z");

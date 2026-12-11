@@ -1429,7 +1429,12 @@ function IssueDates({ issue, display: d, updated }: { issue: Issue; display: Dis
     <>
       {d.properties.includes("created") && issue.created && (
         <Badge variant="plain" title={`Created ${fullTime(issue.created)}`}>
-          <Badge.Text>Created {shortDate(issue.created)}</Badge.Text>
+          <Badge.Text>
+            Created {shortDate(issue.created)}
+            {/* Linear's Creator display property names the issue's creator on the Created badge (live: "Created Feb 2025 by
+                sairajchouhan"), rather than adding a badge of its own. */}
+            {d.properties.includes("creator") && issue.creator ? ` by ${issue.creator.name}` : ""}
+          </Badge.Text>
         </Badge>
       )}
       {d.properties.includes("updated") && (

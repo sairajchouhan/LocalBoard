@@ -570,7 +570,7 @@ function Properties({ issue }: { issue: Issue }) {
           state={issue.assignee ? "value" : "empty"}
           icon={<Avatar user={issue.assignee} size={16} />}
         >
-          {issue.assignee?.name ?? "Unassigned"}
+          {issue.assignee?.name ?? "Assign"}
         </PropertyPill>
         <PropertyPill
           id="prop-type"
@@ -615,7 +615,7 @@ function Properties({ issue }: { issue: Issue }) {
       {/* Linear (RAJ-52): one 25px chip per label, its dot and name, then a round + button; clicking either opens the label menu beside it. */}
       <IssueDetailsSection name="Labels">
         {issue.labels.length ? (
-          <div className="flex min-h-7 max-w-full flex-wrap gap-1.5 pt-0.5 pl-[1.5px]">
+          <div className="prop-label-chips flex min-h-7 max-w-full flex-wrap gap-1.5 pt-0.5 pl-[1.5px]">
             {issue.labels.map((label) => (
               <LabelChip
                 key={label}

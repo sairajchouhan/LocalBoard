@@ -198,7 +198,7 @@ export type RuntimeRoutesDeps<Index> = {
     pullRequests: (key: string) => Promise<unknown>;
     history: (key: string) => Promise<string | undefined>;
     properties: (after: number) => PropertyPoll;
-    options: () => Promise<JiraOptions>;
+    options: (options?: { refresh?: boolean }) => Promise<JiraOptions>;
     applyOps: (
       key: string,
       ops: Op[],
@@ -459,9 +459,9 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
     "/api/properties": localOnly((req: Request) =>
       Response.json(deps.issues.properties(Number(new URL(req.url).searchParams.get("after")))),
     ),
-    "/api/options": localOnly(async () => {
+    "/api/options": localOnly(async (req: Request) => {
       try {
-        return Response.json(await deps.issues.options());
+        return Response.json(await deps.issues.options({ refresh: new URL(req.url).searchParams.has("refresh") }));
       } catch {
         return Response.json({ error: "Could not read Jira's options." }, { status: 503 });
       }

@@ -1193,7 +1193,8 @@ function AddIssueSlot({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Enter on a focused row or card opens the issue's page; Space peeks into it, as the global Space does on the hovered one. */
+/** Enter on a focused row or card opens the issue where the list opens issues (its "Open issues in"), as a click does; Space
+ *  peeks into it, as the global Space does on the hovered one. */
 function issueKeys(key: string, event: KeyboardEvent) {
   if (event.key !== "Enter" && event.key !== " ") return;
   if (get().overlay || get().toolbar || hasOpenLayer()) return;
@@ -1202,7 +1203,7 @@ function issueKeys(key: string, event: KeyboardEvent) {
   if (event.repeat) return;
   if (event.key === "Enter") {
     startKeyboardAction("open-issue");
-    navigate({ selected: key, panel: true, view: "page" });
+    navigate({ selected: key, panel: true });
   } else togglePeek(key);
 }
 

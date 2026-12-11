@@ -86,6 +86,8 @@ export type FocusLayer = {
   readonly close: () => void;
   /** Captured opener DOM node (or explicit returnTo) for non-row openers. */
   returnElement: HTMLElement | null;
+  /** `returnElement` is the trigger the layer was opened from: focus returns to it, not to the inferred target. */
+  returnElementIsTrigger: boolean;
   /** Captured logical FocusTarget at open time — survives DOM unmount/remount (e.g. cross-column move). */
   returnTarget: FocusTarget | null;
   /** `focusState.focusRevision` at open time; if changed before close, an action moved focus explicitly. */
@@ -341,6 +343,7 @@ export function restoreFocusFromPanel(): void {
  * - Opening an issue panel/page records `panelReturn` and closes Peek.
  * - Stepping issues while panel is open updates `panelReturn` so Escape lands on the last viewed issue.
  * - Closing an issue panel/page back to the same collection restores focus to `panelReturn`.
+ * - Closing the inbox's notification clears its row.
  * - Switching board / saved view / My Issues / Epics / Inbox clears stale browsing focus and Peek.
  */
 export function syncFocusFromRoute(prev: FocusRouteScreen, next: FocusRouteScreen): void {
@@ -369,7 +372,17 @@ export function syncFocusFromRoute(prev: FocusRouteScreen, next: FocusRouteScree
     return;
   }
 
-  // 2. Issue closed back to its underlying Board/List/Epics collection.
+  // 2. The inbox's notification closed back to its root: no row is the one the user is on any more, so none keeps its ring
+  // (Linear focuses nothing there; the next J starts from the top).
+  if (prev.inbox && prev.panel && !next.panel && next.inbox) {
+    if (state.active?.surface === "inbox") {
+      pendingFocus = null;
+      setState({ ...state, active: null, reason: "clear" });
+    }
+    return;
+  }
+
+  // 3. Issue closed back to its underlying Board/List/Epics collection.
   if (prev.panel && !next.panel && !next.inbox && !routeChanged) {
     const surface: FocusSurface = next.epics ? "epics" : "board";
     const key = prev.selected ?? (state.panelReturn?.surface === surface ? state.panelReturn.id : null);
@@ -385,7 +398,7 @@ export function syncFocusFromRoute(prev: FocusRouteScreen, next: FocusRouteScree
     return;
   }
 
-  // 3. Collection route changed (different board, view, inbox, epics, person) -> clear stale focus & Peek.
+  // 4. Collection route changed (different board, view, inbox, epics, person) -> clear stale focus & Peek.
   if (routeChanged) {
     pendingFocus = null;
     if (state.active !== null || state.hovered !== null || state.peek !== null || state.panelReturn !== null) {
@@ -453,9 +466,51 @@ export function removeFocusKey(key: string): void {
 
 // --- Foreground Layer Stack ---
 
-export function pushFocusLayer(layer: Omit<FocusLayer, "id" | "openedAtRevision">): symbol {
+/** What a layer opened from: the trigger its owner named (a menu's anchor, a popover's button) and the node that held focus. */
+export type ReturnCapture<E> = {
+  readonly trigger: E | null;
+  readonly opener: E | null;
+  /** The collection item `opener` is, when it is one (`resolveDomTarget`). */
+  readonly openerTarget: FocusTarget | null;
+};
+
+export type ReturnAddress<E> = {
+  readonly returnElement: E | null;
+  readonly returnTarget: FocusTarget | null;
+  /** `returnElement` is the trigger the layer was opened from, so it outranks the target (which is only a fallback). */
+  readonly returnElementIsTrigger: boolean;
+};
+
+/**
+ * The address a closing layer hands focus back to.
+ * - The trigger the owner names (a menu's anchor, a popover's button) is where focus returns when the layer was opened
+ *   from something that is not itself an item: what the user opened the layer from, while the item the surface last
+ *   focused is only where the keyboard was (Linear returns a picker to its property row, not to the page under it).
+ * - The collection item the opener is, or an opener that is one, comes first: a card's badge menu returns to its card.
+ * - Else the active item — never while an issue page covers that item's list, where the item is hidden and the address
+ *   would be a guess.
+ */
+export function captureReturn<E>(
+  source: ReturnCapture<E>,
+  context: { readonly panel: boolean; readonly active: FocusTarget | null; readonly layered: boolean },
+): ReturnAddress<E> {
+  const returnTarget = source.openerTarget ?? (context.panel || context.layered ? null : context.active);
+  return {
+    returnElement: source.trigger ?? source.opener,
+    returnTarget,
+    returnElementIsTrigger: !!source.trigger && !source.openerTarget,
+  };
+}
+
+/** A layer to push; only a trigger the owner names marks its element as the address focus returns to. */
+export type FocusLayerInput = Omit<FocusLayer, "id" | "openedAtRevision" | "returnElementIsTrigger"> & {
+  readonly returnElementIsTrigger?: boolean;
+};
+
+export function pushFocusLayer(layer: FocusLayerInput): symbol {
   const id = Symbol(layer.kind);
   const entry: FocusLayer = {
+    returnElementIsTrigger: false,
     ...layer,
     id,
     openedAtRevision: state.focusRevision,
@@ -495,6 +550,7 @@ export function popFocusLayer(id: symbol): LayerPopResult {
   const child = nextLayers[idx];
   if (child) {
     child.returnElement = layer.returnElement;
+    child.returnElementIsTrigger = layer.returnElementIsTrigger;
     child.returnTarget = layer.returnTarget;
     child.openedAtRevision = layer.openedAtRevision;
     setState({ ...state, layers: nextLayers });
@@ -512,7 +568,14 @@ export function popFocusLayer(id: symbol): LayerPopResult {
     };
   }
 
-  // Stack is now empty.
+  // Stack is now empty: the trigger the layer was opened from, else the item it covered.
+  if (layer.returnElement && layer.returnElementIsTrigger) {
+    return {
+      restore: { kind: "element", element: layer.returnElement },
+      popup,
+      openedAtRevision: layer.openedAtRevision,
+    };
+  }
   if (layer.returnTarget) {
     return {
       restore: isTargetVisible(layer.returnTarget)

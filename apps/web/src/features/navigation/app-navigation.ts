@@ -10,7 +10,7 @@ import { commit, get, set, subscribe, type State, type View, issueBoardId, ME } 
 import { currentKey } from "../../state/browser-outbox";
 import { createViewDraft, editViewDraft, savedViewData } from "../views/saved-views";
 import { canMergeOverlay, emptyOverlay, mergeFilters, MERGE_CONFLICT, viewForRoute, type SavedView, type ViewDraft } from "@localboard/shared/saved-view-model";
-import { defaultPreferences, type FilterGroup } from "@localboard/shared/view-model";
+import { defaultPreferences, isScope, type FilterGroup, type Preferences, type Scope } from "@localboard/shared/view-model";
 import {
   onSidebarHiddenChange,
   rememberViewDetails,
@@ -80,6 +80,29 @@ export const router = createAppRouter(typeof document === "undefined" ? createMe
     }),
 }, profileBasepath || "/");
 bindJiraTripScreen(() => router.state.matches.at(-1)?.routeId ?? "unknown");
+
+/** The board tab the address names: `/board/<id>/<scope>`, or the list an issue page was opened over (`state.over`). */
+export function addressScope(): { board: number; scope: Scope } | null {
+  const over = (router.latestLocation.state as { over?: Place }).over;
+  const list = over?.to === "board" ? over : undefined;
+  const named = router.state.matches.findLast(
+    (match) => "board" in (match.params as object) && "scope" in (match.params as object),
+  )?.params as { board: string; scope: string } | undefined;
+  const board = list?.board ?? Number(named?.board);
+  const scope = list?.scope ?? named?.scope;
+  return Number.isFinite(board) && isScope(scope) ? { board, scope } : null;
+}
+/**
+ * The preferences with the address's board tab in place of the one they carry: a tab is part of the board's address
+ * (`/board/<id>/backlog`), so another window changing it must not switch the tab on screen under the user and leave the
+ * address naming a list that is not there. Every other preference still arrives from the shared state.
+ */
+export function addressScopedPreferences(preferences: Record<number, Preferences>): Record<number, Preferences> {
+  const named = addressScope(),
+    current = named && preferences[named.board];
+  if (!named || !current || current.scope === named.scope) return preferences;
+  return { ...preferences, [named.board]: { ...current, scope: named.scope } };
+}
 
 /** Where a destination is, as a link: its route, params, search and state, for `<Link>` and preloading. */
 export function linkTo(to: Destination) {

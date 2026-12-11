@@ -460,7 +460,10 @@ export function MenuSurface({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const elevation = useElevation("surface");
-  const { keys, opener } = usePopupFocus(ref, close, MENU_FOCUS, layerKind);
+  // The trigger the menu was opened beside is where a close hands focus back (a picker returns to its property row), even
+  // when keyboard focus sat somewhere else, as a click on the page's text leaves it on <main>.
+  const returnTrigger = useRef<HTMLElement | null>(anchor ?? (anchorId ? document.getElementById(anchorId) : null));
+  const { keys, opener } = usePopupFocus(ref, close, MENU_FOCUS, layerKind, returnTrigger);
   const { released, release, onOpenChange } = useRelease(close);
   // The previously focused element is only a useful anchor when it is a real control, not <body> after keyboard navigation.
   const [fallback] = useState(

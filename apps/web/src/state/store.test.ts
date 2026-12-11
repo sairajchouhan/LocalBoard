@@ -1,4 +1,4 @@
-import type { FilterGroup } from "@localboard/shared/view-model";
+import { defaultPreferences, type FilterGroup } from "@localboard/shared/view-model";
 import { type Board } from "@localboard/shared/issue-model";
 import { latestNotification, hasConfirmation } from "./app-notifications";
 import { toasts } from "../components/toast-queue";
@@ -3521,4 +3521,57 @@ test("saved view Reset clears persisted working settings, and a refused Save ret
     navigate({ board: 1 });
     set({ savedViews: [], viewWorkingCopies: {} });
   }
+});
+
+test("Enter opens the issue where the list says (Open issues in), as a click on its row does", async () => {
+  const { get, set, navigate } = await navigationFixture();
+  const { runShortcut } = await import("../features/navigation/shortcuts");
+  const { focusItem, resetFocusStore } = await import("../lib/focus-store");
+  resetFocusStore();
+  set({ preferences: { 1: defaultPreferences(), 2: defaultPreferences() } });
+  navigate({ board: 1, selected: null, panel: false });
+  focusItem({ surface: "board", id: "NAV-1" }, "step");
+  runShortcut("open");
+  expect([get().panel, get().selected, get().view]).toEqual([true, "NAV-1", "side"]);
+  navigate({ board: 1, selected: null, panel: false });
+  resetFocusStore();
+});
+
+test("J with nothing selected lands on the issue opened last, as Linear restores its row", async () => {
+  const { get, navigate } = await navigationFixture();
+  const { runShortcut } = await import("../features/navigation/shortcuts");
+  const { getFocus, resetFocusStore } = await import("../lib/focus-store");
+  resetFocusStore();
+  navigate({ board: 1, selected: null, panel: false });
+  const recent = `localboard:recent-issues:v1:${get().namespace}`;
+  localStorage.setItem(recent, JSON.stringify(["NAV-2"]));
+  // The Sprints page's rows are stepped first by `move`; with no page on screen it reads an empty document.
+  const hadDocument = "document" in globalThis;
+  if (!hadDocument) {
+    Object.defineProperty(globalThis, "document", { configurable: true, value: { querySelectorAll: () => [], activeElement: null } });
+    Object.defineProperty(globalThis, "Element", { configurable: true, value: function Element() {} });
+  }
+  try {
+    runShortcut("down");
+    expect(getFocus().active).toEqual({ surface: "board", id: "NAV-2" });
+  } finally {
+    if (!hadDocument) {
+      Object.defineProperty(globalThis, "document", { configurable: true, value: undefined });
+      Object.defineProperty(globalThis, "Element", { configurable: true, value: undefined });
+    }
+    localStorage.removeItem(recent);
+    resetFocusStore();
+  }
+});
+
+test("another window's board tab never switches the one the address names", async () => {
+  const { get } = await navigationFixture();
+  const { addressScopedPreferences } = await import("../features/navigation/app-navigation");
+  await visit("/board/1/backlog");
+  const remote = { 1: { ...defaultPreferences(), scope: "sprints" as const } };
+  expect(get().preferences[1]!.scope).toBe("backlog");
+  expect(addressScopedPreferences(remote)[1]!.scope).toBe("backlog");
+  // An issue page opened on its own names no list, so the shared preferences arrive as they are.
+  await visit("/issue/NAV-2");
+  expect(addressScopedPreferences(remote)[1]!.scope).toBe("sprints");
 });

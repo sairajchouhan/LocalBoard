@@ -3,7 +3,8 @@
 import { commentRoute, isAppRoutePath } from "@localboard/contracts/desktop-bridge";
 import { desktopBridge, macTitleBar } from "../lib/desktop";
 import { defaultProfileId, profileId, profileOf } from "../lib/profile";
-import { router } from "../features/navigation/app-navigation";
+import { goBack, goForward, router } from "../features/navigation/app-navigation";
+import { installSwipeNavigation } from "../lib/swipe-navigation";
 import { flushLocalChanges, queueSave } from "./local-database";
 import { startDesktopUpdates } from "./desktop-updates";
 
@@ -26,4 +27,6 @@ export function startDesktopShell() {
     router.history.push(route);
   });
   startDesktopUpdates(bridge);
+  // Electron has no two-finger swipe navigation of its own: the page adds the browser's gesture.
+  installSwipeNavigation(goBack, goForward);
 }

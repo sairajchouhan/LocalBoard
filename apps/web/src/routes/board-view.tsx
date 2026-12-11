@@ -561,14 +561,15 @@ export const BoardView = memo(function BoardView({
           </div>
         ) : (
           <div className="flex min-h-0 flex-1">
-            {/* Linear's boardRowsScroller (IssueList.CUOYX8Am.js): overscroll-behavior none and 90px scroll-padding top and bottom
-                (BJ-388). Linear's board columns are 348px apart (CustomerCountPopover `et`: qe=348) with a 340px background
+            {/* Linear's boardRowsScroller (IssueList.CUOYX8Am.js): overscroll-behavior-y none and 90px scroll-padding top and bottom
+                (BJ-388). The x axis stays auto, so a horizontal swipe that scrolls the columns stops at their end and then goes
+                back/forward, as a browser does on any page (a swipe nothing scrolls navigates; swipe-navigation.ts). Linear's board columns are 348px apart (CustomerCountPopover `et`: qe=348) with a 340px background
                 (columnBackgroundWidth calc(100% - 8px)), so 8px between columns (BJ-386). It is a flex row spaced between, so
                 Hidden columns, its last child, sits after the last column and scrolls sideways with them, at the right edge only
                 while the columns fit. Like Linear's, the scroller has no padding of its own: the columns' container carries 8px on
                 each side (4px padding plus each 340px background's 4px inset in its 348px slot), so the last column keeps the
                 same 8px from Hidden columns (28px beside swimlanes) as from its neighbour, and from the board's end. */}
-            <div ref={boardScroller} data-scroll-restoration-id={`board-${board.id}`} className="flex min-h-0 min-w-0 flex-1 justify-between overflow-auto overscroll-none scroll-py-[90px] pl-2 pt-1">
+            <div ref={boardScroller} data-scroll-restoration-id={`board-${board.id}`} className="flex min-h-0 min-w-0 flex-1 justify-between overflow-auto overscroll-y-none scroll-py-[90px] pl-2 pt-1">
               {/* Without swimlanes the columns fill the board's height; swimlanes grow past it, so the sticky header row keeps
                   its containing block as tall as the lanes. */}
               <div className={d.rows === "none" ? "h-full shrink-0 pr-2" : "shrink-0 self-start pr-2"}>

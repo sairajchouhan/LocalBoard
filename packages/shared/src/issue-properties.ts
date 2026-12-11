@@ -147,6 +147,13 @@ export function defaultChildType(s: Hierarchy, parent: Typed) {
 }
 /** Whether Jira has a type one level below `issue`, so it can be any issue's Jira parent (an epic's are its project's issues). */
 export const canHaveChildren = (s: Hierarchy, issue: Typed) => childTypes(s, issue)?.length !== 0;
+/**
+ * Whether another issue can be `issue`'s parent as Jira takes one: the parent sits one hierarchy level up, and an epic (1) is
+ * this app's project, never a parent issue (shared/epics.ts `nestable`), so only a sub-task has one. A Task or Story's Jira
+ * parent is its epic, set through Project. True while Jira's type list is unknown (a local site, or before it loads), where
+ * nesting is free.
+ */
+export const canHaveParent = (s: Hierarchy, issue: Typed) => (levelOf(s, issue) ?? -1) < 0;
 /** Whether `issue`'s Sub-issues section can add to it: Jira takes children under it, and it isn't above an epic. An epic's
  *  section lists and adds its issues, as Jira's epic page does (shared/epics.ts listsSubIssues, BJ-280). */
 export const canHaveSubIssues = (s: Hierarchy, issue: Typed) =>

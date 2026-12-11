@@ -1414,6 +1414,69 @@ test("view settings: clear on a saved view keeps its base filter", async () => {
   expect(effectiveSettings(1).filters.children.map((c) => c.id)).toEqual(["saved"]);
 });
 
+test("qa-list-2: a saved view's own filters are chips in its filter bar, and its × removes them from the view", async () => {
+  const { get, set } = await import("./store");
+  const { openSavedView } = await import("../features/navigation/app-navigation");
+  const { filterBarChips, setRule, updateViewRule } = await import("../features/views/view-settings");
+  const view = await viewFixture({ id: "chips" });
+  set({ savedViews: [view] });
+  openSavedView(view);
+  const bar = () =>
+    filterBarChips(
+      get().savedViews.find((v) => v.id === get().activeViewId)?.filters ?? null,
+      get().overlayFilters,
+    ).map(({ rule, page }) => [rule.id, page]);
+  // The list is narrowed by the view's own filter, so the bar names it.
+  expect(bar()).toEqual([["saved", false]]);
+  setRule(1, { id: "temp", field: "labels", op: "is", values: ["qa-list"] });
+  expect(bar()).toEqual([
+    ["saved", false],
+    ["temp", true],
+  ]);
+  await withFetch((_url, init) => ({ ...JSON.parse(String(init?.body)), id: view.id }), async () => {
+    await updateViewRule(1, "saved", null);
+  });
+  expect(get().savedViews[0]!.filters.children).toHaveLength(0);
+  // The page's own chip stays the page's: removing a view chip never drops a temporary filter.
+  expect(get().overlayFilters.children.map((c) => c.id)).toEqual(["temp"]);
+});
+
+test("qa-list-5: a filter menu counts among the saved view's own filters too", async () => {
+  const { get, set } = await import("./store");
+  const { openSavedView } = await import("../features/navigation/app-navigation");
+  const { countSettings, setRule, viewSettings } = await import("../features/views/view-settings");
+  const { selectIssues } = await import("@localboard/shared/view-model");
+  const board: Board = {
+    id: 1,
+    name: "Counts",
+    columns: [{ name: "Todo", statuses: [{ id: "todo", name: "Todo", category: "new" }] }],
+  };
+  const issue = (key: string, labels: string[]) => ({
+    key, boards: [1], summary: key, status: "todo", labels,
+    assignee: null, comments: 0, updated: "", resolved: null,
+  });
+  const issues = new Map(
+    [
+      issue("A-1", ["qa-list"]),
+      issue("A-2", ["qa-list"]),
+      issue("A-3", []),
+    ].map((i) => [i.key, i]),
+  );
+  const view = await viewFixture({
+    id: "counts",
+    filters: {
+      id: "root",
+      join: "and",
+      children: [{ id: "saved", field: "labels", op: "is", values: ["qa-list"] }],
+    },
+  });
+  set({ boards: [board], issues, savedViews: [view] });
+  openSavedView(view);
+  setRule(1, { id: "temp", field: "labels", op: "is", values: ["qa-list"] });
+  const settings = countSettings(viewSettings(1), view.filters, get().overlayFilters, "temp");
+  expect(selectIssues([...issues.values()], board, settings, false, "", "me").map((i) => i.key)).toEqual(["A-1", "A-2"]);
+});
+
 test("view settings: an edit in the view editor goes to the draft", async () => {
   const { get, set } = await import("./store");
   const { navigate, beginViewEditor, discardViewEditor } = await import("../features/navigation/app-navigation");

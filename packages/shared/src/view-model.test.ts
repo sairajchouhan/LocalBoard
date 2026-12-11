@@ -183,6 +183,12 @@ describe("view selection", () => {
     expect(buckets([], "status", board).map((g) => g.name)).toEqual(["Todo", "Doing", "Done"]);
     expect(buckets([], "status", board, [], ["Done", "Todo"]).map((g) => g.name)).toEqual(["Done", "Doing", "Todo"]);
   });
+  test("a priority group is named Urgent, as Linear names Jira's Highest", () => {
+    const urgent = issue("A-9", { priority: "Highest" });
+    const groups = buckets([urgent], "priority", board, [urgent]);
+    expect(groups.map((g) => g.name)).toEqual(["Urgent"]);
+    expect(groups.map((g) => g.id)).toEqual(["Highest"]);
+  });
   test("orders priority, reverses direction, and keeps undated issues last", () => {
     const p = defaultPreferences();
     p.display.ordering = "priority";

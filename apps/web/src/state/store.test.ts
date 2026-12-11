@@ -3522,3 +3522,29 @@ test("saved view Reset clears persisted working settings, and a refused Save ret
     set({ savedViews: [], viewWorkingCopies: {} });
   }
 });
+
+test("a sprint dialog's submit queues one command, so a double click never makes two sprints", async () => {
+  const { get, set } = await import("./store");
+  const { queueSprintWrite } = await import("./browser-outbox");
+  const original = globalThis.fetch,
+    sent: unknown[] = [];
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/api/boards/34/sprints")) {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({ key: "sprint-board-34" });
+    }
+    return new Response(null, { status: 204 });
+  }, original) as typeof fetch;
+  try {
+    // One id per dialog: the same submit reaching the queue twice is the same command (qa-planning-1).
+    const client = "submit-1",
+      command = { action: "create" as const, details: { name: "QA sprint", goal: "" } };
+    queueSprintWrite(34, command, client);
+    queueSprintWrite(34, command, client);
+    for (let i = 0; i < 100 && (get().pendingWrites || !sent.length); i++) await Bun.sleep(10);
+    expect(sent).toHaveLength(1);
+  } finally {
+    globalThis.fetch = original;
+    set({ pendingWrites: 0 });
+  }
+});

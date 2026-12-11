@@ -2314,6 +2314,9 @@ test("navigation: switching or leaving a view shows that page's own filter, and 
 
 test("navigation: the view editor keeps its draft in the address across reload, takes display changes, and returns on cancel", async () => {
   const { navigate, openIssuesIn, beginViewEditor, createViewDraft, editViewDraft, discardViewEditor, set, get, trace } = await navigationFixture();
+  // The address follows the screen only after the first load (app-navigation `startNavigation`); a test that opens this
+  // file alone never ran one, so it starts navigation itself.
+  (await import("../features/navigation/app-navigation")).startNavigation();
   const { setDisplay: changeDisplay } = await import("../features/views/view-settings");
   const view = await savedView({ id: "edited", name: "Edited", board: 2 });
   set({ savedViews: [view] });
@@ -3184,6 +3187,40 @@ test("qa-board-1: a board-list refresh never moves the tab's cursor past an issu
         : { kind: "unchanged", revision: 12, progress, sync },
     );
     expect(get().issues.has("FRESH-9")).toBe(true);
+  } finally {
+    const { boards, issues, mirrorRevision, preferences } = whole;
+    set({ boards, issues, mirrorRevision, preferences });
+  }
+});
+
+test("v-sync-R1: a board-list refresh leaves the cursor before a row it kept its own copy of", async () => {
+  const { get, set } = await import("./store");
+  const { applyMirrorUpdate, applyPropertyPoll } = await import("./server-data");
+  const whole = get();
+  const board: Board = {
+    id: 3,
+    name: "KAN board",
+    columns: [{ name: "To Do", statuses: [{ id: "todo", name: "To Do", category: "new" }] }],
+  };
+  // Another person renamed a card on the board this tab already knows, while the tab was hidden and its stream's frames
+  // went to a leader that could not reach it: the tab's row is still the old title at revision 5.
+  const before = { ...writableIssue("KAN-433"), boards: [board.id], summary: "Old title" };
+  const renamed = { ...before, summary: "New title", updated: "2026-12-11T08:05:32.000Z" };
+  const progress = { total: 1, pending: 0, completed: 1, errors: 0 };
+  const sync = { errors: [] as string[], syncing: [] };
+  try {
+    set({ boards: [{ ...board, sprints: [] }], issues: new Map([[before.key, before]]), mirrorRevision: 5 });
+    // A sprint's catalog changed, so the tab reads the board list and the whole mirror at revision 9.
+    applyMirrorUpdate({ source: "boards", boards: [{ ...board, sprints: [] }], issues: [renamed], revision: 9 });
+    // That read adds only what a board the tab lacked holds: the card it already shows keeps its own copy.
+    expect(get().issues.get(before.key)?.summary).toBe("Old title");
+    // The next property poll sends every change after the tab's cursor. The title must arrive without a reload.
+    applyPropertyPoll(
+      get().mirrorRevision < 9
+        ? { kind: "delta", revision: 9, entries: { [before.key]: renamed }, removed: [], progress, sync }
+        : { kind: "unchanged", revision: 9, progress, sync },
+    );
+    expect(get().issues.get(before.key)?.summary).toBe("New title");
   } finally {
     const { boards, issues, mirrorRevision, preferences } = whole;
     set({ boards, issues, mirrorRevision, preferences });

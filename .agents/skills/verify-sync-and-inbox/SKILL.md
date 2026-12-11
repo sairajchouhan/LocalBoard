@@ -44,6 +44,7 @@ The server-owned-write migration removes browser tab claiming. Check the journal
 - `NoSelfDescriptionConflict`: Jira storing our own text in its own form (a mention's attributes, a dropped empty text node) is not someone else's change, so a burst of description edits is never refused as a conflict with itself (harm: the app refuses its own follow-up burst and Jira keeps the first one; qa-issue-3).
 
 - `NeverPassesUnshownIssue`: A board-list refresh never moves the tab's revision cursor past an issue the read did not deliver, so the next poll still sends it (harm: another person's new card never appears on an open board until a reload; qa-board-1).
+- `NeverPassesUnshownRow`: A board-list refresh never moves the cursor past a change to a row it kept the tab's own copy of, so a cached title updates without a reload (harm: an open board or page keeps an old title while Jira and the local mirror are current; v-sync-R1).
 - `OwnWriteReachesCatalog`: The app's own sprint write applies its own result to the board catalog, so the Sprints page never waits for a push that may not come (harm: a completed sprint still shows as current, and a new sprint is missing, for a minute or more; qa-planning-4).
 
 - `NoStrandedReadMark`: Once no inbox write is in flight or pending, no local read override remains (harm: unread badge and row state stay permanently wrong).

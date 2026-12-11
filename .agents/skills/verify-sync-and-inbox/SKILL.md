@@ -5,7 +5,7 @@ description: Formally verify changes to better-jira's sync protocol (stale full-
 
 # Verify sync protocol and inbox marks
 
-This skill checks three TLA+ models in `specs/` with TLC (`tla2tools.jar` v1.7.4) so concurrent interleavings, retries, reloads, and undo races cannot regress past fixes.
+This skill checks six TLA+ models in `specs/` with TLC (`tla2tools.jar` v1.7.4) so concurrent interleavings, retries, reloads, and undo races cannot regress past fixes.
 
 ## Covered files and functions
 
@@ -16,8 +16,13 @@ The server-owned-write migration removes browser tab claiming. Check the journal
   - `apps/web/src/state/local-edits.ts`: `answeredWrites`, `writesAnswered`, `adoptJira` (including fast-return `answeredWrites` bump; commit `bf0c71c8`), `mergeFull`, `retainPendingOps` (split-create rekey ownership; commit `dd3719a0`)
   - `apps/web/src/state/jira-sync.ts`: server-receipt recovery, `rekey` (`retainPendingOps`)
   - `apps/web/src/state/jira-media.ts` and `apps/web/src/state/outbox.ts`: `postAttachment`, `prepareOps`, `NoAnswer` retry handling (commit `83c69811`), split-create `settleAfterUpload`
-  - `apps/server/src/jira-writes.ts`: `fastReturn` (commit `bf0c71c8`), `uploadAttachment` + `writeLedger` idempotent replay and `found` flag
+  - `apps/server/src/jira-writes.ts`: `fastReturn` (commit `bf0c71c8`), `uploadAttachment` + `writeLedger` idempotent replay and `found` flag, the `descriptionBase` / `descriptionBaseDigest` conflict guard
+  - `packages/shared/src/jira-ops.ts` (`opsFor`, `mergeOps`: the base a queued description write carries) and `packages/shared/src/document.ts` (`descriptionBaseText`, `descriptionBases`, `structuralShape` / `documentDigest`: the form both sides compare)
   - `apps/web/src/features/issue/draft-uploads.ts`: `trackDraftUpload`, `cleanDraftUploads` (skip held and `found` files; commits `88f44ba6`, `9bb41d31`)
+- `specs/mirror_freshness.tla` + `specs/mirror_freshness.cfg` + `specs/mirror_freshness.view.mjs`
+  - `apps/web/src/state/server-data.ts`: `applyMirrorUpdate` (`source: "boards"`) and `readBoards` / `refreshBoards` (the tab's revision cursor, and a catalog read that must not depend on the issue read)
+  - `packages/shared/src/board-membership.ts`: `rejoinBoards` (which issues a board-list read adds)
+  - `apps/web/src/state/browser-outbox.ts`: the `sprint.manage` answer in `answered` (the app applies its own sprint write's result)
 - `specs/write_journal.tla` + `specs/write_journal.cfg` + `specs/write_journal.view.mjs`
   - `apps/server/src/write-journal.ts`: commit before ACK, retain pending upload bytes, retry through the durable ledger after process death.
   - `apps/server/src/user-state.ts`: account-scoped receipt migration into durable storage.
@@ -36,6 +41,11 @@ The server-owned-write migration removes browser tab claiming. Check the journal
 - `LostAnswerNeverRefusedOrDuplicated`: A file upload Jira accepted before the answer was lost is never rolled back as refused and never creates two Jira attachments on retry (harm: duplicate files or lost image).
 - `CleanerNeverDeletesHeldFile`: `cleanDraftUploads` never deletes a file still referenced by a draft, document, unsent change, or matched by `found` (harm: user's live image deleted from Jira).
 - `SplitCreateKeepsPendingFiles`: After a split create rekeys from its app key to Jira's key while composer files are still uploading, a poll or reload never wipes or drops the pending attachments (harm: composer files vanish or are permanently lost mid-upload).
+- `NoSelfDescriptionConflict`: Jira storing our own text in its own form (a mention's attributes, a dropped empty text node) is not someone else's change, so a burst of description edits is never refused as a conflict with itself (harm: the app refuses its own follow-up burst and Jira keeps the first one; qa-issue-3).
+
+- `NeverPassesUnshownIssue`: A board-list refresh never moves the tab's revision cursor past an issue the read did not deliver, so the next poll still sends it (harm: another person's new card never appears on an open board until a reload; qa-board-1).
+- `OwnWriteReachesCatalog`: The app's own sprint write applies its own result to the board catalog, so the Sprints page never waits for a push that may not come (harm: a completed sprint still shows as current, and a new sprint is missing, for a minute or more; qa-planning-4).
+
 - `NoStrandedReadMark`: Once no inbox write is in flight or pending, no local read override remains (harm: unread badge and row state stay permanently wrong).
 - `PendingMarkMatchesLocal`: While an inbox mark is pending across offline or reload, the shown local state matches the pending target (harm: mark flickers back to unread).
 - `NoAnswerNeverDropsMark`: A `503 NoAnswer` from Jira's notification gateway never drops or rolls back an unconfirmed mark (harm: offline read/unread action silently lost).
@@ -44,7 +54,7 @@ The server-owned-write migration removes browser tab claiming. Check the journal
 
 ## Scope and bounds
 
-- Single issue, single upload client id, single inbox notification group, versions bounded to `0..2`, one active browser; the journal model contains one request and up to two Jira mutations.
+- Single issue, single upload client id, single inbox notification group, one tab's mirror cursor against one issue, versions bounded to `0..2`, one active browser; the journal model contains one request and up to two Jira mutations.
 - Proves ordering and interleaving properties inside the modeled transitions, not prose parsing, UI layout, or multi-issue cross-links.
 
 ## How to run

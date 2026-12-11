@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { documentDigest, mediaIdSwapOnly, type AdfDocument } from "@localboard/shared/document";
+import { documentDigest, descriptionBaseText, mediaIdSwapOnly, type AdfDocument } from "@localboard/shared/document";
 import { DESCRIPTION_CONFLICT, opsFor } from "@localboard/shared/jira-ops";
 import { descriptionSession } from "@localboard/web/features/issue/description-session";
 import { createWriteLifecycleHarness } from "./write-lifecycle-harness";
@@ -118,6 +118,49 @@ test("descriptionSession and server conflict detection catch formatting-only and
       resend: false,
     });
     expect((await h.waitCompleted("media-conflict")).error).toBe(DESCRIPTION_CONFLICT);
+  } finally {
+    await h.close();
+  }
+});
+
+test("a description Jira stored in its own form is not a conflict with our own write", async () => {
+  // Jira rewrites a mention's display text and access level, and drops an empty text node: the copy of a burst Jira holds
+  // is not byte-identical to the one the app sent. The next burst starts from the app's copy, so the base must be compared
+  // in a form both sides agree on (qa-issue-3: the app refused its own follow-up burst and Jira kept the first one).
+  const mention = (attrs: Record<string, unknown>) => ({
+    type: "doc" as const, version: 1 as const, content: [{
+      type: "paragraph",
+      content: [
+        { type: "text", text: "see " },
+        { type: "mention", attrs },
+      ],
+    }],
+  });
+  const sent = mention({ id: "712020:24845b2c-b9e5-4864-854e-5003d0bd4f7d", text: "@Sairaj Chouhan" });
+  const storedByJira = mention({ id: "712020:24845b2c-b9e5-4864-854e-5003d0bd4f7d", text: "@Sairaj Chouhan", accessLevel: "" });
+  const tailed = {
+    type: "doc" as const, version: 1 as const,
+    content: [...sent.content, { type: "paragraph", content: [{ type: "text", text: "tailed" }] }],
+  };
+  const emptyNode = { type: "doc" as const, version: 1 as const, content: [{ type: "paragraph", content: [{ type: "text", text: "body" }, { type: "text", text: "" }] }] };
+  const dropped = { type: "doc" as const, version: 1 as const, content: [{ type: "paragraph", content: [{ type: "text", text: "body" }] }] };
+  const h = createWriteLifecycleHarness({ seed: 11 });
+  const burst = async (name: string, jiraCopy: unknown, next: AdfDocument, base: unknown) => {
+    h.synthetic.issues.get("TEST-3")!.description = jiraCopy;
+    h.submit(name, {
+      kind: "ops",
+      key: "TEST-3",
+      ops: [{ op: "fields", fields: { description: next, descriptionBase: descriptionBaseText(base), descriptionBaseDigest: documentDigest(base) } }],
+      settle: false,
+      resend: false,
+    });
+    expect((await h.waitCompleted(name)).error).toBeUndefined();
+    expect(h.synthetic.issues.get("TEST-3")!.description).toEqual(next);
+  };
+  try {
+    h.synthetic.seedIssue("TEST-3", "Mention doc", "todo");
+    await burst("own-mention", storedByJira, tailed, sent);
+    await burst("own-empty-text", dropped, dropped, emptyNode);
   } finally {
     await h.close();
   }

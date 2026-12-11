@@ -74,6 +74,31 @@ const MODELS: ModelRun[] = [
         expectedInvariant: "SplitCreateKeepsPendingFiles",
         pastCommit: "dd3719a0",
       },
+      {
+        name: "description-base-compares-jira-raw-form",
+        bugFlag: "BUG_BASE_FORM_NOT_CANONICAL",
+        expectedInvariant: "NoSelfDescriptionConflict",
+        pastCommit: "qa-issue-3",
+      },
+    ],
+  },
+  {
+    name: "mirror_freshness",
+    spec: join(ROOT, "specs/mirror_freshness.tla"),
+    config: join(ROOT, "specs/mirror_freshness.cfg"),
+    brokenVariants: [
+      {
+        name: "board-list-refresh-passes-an-issue",
+        bugFlag: "BUG_CURSOR_PASSES_ISSUE",
+        expectedInvariant: "NeverPassesUnshownIssue",
+        pastCommit: "qa-board-1",
+      },
+      {
+        name: "own-sprint-write-waits-for-a-push",
+        bugFlag: "BUG_OWN_WRITE_NOT_APPLIED",
+        expectedInvariant: "OwnWriteReachesCatalog",
+        pastCommit: "qa-planning-4",
+      },
     ],
   },
   {

@@ -1,4 +1,4 @@
-export const title = "better-jira sync protocol (stale reads, lost-answer uploads)";
+export const title = "better-jira sync protocol (stale reads, lost-answer uploads, description base)";
 
 export const state = (v) => ({
   ReadWrite:
@@ -15,6 +15,10 @@ export const state = (v) => ({
     v.splitState === "none"
       ? "None"
       : `${v.splitState}${v.splitFileLost ? " (LOST)" : v.splitFileOwned ? " (owned)" : ""}`,
+  Description:
+    `shown ${v.descShown}, Jira ${v.descJira}${v.descRewritten ? " (rewritten)" : ""}` +
+    (v.descQueued ? `, edit from ${v.descBase} queued` : "") +
+    (v.descConflict ? " (CONFLICT)" : ""),
 });
 
 export const step = (action) => {
@@ -34,12 +38,15 @@ export const step = (action) => {
     RekeySplitCreate: "rekey split create while file uploads",
     PollOrReloadDuringSplitUpload: "poll or reload during split upload",
     FinishSplitUpload: "split file upload settles",
+    EditDescription: "user edits the description",
+    SendDescription: "Jira takes the description",
+    RefuseDescription: "Jira refuses the base",
     Done: "settled",
   };
   return labels[action] ?? action;
 };
 
 export const group = (v) =>
-  v.uploadState === "refused" || v.splitFileLost ? "error" : "active";
+  v.uploadState === "refused" || v.splitFileLost || v.descConflict ? "error" : "active";
 
 export const colors = { active: "blue", done: "teal", error: "pink" };

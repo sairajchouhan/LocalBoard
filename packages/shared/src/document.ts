@@ -138,7 +138,10 @@ export function adfToText(node: any, details?: (url: string) => SmartLinkDetails
 }
 
 /** Canonical structural shape of an ADF node, stripping only non-semantic Jira noise (version, localId, __* keys)
- *  while preserving every node type, mark, link href, media id/collection, table colspan/rowspan, and unknown attrs. */
+ *  while preserving every node type, mark, link href, media id/collection, table colspan/rowspan, and unknown attrs.
+ *  Jira also rewrites what it stores of our own text: it drops an empty text node and adds a mention's own attributes
+ *  (its display text, an access level). None of that is content, so a conflict check that keeps it refuses the tab's
+ *  next edit as someone else's change (qa-issue-3). */
 function structuralShape(value: unknown, stripMediaIds = false): unknown {
   if (Array.isArray(value)) {
     const items = value
@@ -148,6 +151,9 @@ function structuralShape(value: unknown, stripMediaIds = false): unknown {
   }
   if (!value || typeof value !== "object") return value ?? undefined;
   const obj = value as Record<string, unknown>;
+  if (obj.type === "text" && !obj.text) return undefined;
+  if (obj.type === "mention")
+    return { type: "mention", attrs: { id: (obj.attrs as Record<string, unknown> | undefined)?.id } };
   const isMedia = obj.type === "media" || obj.type === "mediaInline";
   const out: Record<string, unknown> = {};
   for (const key of Object.keys(obj).sort()) {

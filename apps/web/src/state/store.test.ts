@@ -3092,6 +3092,102 @@ test("a property delta preserves local edits and untouched issues and rejects a 
   }
 });
 
+test("qa-board-1: a board-list refresh never moves the tab's cursor past an issue it did not get", async () => {
+  const { get, set } = await import("./store");
+  const { applyMirrorUpdate, applyPropertyPoll } = await import("./server-data");
+  const whole = get();
+  const board: Board = {
+    id: 2,
+    name: "KAN board",
+    columns: [{ name: "To Do", statuses: [{ id: "todo", name: "To Do", category: "new" }] }],
+  };
+  // Another person's new issue, on the board this tab already knows, and a sprint that changed on the same board.
+  const fresh = { ...writableIssue("FRESH-9"), boards: [board.id] };
+  const progress = { total: 1, pending: 0, completed: 1, errors: 0 };
+  const sync = { errors: [] as string[], syncing: [] };
+  const sprint = { id: 99, originBoardId: board.id, name: "A sprint", state: "closed" as const };
+  try {
+    set({ boards: [{ ...board, sprints: [] }], issues: new Map(), mirrorRevision: 10 });
+    // The board list changed (a sprint closed), so the tab reads the whole mirror at revision 12.
+    applyMirrorUpdate({ source: "boards", boards: [{ ...board, sprints: [sprint] }], issues: [fresh], revision: 12 });
+    // That read adds only what a board the tab lacked holds, so the card is still missing.
+    expect(get().issues.has("FRESH-9")).toBe(false);
+    // The next property poll sends what the tab's cursor has not passed: the card appears, with no reload.
+    applyPropertyPoll(
+      get().mirrorRevision < 12
+        ? { kind: "delta", revision: 12, entries: { "FRESH-9": fresh }, removed: [], progress, sync }
+        : { kind: "unchanged", revision: 12, progress, sync },
+    );
+    expect(get().issues.has("FRESH-9")).toBe(true);
+  } finally {
+    const { boards, issues, mirrorRevision, preferences } = whole;
+    set({ boards, issues, mirrorRevision, preferences });
+  }
+});
+
+test("qa-planning-4: the Sprints catalog takes the app's own Complete sprint, with no push needed", async () => {
+  const { get, set } = await import("./store");
+  const { queueSprintWrite } = await import("./browser-outbox");
+  // The app's boot wires the outbox's answers to the mirror; a tab that sent a write has it.
+  await import("./jira-sync");
+  const whole = get();
+  const board: Board = {
+    id: 34,
+    name: "SPR board",
+    columns: [{ name: "To Do", statuses: [{ id: "todo", name: "To Do", category: "new" }] }],
+  };
+  const sprint = { id: 7, originBoardId: board.id, name: "Sprint to close", state: "active" as const };
+  const closed = { ...sprint, state: "closed" as const };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === `/api/boards/${board.id}/sprints`) return Response.json({ key: `sprint-board-${board.id}`, created: {}, others: [] });
+    if (url === "/api/boards") return Response.json([{ ...board, sprints: [closed] }]);
+    if (url === "/api/issues") return Response.json([]);
+    return Response.json({});
+  }) as typeof fetch;
+  const settled = async () => {
+    for (let i = 0; i < 200 && get().pendingWrites; i++) await Bun.sleep(5);
+  };
+  try {
+    set({ boards: [{ ...board, sprints: [sprint] }], writable: true });
+    queueSprintWrite(board.id, { action: "complete", id: 7, destination: { kind: "backlog" } });
+    await settled();
+    expect(get().boards[0]?.sprints?.[0]?.state).toBe("closed");
+  } finally {
+    globalThis.fetch = realFetch;
+    const { boards, writable } = whole;
+    set({ boards, writable });
+  }
+});
+
+test("qa-planning-4: a boards read that cannot read the issue list still updates the Sprint's catalog", async () => {
+  const { get, set } = await import("./store");
+  const { refreshBoards } = await import("./server-data");
+  const whole = get();
+  const board: Board = {
+    id: 34,
+    name: "SPR board",
+    columns: [{ name: "To Do", statuses: [{ id: "todo", name: "To Do", category: "new" }] }],
+  };
+  const sprint = { id: 7, originBoardId: board.id, name: "Sprint to close", state: "active" as const };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/api/boards") return Response.json([{ ...board, sprints: [{ ...sprint, state: "closed" }] }]);
+    if (url === "/api/issues") return Response.json({ error: "Could not read the mirror." }, { status: 503 });
+    return Response.json({});
+  }) as typeof fetch;
+  try {
+    set({ boards: [{ ...board, sprints: [sprint] }] });
+    await refreshBoards().catch(() => {});
+    expect(get().boards[0]?.sprints?.[0]?.state).toBe("closed");
+  } finally {
+    globalThis.fetch = realFetch;
+    set({ boards: whole.boards });
+  }
+});
+
 test("a full issue read overtaken by an SSE update cannot restore the old description", async () => {
   const { applySseDelta, loadFull } = await import("./server-data");
   const { forgetIssue, resetLocalEdits } = await import("./local-edits");

@@ -8,7 +8,10 @@ import { get, set } from "./store";
 import { forgetWriteReceipt, rememberWriteReceipt, writeReceiptIds, writeStatusURL } from "./write-receipts";
 
 const tabId = crypto.randomUUID();
-type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved">;
+type IssueWriteEffects = Pick<OutboxEvents, "uploadsOnly" | "answered" | "moved"> & {
+  /** The board list changed for a reason the tab knows: its own sprint write answered (qa-planning-4). */
+  boardsChanged?: () => void;
+};
 let issueEffects: IssueWriteEffects & { beforeRecovered: (answer: import("./outbox").Answer) => Promise<void> };
 const recovering = new Map<string, string>();
 const sprintQueuePrefix = () => `${profileKey("localboard-sprint-write")}:`;
@@ -77,6 +80,8 @@ const writes = createOutbox(
           ...(text ? { writeError: { key: "Sprint", text } }
             : get().writeError?.key === "Sprint" ? { writeError: null } : {}),
         });
+        // Its own result, not a push: the server may not read Jira's new sprint state in time to notify (qa-planning-4).
+        issueEffects.boardsChanged?.();
         return;
       }
       if (answer.requestId && recovering.delete(answer.requestId) &&

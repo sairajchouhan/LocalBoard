@@ -74,10 +74,11 @@ export function savedViewClient(
   storage: Pick<Storage, "getItem" | "setItem">,
   request: (input: string, init?: RequestInit) => Promise<Response>,
 ) {
-  async function viewRequest<T>(path = "", method = "GET", body?: unknown): Promise<T> {
+  async function viewRequest<T>(path = "", method = "GET", body?: unknown, signal?: AbortSignal): Promise<T> {
     const response = await request(`/api/views${path}`, {
       method,
       headers: { "Content-Type": "application/json" },
+      ...(signal ? { signal } : {}),
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok)
@@ -86,7 +87,7 @@ export function savedViewClient(
       );
     return response.status === 204 ? (undefined as T) : response.json();
   }
-  async function load(migrate = false) {
+  async function load(migrate = false, signal?: AbortSignal) {
     if (migrate) {
       const key = legacyKey();
       const marker = `${key}:imported`;
@@ -94,7 +95,7 @@ export function savedViewClient(
         try {
           const legacy = migrateLegacyViews(storage.getItem(key));
           // Nothing saved in this browser before the server kept views: there is nothing to import, so starting needs no write.
-          if (legacy.length) await viewRequest("/import", "POST", legacy);
+          if (legacy.length) await viewRequest("/import", "POST", legacy, signal);
           // Retain the old source as a backup; never overwrite it with server state.
           storage.setItem(marker, "1");
         } catch (error) {
@@ -103,7 +104,7 @@ export function savedViewClient(
         }
       }
     }
-    return viewRequest<SavedView[]>();
+    return viewRequest<SavedView[]>("", "GET", undefined, signal);
   }
   type Pending = { confirmed: SavedView; patches: Partial<ViewDraft>[]; tail: Promise<unknown> };
   const updates = new Map<string, Pending>();

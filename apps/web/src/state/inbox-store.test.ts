@@ -27,11 +27,12 @@ const row = (n: number, unread: boolean): InboxItem => ({
 
 function harness(opts: {
   send: (body: object) => Promise<{ groups?: string[] } | null>;
-  fetchPage: (query: URLSearchParams) => Promise<Feed>;
+  fetchPage: (query: URLSearchParams, signal: AbortSignal) => Promise<Feed>;
   /** The first page the cache and the reload seed hold; the default holds an unread and a read row. */
   feed?: Feed;
   /** A reload: the browser storage an earlier store wrote. */
   storage?: Map<string, string>;
+  readTimeout?: number;
 }) {
   const storage = opts.storage ?? new Map<string, string>();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -58,7 +59,8 @@ function harness(opts: {
       return raw ? (JSON.parse(raw) as T) : fallback;
     },
     save: (name, value) => void storage.set(name, JSON.stringify(value)),
-    fetchPage: (query) => opts.fetchPage(query),
+    fetchPage: (query, signal) => opts.fetchPage(query, signal),
+    readTimeout: opts.readTimeout,
     send: opts.send,
     openRow: () => {},
     clearSelection: () => {},
@@ -411,4 +413,24 @@ test("focus-aware read delay skips marking read while unfocused and marks once w
   scheduled!();
   await Bun.sleep(1);
   expect(sent).toEqual([{ action: "read", groups: ["group-1"] }]);
+});
+
+test("a feed read the browser never answers ends the whole-feed wait with an error, not a list that loads forever", async () => {
+  const { store } = harness({
+    send: async () => ({}),
+    feed: {
+      unseen: 0,
+      items: [row(1, true)],
+      more: true,
+      cursor: "page-2",
+      unread: [{ id: "group-1", head: "head-1" }],
+      writable: true,
+    },
+    // A request parked behind a dead connection: it never answers, as a fetch waiting for a connection never does.
+    fetchPage: (_query, signal) =>
+      new Promise<Feed>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason))),
+    readTimeout: 20,
+  });
+  const result = await store.loadAll("all");
+  expect(result.isError).toBe(true);
 });

@@ -1,4 +1,4 @@
-import { apiURL, fetchApi } from "../lib/profile";
+import { fetchApi } from "../lib/profile";
 import { type Board, type Full, type Issue } from "@localboard/shared/issue-model";
 import { type AvailableBoardsResult } from "@localboard/shared/available-board";
 import type { PropertyEntries, PropertyPoll, PropertyProgress, SseDeltaPayload, SyncHealth } from "@localboard/shared/property-poll";
@@ -19,6 +19,7 @@ import { useEffect } from "react";
 import { clearSearchIndex, type SearchText } from "@localboard/shared/issue-search-text";
 import { readIssueBoot } from "./issue-boot";
 import { internIssue } from "./issue-intern";
+import { openEventStream, type EventStream } from "./event-stream";
 import { refreshSharedPreferences } from "./shared-preferences";
 
 /** Next property poll: soon while Jira is still syncing, disabled while SSE pushes deltas, 30 s fallback when disconnected, 10 s after a failure. */
@@ -85,7 +86,7 @@ export function refetchProperties() {
 /** The server pushes small deltas directly over SSE (and "changed" for bulk updates), so the poll timer is only a disconnected
  *  backstop. A visible tab names its open issue so the server checks it; a hidden tab stays connected with `hidden=1` so live
  *  "inbox" events still arrive for background desktop notifications without keeping fast board polling active. */
-let events: EventSource | undefined,
+let events: EventStream | undefined,
   eventsFor: string | undefined,
   seenInboxVersion: number | undefined,
   needsCatchupOnHello = false,
@@ -116,62 +117,64 @@ function listen() {
   const wanted = hidden ? "?hidden=1" : panel && selected ? `?issue=${encodeURIComponent(selected)}` : "";
   if (wanted === eventsFor) return;
   if (eventsFor === "?hidden=1" && !hidden) needsCatchupOnHello = true;
-  events?.close();
-  setConnected(false);
   eventsFor = wanted;
-  events = new EventSource(apiURL(`/api/events${wanted}`));
-  events.addEventListener("hello", (e) => {
-    setConnected(true);
-    const version = Number((e as MessageEvent).data);
-    if (Number.isFinite(version)) {
-      if (seenInboxVersion !== undefined && version !== seenInboxVersion)
-        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
-      seenInboxVersion = version;
-    }
-    if (missedEvents) {
-      missedEvents = false;
-      mirrorEffects?.viewsChanged();
-      void refreshSharedPreferences();
-      void refreshBoards().catch(() => {});
-    }
-    if (needsCatchupOnHello && document.visibilityState === "visible") {
-      needsCatchupOnHello = false;
-      void refetchProperties();
-    }
-  });
-  events.onerror = () => {
-    setConnected(false);
-    needsCatchupOnHello = true;
-    missedEvents = true;
-  };
-  events.addEventListener("delta", (e) => {
-    if (document.visibilityState !== "visible") return;
-    try {
-      const delta = JSON.parse((e as MessageEvent).data) as SseDeltaPayload;
-      if (applyMirrorUpdate({ source: "sse", payload: delta }) === "gap") void refetchProperties();
-    } catch {
-      void refetchProperties();
-    }
-  });
-  events.onmessage = ({ data }) => {
-    switch (data) {
-      case "inbox":
-        void queryClient.invalidateQueries({ queryKey: ["inbox"] });
-        break;
-      case "boards":
-        void refreshBoards().catch(() => {});
-        break;
-      case "views":
-        mirrorEffects?.viewsChanged();
-        break;
-      case "user-state":
-        void refreshSharedPreferences();
-        break;
-      case "changed":
-        if (document.visibilityState === "visible") void refetchProperties();
-        break;
-    }
-  };
+  if (!events) {
+    events = openEventStream({
+      hello: (version) => {
+        setConnected(true);
+        const revision = Number(version);
+        if (Number.isFinite(revision)) {
+          if (seenInboxVersion !== undefined && revision !== seenInboxVersion)
+            void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+          seenInboxVersion = revision;
+        }
+        if (missedEvents) {
+          missedEvents = false;
+          mirrorEffects?.viewsChanged();
+          void refreshSharedPreferences();
+          void refreshBoards().catch(() => {});
+        }
+        if (needsCatchupOnHello && document.visibilityState === "visible") {
+          needsCatchupOnHello = false;
+          void refetchProperties();
+        }
+      },
+      lost: () => {
+        setConnected(false);
+        needsCatchupOnHello = true;
+        missedEvents = true;
+      },
+      delta: (data) => {
+        if (document.visibilityState !== "visible") return;
+        try {
+          const delta = JSON.parse(data) as SseDeltaPayload;
+          if (applyMirrorUpdate({ source: "sse", payload: delta }) === "gap") void refetchProperties();
+        } catch {
+          void refetchProperties();
+        }
+      },
+      message: (data) => {
+        switch (data) {
+          case "inbox":
+            void queryClient.invalidateQueries({ queryKey: ["inbox"] });
+            break;
+          case "boards":
+            void refreshBoards().catch(() => {});
+            break;
+          case "views":
+            mirrorEffects?.viewsChanged();
+            break;
+          case "user-state":
+            void refreshSharedPreferences();
+            break;
+          case "changed":
+            if (document.visibilityState === "visible") void refetchProperties();
+            break;
+        }
+      },
+    });
+  }
+  events.want(wanted);
 }
 
 let readingBoards: Promise<void> | undefined;
@@ -237,18 +240,19 @@ export async function addBoard(input: string): Promise<{ id: number; message: st
   await refreshBoards();
   return body;
 }
-/** These reads land in the application snapshot or are consumed by one action. */
-export const fetchJson = <T>(path: string) => json<T>(path);
-export async function fetchIssueList() {
-  const response = await read("/api/issues");
+/** These reads land in the application snapshot or are consumed by one action. A boot read passes its deadline, so a
+ *  connection the browser parks forever ends in the boot error and Retry instead of the splash (qa-list-4). */
+export const fetchJson = <T>(path: string, signal?: AbortSignal) => json<T>(path, signal);
+export async function fetchIssueList(signal?: AbortSignal) {
+  const response = await read("/api/issues", signal);
   const revision = Number(response.headers.get("X-Mirror-Revision"));
   const issues: Issue[] = ((await response.json()) as Issue[]).map(internIssue);
   return { issues, revision: Number.isSafeInteger(revision) && revision > 0 ? revision : 0 };
 }
-export const fetchBoardIssueBoot = async (path: string) =>
-  readIssueBoot(await read(path, AbortSignal.timeout(15_000)));
+export const fetchBoardIssueBoot = async (path: string, signal: AbortSignal = AbortSignal.timeout(15_000)) =>
+  readIssueBoot(await read(path, signal));
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
-const json = async <T>(path: string): Promise<T> => (await read(path)).json();
+const json = async <T>(path: string, signal?: AbortSignal): Promise<T> => (await read(path, signal)).json();
 async function read(path: string, signal?: AbortSignal): Promise<Response> {
   let response: Response;
   try {
@@ -415,6 +419,12 @@ export async function loadFull(key: string, force = false) {
     error(detail ? `Could not load issue details: ${detail}` : "Could not load issue details");
   }
 }
+/** An issue pane that failed while offline reads the issue again as soon as the browser is back: it shows the issue, not the
+ *  error and its Retry button, which is what a user sees after reconnecting (qa-inbox-nav-2). */
+export function retryFailedDetails() {
+  for (const [key, message] of get().fullErrors) if (message) void loadFull(key, true);
+}
+if (typeof window !== "undefined") window.addEventListener("online", retryFailedDetails);
 const fullPath = (key: string) => `/api/issues/${encodeURIComponent(key)}`;
 /** An issue the tab lacks, opened by key (a link, an inbox row): reading it has the mirror keep it on no board (server mirror.ts
  *  `kept`, as Linear's `hydrateModel` loads a model its sync didn't bring), and the poll then brings it here (BJ-341).
@@ -465,9 +475,9 @@ let preloaded: { key: string; record: Promise<Full>; since: number } | undefined
 /** Whether the preloaded read of `key` found the issue: one no board holds is in the mirror once it has (BJ-341). */
 export const preloadFound = (key: string) =>
   preloaded?.key === key ? preloaded.record.then(() => true, () => false) : Promise.resolve(false);
-export function preloadFull(key: string) {
+export function preloadFull(key: string, signal?: AbortSignal) {
   const since = writesAnswered(key),
-    record = json<Full>(fullPath(key));
+    record = json<Full>(fullPath(key), signal);
   record.catch(() => {}); // the issue's own read reports it
   preloaded = { key, record, since };
 }

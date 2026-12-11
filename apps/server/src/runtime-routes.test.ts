@@ -610,6 +610,21 @@ describe("createRuntimeRoutes", () => {
     expect(watchedHidden).toEqual({ issue: undefined, active: false });
     await hiddenReader.cancel();
 
+    // The one stream a browser's tabs share names every issue its visible tabs show (web `event-stream.ts`).
+    let watchedShared: { issue?: string; issues?: string[]; active?: boolean } | undefined;
+    const sharedRoutes = createRuntimeRoutes({
+      ...base,
+      events: {
+        watch: (client) => {
+          watchedShared = client;
+          return () => {};
+        },
+      },
+    });
+    const sharedSse = await sharedRoutes["/api/events"](localRequest("/api/events?issues=TEST-1,TEST-2"));
+    await sharedSse.body!.getReader().read();
+    expect(watchedShared).toMatchObject({ issue: "TEST-1", issues: ["TEST-1", "TEST-2"], active: true });
+
     // Client request abort also unregisters the SSE watcher.
     stopped = false;
     const abort = new AbortController();

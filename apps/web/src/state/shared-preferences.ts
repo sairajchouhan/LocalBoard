@@ -81,6 +81,23 @@ export function writeSharedStorageKey(storageKey: string, value: unknown): boole
   return true;
 }
 
+/** How long a tab waits for the user-state lock before skipping this refresh. A tab can hold it while its own request is
+ *  parked behind a dead connection, and the boot awaits this refresh (app-load.ts), so an unbounded wait is a splash that
+ *  never ends (p-palette-1, qa-list-4). The next refresh (focus, online, poll, SSE) catches up. */
+const LOCK_WAIT_MS = 3000;
+
+/** Runs `run` under `name` unless another tab holds it for longer than `LOCK_WAIT_MS`; then it is skipped, not queued forever. */
+async function withLock(name: string, run: () => Promise<void>) {
+  if (!navigator.locks) return run();
+  let abandoned = false;
+  const wait = new Promise<void>((resolve) =>
+    setTimeout(() => {
+      abandoned = true;
+      resolve();
+    }, LOCK_WAIT_MS));
+  await Promise.race([navigator.locks.request(name, () => (abandoned ? undefined : run())), wait]);
+}
+
 export function refreshSharedPreferences(): Promise<void> {
   if (!account || typeof window === "undefined") return Promise.resolve();
   if (refreshing) {
@@ -125,7 +142,7 @@ export function refreshSharedPreferences(): Promise<void> {
     }
     if (applied.length) changed(applied);
   };
-  refreshing = (navigator.locks ? navigator.locks.request(`localboard:user-state:${ns}`, run) : run()).catch(() => {}).finally(() => {
+  refreshing = withLock(`localboard:user-state:${ns}`, run).catch(() => {}).finally(() => {
     refreshing = undefined;
     if (again) {
       again = false;

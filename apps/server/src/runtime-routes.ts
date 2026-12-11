@@ -166,6 +166,8 @@ export type RuntimeRoutesDeps<Index> = {
   events: {
     watch: (client: {
       issue?: string;
+      /** Every open issue one connection names: a browser's tabs share a single stream. */
+      issues?: string[];
       active?: boolean;
       send: (event?: ServerEvent) => void;
     }) => () => void;
@@ -323,7 +325,11 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       deps.disableTimeout(req);
       const params = new URL(req.url).searchParams,
         hidden = params.get("hidden") === "1",
-        issue = hidden ? undefined : params.get("issue") || undefined,
+        // One stream serves every tab of a browser (web `event-stream.ts`), so it names each visible tab's open issue.
+        issues = hidden ? [] : [...params.getAll("issue"), ...(params.get("issues") ?? "").split(",")]
+          .map((key) => key.trim())
+          .filter(Boolean),
+        issue = issues[0],
         bytes = new TextEncoder();
       let stop = () => {};
       return new Response(
@@ -333,6 +339,7 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
             stream.enqueue(bytes.encode(`: open\n\nevent: hello\ndata: ${version}\n\n`));
             stop = deps.events.watch({
               issue,
+              issues: issues.length ? issues : undefined,
               active: !hidden,
               send: (event: ServerEvent = "changed") => {
                 try {

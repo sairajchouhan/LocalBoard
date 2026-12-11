@@ -65,7 +65,12 @@ import { issueBootPath } from "./issue-boot";
 import { afterBootPaint } from "../boot-shell";
 import { onSharedPreferencesChange, refreshSharedPreferences } from "./shared-preferences";
 
-const app = createActor(appMachine.provide({ actors: { load: fromPromise(loadApplication) } }), {
+/** How long a boot read may wait: a request parked behind a dead connection (a network change, or six tabs' event streams)
+ *  never returns on its own, and the splash has no timeout (qa-list-4). Past this the load fails into the error screen, whose
+ *  Retry and backoff pick the app up as soon as the server answers. */
+export const BOOT_READ_MS = 15_000;
+
+const app = createActor(appMachine.provide({ actors: { load: fromPromise(() => loadApplication()) } }), {
   inspect: inspector("app"),
 }).start();
 app.subscribe(({ context }) => {
@@ -92,9 +97,11 @@ export async function reloadAfterSetup() {
 const issueOfPath = (path: string) => path.match(/^\/issue\/([^/]+)/)?.[1];
 /** Window listeners are added by the first load only; a storage retry loads again. */
 let listening = false;
-async function loadApplication() {
+export async function loadApplication(deadline = BOOT_READ_MS) {
+  /** One boot read's deadline. */
+  const bootSignal = () => AbortSignal.timeout(deadline);
   const opened = issueOfPath(routePath(location.pathname));
-  if (opened) preloadFull(opened);
+  if (opened) preloadFull(opened, bootSignal());
   const client = await fetchJson<{
     needsSetup?: boolean;
     site: string;
@@ -106,7 +113,7 @@ async function loadApplication() {
     user?: User;
     writable?: boolean;
     profileId?: string;
-  }>("/api/client");
+  }>("/api/client", bootSignal());
   if (client.needsSetup) {
     commit({
       needsSetup: {
@@ -137,8 +144,8 @@ async function loadApplication() {
     if (keys.includes("board-defaults")) commit({ defaults: savedDefaults() }, false);
   });
   const [boards, savedViews, { local, start: startSaving }] = await Promise.all([
-    fetchJson<Board[]>("/api/boards"),
-    savedViewData.load(true),
+    fetchJson<Board[]>("/api/boards", bootSignal()),
+    savedViewData.load(true, bootSignal()),
     openLocalData(localDataName(namespace, client.writable === true), {
       snapshot: () => ({ changes: savedChanges(), ...savedHistory(), keys: keyMoves() }),
       moved: learnKeys,
@@ -147,7 +154,7 @@ async function loadApplication() {
   ]);
   // A board shows once its first sync has read its first page (BJ-338); until then say how far it has got, or why it can't.
   if (!boards.length) {
-    const health = await fetchJson<SyncHealth>("/api/sync");
+    const health = await fetchJson<SyncHealth>("/api/sync", bootSignal());
     if (health.errors.length) throw new Error(health.errors.join(" "));
     throw new StillSyncing(syncProgress(health));
   }
@@ -176,8 +183,8 @@ async function loadApplication() {
   const board = home.to === "board" && boards.some((b) => b.id === home.board) ? home.board : fallbackBoard;
   const path = get().boards.length ? undefined
     : issueBootPath(new URL(location.href), home, boards, preferences, local.changes.map((change) => change.key));
-  const list = async () => ({ kind: "list" as const, ...(await fetchIssueList()) });
-  const first = path ? await fetchBoardIssueBoot(path).catch(list) : await list();
+  const list = async () => ({ kind: "list" as const, ...(await fetchIssueList(bootSignal())) });
+  const first = path ? await fetchBoardIssueBoot(path, bootSignal()).catch(list) : await list();
   // A direct read can have the mirror keep an issue that no board holds.
   const boot = opened && !first.issues.some((i) => i.key === opened) && (await preloadFound(opened))
     ? await list()

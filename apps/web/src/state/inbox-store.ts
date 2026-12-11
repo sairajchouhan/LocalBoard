@@ -53,6 +53,9 @@ export type InboxPorts = {
   read: <T>(name: string, fallback: T) => T;
   save: (name: string, value: object) => void;
   fetchPage: (query: URLSearchParams, signal: AbortSignal) => Promise<Feed>;
+  /** How long one feed read may wait before it fails. A request parked behind a dead connection never answers, and the list
+   *  would show "Loading notifications…" for as long as the tab is open (qa-inbox-nav-6). */
+  readTimeout?: number;
   /** The server's last first page (`?kept`), shown while Jira's is read when this browser stored none; none yet: undefined. */
   fetchKept?: (query: URLSearchParams) => Promise<Feed | undefined>;
   send: (body: object) => Promise<{ groups?: string[] } | null>;
@@ -79,6 +82,23 @@ const ROLLED_BACK = "An unknown error occurred updating your data and changes ha
 const UNREACHABLE_WAIT = 5000;
 /** The most pages the inbox loads to show or delete the whole feed: about 1,000 notifications (ponytail). */
 export const MAX_PAGES = 20;
+/** How long one feed read may wait: Jira's bell is mirrored locally, so a page that takes longer is a request that never left. */
+export const INBOX_READ_MS = 20_000;
+/** `signal` plus a deadline: the read fails instead of waiting forever, as the query's own signal only follows a cancel. */
+function deadline(signal: AbortSignal, ms: number) {
+  const own = new AbortController();
+  const stop = () => own.abort(signal.reason);
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  const timer = setTimeout(() => own.abort(new DOMException("The inbox read took too long", "TimeoutError")), ms);
+  return {
+    signal: own.signal,
+    done: () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", stop);
+    },
+  };
+}
 /** Whether `data` holds as much of the feed as the inbox ever loads at once: every page, or `MAX_PAGES`. */
 export const wholeFeed = (data: InfiniteData<Feed, string> | undefined) =>
   !!data && (data.pages.length >= MAX_PAGES || !(data.pages.at(-1)?.more && data.pages.at(-1)?.cursor));
@@ -264,7 +284,12 @@ export function createInboxStore(ports: InboxPorts) {
     queryFn: async ({ pageParam, signal }: { pageParam: string; signal: AbortSignal }): Promise<Feed> => {
       const query = new URLSearchParams(category === "all" ? {} : { category });
       if (pageParam) query.set("after", pageParam);
-      return ports.fetchPage(query, signal);
+      const read = deadline(signal, ports.readTimeout ?? INBOX_READ_MS);
+      try {
+        return await ports.fetchPage(query, read.signal);
+      } finally {
+        read.done();
+      }
     },
     // The last first page shows at once on reload, and is refetched straight away (Jira's feed takes about a second).
     initialData: () => {

@@ -344,7 +344,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   };
   const searchText = () => store.searchText(BOARDS);
 
-  type Client = { issue?: string; active?: boolean; send: (event?: ServerEvent) => void };
+  type Client = { issue?: string; issues?: string[]; active?: boolean; send: (event?: ServerEvent) => void };
   const live = { clients: new Set<Client>(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} };
   lifetime.signal.addEventListener("abort", () => {
     live.wake();
@@ -355,7 +355,9 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     for (const client of live.clients) if (client.active !== false) return true;
     return false;
   };
-  const openIssueKeys = () => new Set([...live.clients].flatMap((c) => (c.issue ? [c.issue] : [])));
+  /** Every issue an open connection names: one per tab before browsers shared a stream (web `event-stream.ts`). */
+  const openIssueKeys = () =>
+    new Set([...live.clients].flatMap((c) => (c.issues?.length ? c.issues : c.issue ? [c.issue] : [])));
   function wakeHot(issueKey?: string, immediateOpen = false) {
     boardSchedule.heat(true);
     openSchedule.heat(issueKey, immediateOpen);

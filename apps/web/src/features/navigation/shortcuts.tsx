@@ -19,8 +19,8 @@ import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-v
 import { boardView, filterCount, groupStep, groupVisibility, sprintScope, visibleOrder, type Scope } from "@localboard/shared/view-model";
 import { collapseTarget } from "../views/group-collapse";
 import { forgetIssueIntents, post, run as command } from "./commands";
-import { canHaveSubIssues } from "@localboard/shared/issue-properties";
-import { epicLocked, listsSubIssues, nestable, titleParentOf } from "@localboard/shared/epics";
+import { canHaveParent, canHaveSubIssues } from "@localboard/shared/issue-properties";
+import { epicLocked, listsSubIssues, titleParentOf } from "@localboard/shared/epics";
 import { childrenByParent } from "../issue/sub-issue-model";
 import { getHotkeyManager, PUNCTUATION_CODE_MAP, type Hotkey, type HotkeyChord } from "@tanstack/react-hotkeys";
 import { boardOf, get, isWatching, ME, set, useStore, type Overlay, issueBoardId, sprintBoardFor, estimationBoardFor } from "../../state/store";
@@ -941,9 +941,9 @@ export const shortcuts: Shortcut[] = [
     group: "Issues",
     hotkey: "Mod+Shift+P",
     issue: true,
-    // An epic is a project and an initiative sits above them: neither has a parent issue. Any other issue opens the picker, as
-    // Linear's `hFn` applies to every issue; it lists only parents Jira takes.
-    when: (_, i) => !i || nestable(i),
+    // An epic is a project and an initiative sits above them: neither has a parent issue. A sub-task does; a Task or Story's
+    // Jira parent is its epic, set with Project, so the picker would list nothing for it.
+    when: (_, i) => !i || canHaveParent(get(), i),
     run: () => relation("parent"),
   },
   {

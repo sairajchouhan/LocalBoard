@@ -97,7 +97,7 @@ test("an estimate is written through the board's estimation API, which Jira acce
 
   expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: 8 }], 3, false)).toMatchObject({ error: undefined });
   expect(fixture.issues.get("PLAN-4")?.estimate).toBe(8);
-  expect(sent.at(-1)).toBe("PUT /rest/agile/1.0/issue/PLAN-4/estimation?boardId=3");
+  expect(sent).toContain("PUT /rest/agile/1.0/issue/PLAN-4/estimation?boardId=3");
   // A resend after a lost answer writes the same value again.
   expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: 8 }], 3, false, true)).toMatchObject({ error: undefined });
   expect(fixture.issues.get("PLAN-4")?.estimate).toBe(8);
@@ -107,6 +107,37 @@ test("an estimate is written through the board's estimation API, which Jira acce
   expect((await writes.applyOps("PLAN-4", [{ op: "estimate", field: "customfield_1", value: 3 }], 3, false)).error).toBe(
     "PLAN-4 is not on a board that estimates with this field.",
   );
+});
+
+test("an estimate Jira answers 200 to and drops is reported, not shown as saved", async () => {
+  using db = new Database(":memory:");
+  const fixture = sprintFixture();
+  const writes = createJiraWrites({
+    ledger: writeLedger(db), estimates: () => [fixture.estimation.fieldId], refresh: async () => null, workflowPlace: () => undefined,
+    estimationBoard: (key, field) => key.startsWith("PLAN-") && field === fixture.estimation.fieldId ? sprintBoard.id : undefined,
+    jira: async <T>(path: string, init?: RequestInit): Promise<T> => {
+      const url = new URL(path, "http://fixture");
+      const req = new Request(url, init);
+      // The field isn't on the issue type's screen: Jira acks the estimation write and keeps no value.
+      if (req.method === "PUT" && url.pathname.endsWith("/estimation"))
+        return Response.json({ fieldId: fixture.estimation.fieldId, value: 8 }).json();
+      const response = await fixture.route(req, url);
+      if (!response) throw new Error(`Unrouted fixture request: ${req.method} ${path}`);
+      if (!response.ok) throw new JiraError(req.method, path, response.status, await response.text());
+      return response.status === 204 ? undefined as T : response.json();
+    },
+  });
+  expect(await writes.applyOps("PLAN-4", [{ op: "estimate", field: fixture.estimation.fieldId, value: 8 }], 3, false)).toMatchObject({
+    error: "Jira didn't keep PLAN-4's estimate.",
+  });
+  expect(fixture.issues.get("PLAN-4")?.estimate).toBe(2);
+});
+
+test("a new issue made with an estimate sends it with the create", () => {
+  const issue = {
+    key: "NEW-1", boards: [3], status: "todo", labels: [], estimate: 5, type: "Task", project: { key: "PLAN", name: "Plan" },
+  } as any;
+  expect(opsFor({}, { issue }, new Map())[0]).toMatchObject({ op: "create", fields: { estimate: 5 } });
 });
 
 test("an issue's board estimate edit becomes one estimate op per changed field", () => {

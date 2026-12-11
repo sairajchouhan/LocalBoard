@@ -49,6 +49,7 @@ import { normalizeDocument } from "@localboard/shared/document";
 import { imageCommentIds } from "../features/media/media-edits";
 import { DueIcon, Icon, PriorityIcon, StatusIcon, TypeDot, hue } from "../components/icons";
 import { ME, get, useStore, isWatching, sprintBoardFor, statusOf } from "../state/store";
+import { milestoneChoices } from "@localboard/shared/board-catalog";
 import { issueURL, jiraIssueURL } from "../features/issue/issue-urls";
 import { LINEAR_RELATIONS, relationSections } from "@localboard/shared/relations";
 import { IssueKeyLink } from "../features/navigation/app-link";
@@ -541,6 +542,10 @@ function Properties({ issue }: { issue: Issue }) {
   const openSprint = sprintHistory.find(({ state }) => state !== "closed");
   const estimation = sprintBoard?.estimation;
   const estimate = estimation && issue.estimatesByField?.[estimation.fieldId];
+  // A project with fix versions offers the milestone even before this issue has one, as the composer's chip does.
+  const options = useStore((s) => s.options);
+  const versions = milestoneChoices(options, [issue], issue.project?.key);
+  const milestone = issue.milestones?.map((m) => m.name).join(", ");
   return (
     <div data-properties className="text-[13px] font-medium">
       {/* Linear's sidebar opens with its pull requests (`q_` → "Diffs", `Cg`), above Properties. */}
@@ -651,9 +656,16 @@ function Properties({ issue }: { issue: Issue }) {
       </IssueDetailsSection>
       <IssueDetailsSection name="Epic">
         <ProjectProperty issue={issue} />
-        {issue.milestones?.length ? (
-          <PropertyPill id="prop-milestone" overlay="milestone" icon={<Icon name="calendar" />}>
-            {issue.milestones.map((m) => m.name).join(", ")}
+        {milestone || versions.length ? (
+          <PropertyPill
+            id="prop-milestone"
+            overlay={writable ? "milestone" : undefined}
+            tip={milestone ? "Change milestone" : "Set milestone"}
+            title={writable ? undefined : "Milestone"}
+            state={milestone ? "value" : "empty"}
+            icon={<Icon name="flag" />}
+          >
+            {milestone ?? <Placeholder wide="Set milestone" short="Milestone" />}
           </PropertyPill>
         ) : null}
       </IssueDetailsSection>

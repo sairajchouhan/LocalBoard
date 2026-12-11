@@ -1,5 +1,5 @@
 import { fetchApi } from "../lib/profile";
-import { type Board, type Full, type Issue } from "@localboard/shared/issue-model";
+import { type Board, type Full, type Issue, type JiraOptions } from "@localboard/shared/issue-model";
 import { type AvailableBoardsResult } from "@localboard/shared/available-board";
 import type { PropertyEntries, PropertyPoll, PropertyProgress, SseDeltaPayload, SyncHealth } from "@localboard/shared/property-poll";
 import type { KeptOutcome } from "@localboard/shared/inbox-model";
@@ -255,6 +255,13 @@ export async function fetchIssueList(signal?: AbortSignal) {
 }
 export const fetchBoardIssueBoot = async (path: string, signal: AbortSignal = AbortSignal.timeout(15_000)) =>
   readIssueBoot(await read(path, signal));
+/** Jira's picker catalogs read again: a fix version, label, person or issue type added in Jira shows in the picker opened next,
+ *  not after the server's ten-minute cache ages out. */
+export async function refreshOptions() {
+  if (!get().writable) return;
+  const options = await fetchJson<JiraOptions>("/api/options?refresh=1").catch(() => undefined);
+  if (options) set({ options });
+}
 /** A JSON read; a refusal throws the server's own reason (a rejected token, an unreachable Jira), not the path. */
 const json = async <T>(path: string, signal?: AbortSignal): Promise<T> => (await read(path, signal)).json();
 async function read(path: string, signal?: AbortSignal): Promise<Response> {

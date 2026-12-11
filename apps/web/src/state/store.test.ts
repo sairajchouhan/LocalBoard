@@ -90,6 +90,7 @@ test("personal issue edits, comments, creation and deletion undo without losing 
     priority: "High",
     labels: ["test"],
     due: "2026-12-01",
+    estimate: 5,
   })!;
   expect(get().issues.get(key)).toMatchObject({
     status: "done",
@@ -97,6 +98,7 @@ test("personal issue edits, comments, creation and deletion undo without losing 
     labels: ["test"],
     assignee: ME,
     due: "2026-12-01",
+    estimate: 5,
   });
   expect(get().issues.get(key)?.resolved).toBeString();
   expect(get().full.get(key)?.fields.description).toMatchObject({

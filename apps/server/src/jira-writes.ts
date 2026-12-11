@@ -220,6 +220,15 @@ export function createJiraWrites({
     return type;
   }
 
+  /**
+   * Jira answers 200 to an estimation write and drops the value when the field isn't on the issue type's screen (the changelog
+   * still logs it, the issue never reads it back). Trusting that answer loses the number the person just set.
+   */
+  async function keptEstimate(key: string, field: string, value: number | null) {
+    const kept = (await jira<{ fields?: Record<string, unknown> }>(`${at(key)}?fields=${field}`)).fields?.[field];
+    if ((typeof kept === "number" ? kept : null) !== value) throw new UserError(`Jira didn't keep ${key}'s estimate.`);
+  }
+
   /** Sub-issues of a standard issue must use the project's subtask type. */
   async function typeFor(project: string, type: string | undefined, parent: string | undefined) {
     const readMeta = () =>
@@ -574,6 +583,7 @@ export function createJiraWrites({
           method: "PUT",
           body: JSON.stringify({ value: op.value === null ? "" : String(op.value) }),
         });
+        await keptEstimate(key, op.field, op.value);
         return;
       }
       case "sprint.manage":
@@ -650,6 +660,12 @@ export function createJiraWrites({
         if (status)
           await transition(made.id, status, ctx.replay).catch((e) => {
             ctx.warning = `Created ${made.id}, but Jira could not move it to the chosen status: ${e instanceof JiraError ? e.reason : e.message}`;
+          });
+        // An issue Jira made but dropped the estimate from keeps the number nowhere; say so rather than let it vanish.
+        const estimateField = rest.estimate !== undefined && rest.estimate !== null ? estimates()[0] : undefined;
+        if (estimateField && !ctx.warning)
+          await keptEstimate(made.id, estimateField, rest.estimate!).catch(() => {
+            ctx.warning = `Created ${made.id}, but Jira didn't keep its estimate.`;
           });
         return;
       }

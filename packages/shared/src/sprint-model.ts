@@ -17,9 +17,15 @@ export function sprintDay(value: string, now: number) {
   const date = new Date(value);
   return (date.getFullYear() === new Date(now).getFullYear() ? MONTH_DAY : MONTH_DAY_YEAR).format(date);
 }
-/** Linear's cycle range, "Dec 5 → Dec 19"; a closed sprint ends on the day it was completed. Undefined without dates. */
+/**
+ * Linear's cycle range, "Dec 5 → Dec 19"; a closed sprint ends on the day it was completed, unless it was completed before
+ * it started (a sprint started ahead of its planned dates): its planned range then, never one that runs backwards.
+ */
 export function sprintRange(sprint: Sprint, now: number): string | undefined {
-  const end = sprint.state === "closed" ? (sprint.completeDate ?? sprint.endDate) : sprint.endDate;
+  const completed = sprint.completeDate && (!sprint.startDate || Date.parse(sprint.completeDate) >= Date.parse(sprint.startDate))
+    ? sprint.completeDate
+    : undefined;
+  const end = sprint.state === "closed" ? (completed ?? sprint.endDate) : sprint.endDate;
   if (!sprint.startDate && !end) return undefined;
   const from = sprint.startDate ? sprintDay(sprint.startDate, now) : "";
   return end ? `${from} → ${sprintDay(end, now)}`.trim() : from;
@@ -47,6 +53,13 @@ export function sprintChoices(board: Pick<Board, "sprints">) {
   open.sort((a, b) => (a.state === b.state ? 0 : a.state === "active" ? -1 : 1));
   return [{ id: null, name: NO_SPRINT, sprint: undefined }, ...open.map((sprint) => ({ id: sprint.id, name: sprint.name, sprint }))];
 }
+
+/** Jira's rule for a sprint's dates: its end must come after its start. The message a dialog shows while they break it. */
+export const sprintDateError = (start?: string, end?: string) =>
+  start && end && Date.parse(end) <= Date.parse(start) ? "End date must be after the start date." : undefined;
+
+/** Jira's limit on a sprint's name. */
+export const SPRINT_NAME_MAX = 255;
 
 const doneStatuses = (board: Board) => new Set(board.columns.at(-1)?.statuses.map(({ id }) => id));
 const closedAt = (sprint: Sprint) => Date.parse(sprint.completeDate ?? sprint.endDate ?? "");
@@ -145,12 +158,18 @@ export function burnUp(board: Board, sprint: Sprint, issues: readonly Issue[], n
   return { days, weekend, scope, completed, started, target, max: Math.max(total, ...scope, 1) };
 }
 
-/** Linear's capacity: the mean completed work of the board's last three completed sprints. Undefined before any. */
+/**
+ * Linear's capacity: the mean completed work of the board's last three completed sprints. A sprint that completed nothing
+ * carries no throughput to measure against: counting it drags the mean to near zero and turns a normal scope into a
+ * four-digit share of capacity (QA: "2400% of capacity"). Undefined without a sprint that completed work.
+ */
 export function sprintCapacity(board: Board, issues: readonly Issue[]): number | undefined {
   const recent = (board.sprints ?? [])
     .filter(({ state, originBoardId }) => state === "closed" && originBoardId === board.id)
-    .sort((a, b) => closedAt(b) - closedAt(a))
+    .map((sprint) => ({ sprint, completed: sprintTotals(board, sprint, issues).completed }))
+    .filter(({ completed }) => completed > 0)
+    .sort((a, b) => closedAt(b.sprint) - closedAt(a.sprint))
     .slice(0, 3);
   if (!recent.length) return undefined;
-  return recent.reduce((sum, sprint) => sum + sprintTotals(board, sprint, issues).completed, 0) / recent.length;
+  return recent.reduce((sum, { completed }) => sum + completed, 0) / recent.length;
 }

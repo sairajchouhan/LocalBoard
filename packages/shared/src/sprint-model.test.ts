@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Board, Issue, Sprint } from "./issue-model";
-import { burnUp, daysLeft, sprintCapacity, sprintChoices, sprintRange, sprintStatus, sprintTotals } from "./sprint-model";
+import { burnUp, daysLeft, sprintCapacity, sprintChoices, sprintDateError, sprintRange, sprintStatus, sprintTotals } from "./sprint-model";
 
 const at = (iso: string) => new Date(iso).getTime();
 const now = at("2026-12-10T12:00:00");
@@ -32,6 +32,19 @@ test("a sprint's dates read as Linear's arrow range, with a year only outside th
   expect(daysLeft({ ...sprints[1]!, endDate: "2026-12-03T12:00:00" }, now)).toBe(-7);
 });
 
+test("a sprint completed before its planned start keeps its planned range, never a backwards one", () => {
+  const ahead = { ...sprints[0]!, startDate: "2026-12-12T09:00:00", endDate: "2026-12-25T09:00:00", completeDate: "2026-12-11T10:00:00" };
+  expect(sprintRange(ahead, now)).toBe("Dec 12 → Dec 25");
+  // Completed inside its dates: the day it was completed, as before.
+  expect(sprintRange({ ...ahead, startDate: "2026-12-01T09:00:00", completeDate: "2026-12-11T10:00:00" }, now)).toBe("Dec 1 → Dec 11");
+});
+
+test("a date range errors only while its end is not after its start", () => {
+  expect(sprintDateError("2026-12-26T00:00:00.000Z", "2026-12-25T00:00:00.000Z")).toBe("End date must be after the start date.");
+  expect(sprintDateError("2026-12-12T00:00:00.000Z", "2026-12-25T00:00:00.000Z")).toBeUndefined();
+  expect(sprintDateError(undefined, "2026-12-25T00:00:00.000Z")).toBeUndefined();
+});
+
 test("status words and the picker's one shared list", () => {
   expect(sprints.map((sprint) => sprintStatus(board, sprint))).toEqual(["Completed", "Current", "Upcoming", "Planned"]);
   expect(sprintChoices(board).map(({ name }) => name)).toEqual(["No sprint", "Now", "Next", "Later"]);
@@ -51,6 +64,21 @@ test("totals count points, and a closed sprint reads as it was completed", () =>
   expect(sprintTotals({ ...board, estimation: undefined }, sprints[1]!, issues)).toMatchObject({ unit: "issues", scope: 4, completed: 2 });
   expect(sprintCapacity(board, issues)).toBe(8);
   expect(sprintCapacity({ ...board, sprints: sprints.slice(1) }, issues)).toBeUndefined();
+});
+
+test("capacity averages the sprints that completed work, not empty ones that turn scope into four-digit ratios", () => {
+  const closed = (id: number, completeDate: string): Sprint => ({
+    id, originBoardId: 1, state: "closed", name: `S${id}`, startDate: "2026-11-02T09:00:00", endDate: "2026-11-16T09:00:00", completeDate,
+  });
+  const sprintBoard = {
+    ...board,
+    sprints: [closed(10, "2026-11-16T10:00:00"), closed(11, "2026-11-23T10:00:00"), closed(12, "2026-11-30T10:00:00")],
+  };
+  const issues = [issue("A", "todo", [10], 5), issue("B", "todo", [11], 3), issue("C", "todo", [12], 2)];
+  // Two of the three closed sprints completed nothing: the one that did is the whole sample.
+  const worked = issues.map((i) => (i.sprintIds?.[0] === 10 ? { ...i, status: "done", resolved: "2026-11-10T10:00:00" } : i));
+  expect(sprintCapacity(sprintBoard, worked)).toBe(5);
+  expect(sprintCapacity(sprintBoard, issues)).toBeUndefined();
 });
 
 test("the burn-up stacks started on completed through today, with a target flat over the weekend", () => {

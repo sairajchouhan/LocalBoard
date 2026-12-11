@@ -75,8 +75,12 @@ export function createJiraOptions({
     };
   }
 
-  return function options(): Promise<JiraOptions> {
-    if (cached && now() - cached.at < MAX_AGE_MS) return cached.value;
+  /**
+   * The cached catalogs, or a fresh read (`refresh`): a picker that opened now shows a version someone added in Jira since,
+   * rather than waiting out the ten minutes.
+   */
+  return function options({ refresh = false }: { refresh?: boolean } = {}): Promise<JiraOptions> {
+    if (!refresh && cached && now() - cached.at < MAX_AGE_MS) return cached.value;
     const value = load().catch((error) => {
       if (cached?.value === value) cached = undefined;
       throw error;

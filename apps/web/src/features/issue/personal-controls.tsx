@@ -252,6 +252,9 @@ export function CreateIssue() {
   const labelList = useMemo(() => labels.split(",").map((l) => l.trim()).filter(Boolean), [labels]);
   // What the draft holds: the board and type as shown, so it comes back on the same board with the same type.
   const sprint = issueSprint(draft, board.sprints);
+  const estimateUnit = board.estimation?.name.toLowerCase();
+  const estimateText = draft.estimate == null || !estimateUnit ? undefined
+    : `${draft.estimate} ${draft.estimate === 1 ? estimateUnit.replace(/s$/, "") : estimateUnit}`;
   const fields = useMemo(() => ({ ...draft, board: board.id, type }), [draft, board.id, type]);
   // A copy isn't a draft of your own: it keeps nothing, and cancelling it leaves the kept draft as it was.
   const localDraft = useComposerLocalDraft(account, !initial.copy, {
@@ -570,6 +573,15 @@ export function CreateIssue() {
               value={sprint?.name} icon={<Icon name={sprint ? "cycle" : "cycle-none"} size={14} />}
               menu={SprintMenu} menuProps={{ board, value: sprint?.id ?? null,
                 onChange: (id: number | null) => setDraft({ ...draft, sprintIds: id === null ? [] : [id] }) }} />
+          )}
+          {board.estimation && (
+            <PropertyPill label="Estimate"
+              current={estimateText ?? "No estimate"}
+              value={estimateText}
+              icon={<Icon name="estimate" size={14} />}
+              menu={EstimateMenu}
+              menuProps={{ board, value: draft.estimate ?? null,
+                onChange: (estimate: number | null) => setDraft({ ...draft, estimate: estimate ?? undefined }) }} />
           )}
           <PropertyPill
             label="Milestone"

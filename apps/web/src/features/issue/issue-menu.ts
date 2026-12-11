@@ -7,7 +7,7 @@ import { actions, beginCreate } from "../../state/issue-actions";
 import { isLocalIssue, hasLocalJiraChanges } from "../../state/local-edits";
 import { ui } from "../navigation/app-navigation";
 import { toggleFavorite } from "../navigation/favorites";
-import { canHaveSubIssues, needsParent } from "@localboard/shared/issue-properties";
+import { canHaveParent, canHaveSubIssues, needsParent } from "@localboard/shared/issue-properties";
 import { epicChoices, epicLocked, epicOf, epicPatch, nestable, parentOf } from "@localboard/shared/epics";
 import { createIssueDocument } from "./issue-resources";
 import { withMoveEntry } from "./sub-issue-model";
@@ -308,7 +308,8 @@ export function issueMenuEntries(
       children: [
         // An epic is a project: its issues join it with Epic, so it is never a parent issue, nor has one.
         ...(nests && canHaveSubIssues(get(), issue) ? [{ name: "Parent of…", run: () => mark("child") }] : []),
-        ...(nests
+        // Jira takes a parent one level up, and an epic is the project here: a Task or Story has no parent issue to pick.
+        ...(canHaveParent(get(), issue)
           ? [
               {
                 name: "Sub-issue of…",

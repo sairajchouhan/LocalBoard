@@ -66,6 +66,26 @@ test("option catalogs deduplicate projects, share requests, and keep per-endpoin
   expect(paths).toContain("/rest/api/3/user/assignable/multiProjectSearch?projectKeys=EMPTY%2CWORK&maxResults=1000");
 });
 
+test("a catalog a picker opens with can be read again past the cache", async () => {
+  let reads = 0;
+  const options = createJiraOptions({
+    now: () => 1_000,
+    projectKeys: () => [],
+    jira: async (path) => {
+      if (path === "/rest/api/3/priority") return Response.json([{ id: String(++reads), name: `P${reads}` }]).json();
+      if (path.startsWith("/rest/api/3/user/assignable/")) return Response.json([]).json();
+      if (path.startsWith("/rest/api/3/label")) return Response.json({ values: [] }).json();
+      throw new Error(`Unexpected Jira read: ${path}`);
+    },
+  });
+  expect((await options()).priorities).toEqual([{ id: "1", name: "P1" }]);
+  // Cached well inside the ten minutes.
+  expect((await options()).priorities).toEqual([{ id: "1", name: "P1" }]);
+  // A picker that opened now sees the version someone added in Jira since.
+  expect((await options({ refresh: true })).priorities).toEqual([{ id: "2", name: "P2" }]);
+  expect((await options()).priorities).toEqual([{ id: "2", name: "P2" }]);
+});
+
 test("a failed expired load cannot evict the replacement, while a current failure can retry", async () => {
   const first = Promise.withResolvers<Response>(), second = Promise.withResolvers<Response>();
   let now = 0, count = 0;

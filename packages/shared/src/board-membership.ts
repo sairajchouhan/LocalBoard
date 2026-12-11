@@ -1,4 +1,4 @@
-import type { Issue } from "./issue-model";
+import type { Board, Issue } from "./issue-model";
 
 /**
  * Which boards an issue is on. In Jira an issue sits on every board whose filter holds it, so the mirror sends each issue with
@@ -15,6 +15,13 @@ export const onBoard = (issue: Pick<Issue, "boards">, board: number | undefined)
  *  being viewed. */
 export const boardFor = (issue: Pick<Issue, "boards"> | undefined, viewing: number) =>
   !issue || onBoard(issue, viewing) || !issue.boards.length ? viewing : issue.boards[0]!;
+
+/** The board that stands for the issue's space when none holds it (an epic a board's filter leaves out): the first board
+ *  whose Jira project is the issue's. Undefined when no configured board works in that project. */
+export const projectBoard = (issue: Pick<Issue, "project">, boards: readonly Board[]) => {
+  const key = issue.project?.key;
+  return key ? boards.find((b) => b.project?.key === key) : undefined;
+};
 
 /** An issue as saved by an older build, with one `board`, read as the boards that hold it. */
 export const withMembership = <T extends object>(issue: T): Omit<T, "board" | "boards"> & Pick<Issue, "boards"> => {

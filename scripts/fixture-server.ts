@@ -1955,6 +1955,15 @@ async function handle(req: Request) {
     requests.push({ method: req.method, path: path + url.search, status: 200 });
     return Response.json(issueSearchFixture(url));
   }
+  // The mirror's epic read (server/jira-epics.ts) searches the new endpoint with POST: answer it from the same issues.
+  if (path === "/rest/api/3/search/jql" && req.method === "POST") {
+    const body = (await req.json().catch(() => ({}))) as { jql?: string; maxResults?: number };
+    if (/\bissuetype IN \(/.test(body.jql ?? "")) {
+      const query = new URLSearchParams({ jql: body.jql ?? "", maxResults: String(body.maxResults ?? 50) });
+      requests.push({ method: req.method, path, status: 200 });
+      return Response.json(issueSearchFixture(new URL(`${path}?${query}`, "http://fixture")));
+    }
+  }
   if (path === "/rest/api/3/user/search" && req.method === "GET") {
     const query = url.searchParams.get("query")?.toLowerCase() ?? "";
     return Response.json(people.filter((person) => person.name.toLowerCase().includes(query)).map((person) => ({

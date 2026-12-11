@@ -2299,8 +2299,7 @@ li[data-done="true"] > .todo-content {
   #prop-priority {
     order: 1;
   }
-  #prop-assignee,
-  #prop-type {
+  #prop-assignee {
     order: 2;
   }
   #prop-due {
@@ -2324,6 +2323,10 @@ li[data-done="true"] > .todo-content {
   #prop-sprint,
   [id^="prop-sprint-"] {
     order: 8;
+  }
+  /* Jira's issue type follows the Labels and Epic rows, as in the rail's wide layout (the user's decision, 2026-12-11). */
+  #prop-type {
+    order: 9;
   }
 }
 /* RAJ-65 composer: 83px with its 0.5px border + card shadow, 15px/24px text 16px in, 24px buttons 12px apart 14px from the bottom and 18px from the right. */

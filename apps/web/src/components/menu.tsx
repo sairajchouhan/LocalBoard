@@ -49,7 +49,7 @@ import { isMac, Shortcut, type Keys } from "./keycap";
 import { NO_AUTOFILL } from "./field";
 import { menuFilter } from "../lib/fuzzy-score";
 import { safeTriangle, TRIANGLE_EXPIRY, triangleStays } from "./safe-triangle";
-import { heldKey, keyUpMark, menuKey, navigates, NO_KEYUP } from "./menu-keys";
+import { heldKey, keyUpMark, menuKey, navigates, NO_KEYUP, touchedAfter, type KeyFacts } from "./menu-keys";
 
 // The geometry lives on its own so menu-surface.tsx can share it without importing this module back.
 export { MENU, menuRoom };
@@ -436,6 +436,8 @@ type Level = {
     highlight: (key: string | null) => void;
     /** The highlight moved from `previous` to `key`. */
     moved: (key: string | null, previous: string | null) => void;
+    /** A row's checkbox was pressed: Enter means done until another key (Linear's `D`, touchedAfter). */
+    toggled: () => void;
     open: (key: string, how: Opened["how"], at?: Point) => void;
     /** The pointer over `target` at `at`: highlights the row it is on and opens that row's submenu (Linear's row mouseenter). */
     point: (target: Element, at: Point, touch: boolean) => void;
@@ -628,7 +630,8 @@ type MenuRootProps = Omit<ComponentProps<"div">, "onChange" | "defaultValue"> & 
  * - → opens the highlighted submenu row when the caret is at the end of the search.
  * - Space, with the search empty (or mid-search right after ↑/↓ on a checkbox row), opens a submenu row, toggles a checkbox row
  *   and keeps the menu open, or picks any other row.
- * - Enter picks the highlighted row; on a checkbox row it picks it and closes the menu, Shift+Enter toggles it and keeps it open.
+ * - Enter picks the highlighted row; on a checkbox row it picks it and closes the menu, Shift+Enter toggles it and keeps it open;
+ *   once a checkbox was toggled this session and no other key came since, Enter only closes the menu (Linear's preventSelection).
  * - With the search empty, a digit picks the row whose `data-number` it is.
  * - Typing ranks the rows best first (menuFilter), as Linear's B3e lists its results, and highlights the first.
  *
@@ -673,6 +676,9 @@ function MenuRoot({
     keyUp = useRef(NO_KEYUP),
     under = useRef<string | null>(null),
     preview = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // A checkbox toggled in this menu since the last key other than Space or Enter (Linear's `D`, touchedAfter): Enter then closes
+  // a multi-select picker instead of toggling the highlighted row again.
+  const touched = useRef(false);
   useEffect(() => () => clearTimeout(preview.current), []);
   // The scores of one search, filled as React Aria's Menu filters its collection and read as the list ranks what it kept.
   const ranking = useMemo(() => {
@@ -739,6 +745,9 @@ function MenuRoot({
           if (shared.current.state?.selectionManager.focusedKey === key && opened.get()?.key !== key)
             opened.set({ key, how: "preview" });
         }, PREVIEW_DELAY);
+      },
+      toggled: () => {
+        touched.current = true;
       },
       open: (key, how, at) => {
         clearTimeout(preview.current);
@@ -835,7 +844,7 @@ function MenuRoot({
           (item) => item.closest(".menu") === root.current,
         )
       : undefined;
-    const action = menuKey({
+    const facts: KeyFacts = {
       key: event.key,
       altKey: event.altKey,
       ctrlKey: event.ctrlKey,
@@ -852,7 +861,10 @@ function MenuRoot({
       afterArrow,
       hasSurface: !!surface,
       page: Math.max(1, Math.floor((list?.clientHeight ?? 0) / MENU.ITEM_HEIGHT)),
-    });
+      touched: touched.current,
+    };
+    const action = menuKey(facts);
+    touched.current = touchedAfter(facts, action, touched.current);
     if (action.type === "none") return;
     // Autocomplete would clear the highlight on an arrow it doesn't use; the caret still moves.
     if (action.type === "caret") return event.stopPropagation();
@@ -892,6 +904,11 @@ function MenuRoot({
         });
         return;
       }
+      case "done":
+        // A checkbox already toggled this session: done with this picker, its rows left as they are (Linear's preventSelection).
+        if (submenu) return submenu.back();
+        if (pageBack) return pageBack();
+        return (surface?.dismiss ?? surface?.close)?.();
       case "close":
         // Every level (Linear's closeParent): React Aria's search input stops the key before it can bubble to the surface's own Escape.
         return (surface?.dismiss ?? surface?.close)?.();
@@ -1118,6 +1135,7 @@ function ItemContent({
   submenu,
   children,
 }: ItemSlots & { submenu?: boolean; children: ReactNode }) {
+  const level = use(LevelContext);
   return (
     <>
       {checkbox !== undefined &&
@@ -1127,7 +1145,10 @@ function ItemContent({
             tabIndex={-1}
             aria-label={checkboxLabel}
             checked={checkbox}
-            onChange={onCheckboxClick}
+            onChange={() => {
+              level?.actions.toggled();
+              onCheckboxClick();
+            }}
             onClick={stop}
             onPointerDown={stop}
             onPointerUp={stop}

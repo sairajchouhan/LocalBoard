@@ -32,6 +32,8 @@ export type KeyFacts = {
   hasSurface: boolean;
   /** Rows to a page (PageUp/PageDown). */
   page: number;
+  /** Whether a checkbox was toggled since the last key other than Space or Enter (Linear's `D`): a multi-select menu's session. */
+  touched: boolean;
 };
 
 export type KeyAction =
@@ -59,6 +61,9 @@ export type KeyAction =
   | { type: "pick" }
   /** Picks a checkbox row and closes the menu. */
   | { type: "pickClose" }
+  /** Enter on a multi-select row after a toggle this session: the menu closes and the row keeps its state (Linear's
+   *  preventSelection). */
+  | { type: "done" }
   /** Closes every level (closeParent). */
   | { type: "close" }
   /** Escape outside any surface: left to whatever owns the menu, past React Aria's Autocomplete (which would only clear its search). */
@@ -135,6 +140,8 @@ export function menuKey(e: KeyFacts): KeyAction {
       return e.row ? { type: "toggle" } : { type: "swallow" };
     case "Enter":
       if (!e.row) return { type: "swallow" };
+      // A toggle already happened this session: Enter is done, closing the menu with no row acted on (J4e's preventSelection).
+      if (e.touched && !e.row.submenu && !e.shiftKey && !e.metaKey && !e.ctrlKey) return { type: "done" };
       if (!e.row.checkbox) return { type: "pick" };
       // On a multi-select row, Shift+Enter and ⌘/Ctrl+Enter toggle it and keep the menu open (J4e's preventClose).
       return e.shiftKey || e.metaKey || e.ctrlKey ? { type: "toggle" } : { type: "pickClose" };
@@ -143,3 +150,10 @@ export function menuKey(e: KeyFacts): KeyAction {
   }
   return { type: "none" };
 }
+
+/**
+ * Linear's `D` after one key, for the next one: true once a checkbox was toggled by Space or a modified Enter, and cleared by
+ * every other key, so Enter after any navigation picks again.
+ */
+export const touchedAfter = (e: Pick<KeyFacts, "key" | "row">, action: KeyAction, touched: boolean) =>
+  e.key === " " || e.key === "Enter" ? touched || (action.type === "toggle" && !!e.row?.checkbox) : false;

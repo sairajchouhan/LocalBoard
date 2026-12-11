@@ -328,15 +328,10 @@ export function applyMirrorUpdate(update: MirrorUpdate): "applied" | "stale" | "
         ...parseDisplayDefault(get().defaults[b.id]),
         scope: b.sprints ? "active" : "all",
       };
-    // This read adds only what a board the tab lacked holds, so an issue on a board it knows stays out. Leaving the cursor
-    // where it was keeps those coming: the next poll sends every change it has not passed, no reload needed (qa-board-1).
-    const missing = !stale && update.issues.some((issue) => !state.issues.has(issue.key) && !issues.has(issue.key));
-    set({
-      boards: update.boards,
-      issues,
-      preferences,
-      mirrorRevision: stale || missing ? state.mirrorRevision : update.revision,
-    });
+    // This read adds only what a board the tab lacked holds: an issue on a board it knows keeps the tab's own copy, so the
+    // read's rows are not all applied. Leaving the cursor where it was keeps the ones it kept coming: the next poll sends
+    // every change it has not passed, no reload needed (qa-board-1, v-sync-R1).
+    set({ boards: update.boards, issues, preferences });
     if (removed.has(get().board) && update.boards[0])
       mirrorEffects?.selectFallbackBoard(update.boards[0].id);
     return stale ? "stale" : "applied";

@@ -14,6 +14,7 @@ import { setInteractionModality } from "react-aria-components";
 import { isMac } from "./keycap";
 import { ariaKeyboardAfter, keyboardModeAfter, modalityAfterMove, movedPointer, type PointerMove } from "./pointer-intent";
 import {
+  captureReturn,
   clearFocus,
   closePeek,
   focusItem,
@@ -429,17 +430,19 @@ export function useFocusLayer({
   const closeLatest = useEffectEvent(close);
 
   useLayoutEffect(() => {
-    const capturedEl = returnTo?.current ?? opener;
-    const domTarget = resolveDomTarget(capturedEl);
+    const trigger = returnTo?.current ?? null;
     const current = getFocus();
-    const returnTarget = domTarget ?? (current.layers.length === 0 ? current.active : null);
+    const app = readAppState();
+    const captured = captureReturn(
+      { trigger, opener, openerTarget: resolveDomTarget(opener) },
+      { panel: app.panel, active: current.active, layered: current.layers.length > 0 },
+    );
 
     const id = pushFocusLayer({
       kind,
       element: () => ref.current,
       close: () => closeLatest(),
-      returnElement: capturedEl,
-      returnTarget,
+      ...captured,
     });
 
     return () => {

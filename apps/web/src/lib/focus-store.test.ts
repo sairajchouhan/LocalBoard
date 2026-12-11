@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { Screen } from "../features/navigation/navigation";
 import { emptyOverlay } from "@localboard/shared/saved-view-model";
 import {
+  captureReturn,
   clearFocus,
   closePeek,
   focusItem,
@@ -230,6 +231,60 @@ describe("focus-store", () => {
     syncFocusFromRoute(board, board2);
     expect(getFocus().active).toBeNull();
     expect(getFocus().panelReturn).toBeNull();
+  });
+
+  test("closing the inbox's notification leaves no row focused, so the next J starts from the top", () => {
+    syncFocusFromDom({ surface: "inbox", id: "group-1", issueKey: "TEST-1" });
+    expect(getFocus().active).toEqual({ surface: "inbox", id: "group-1", issueKey: "TEST-1" });
+
+    const pane = baseScreen({ inbox: true, panel: true, selected: "TEST-1", view: "side" });
+    const root = baseScreen({ inbox: true });
+    syncFocusFromRoute(pane, root);
+    expect(getFocus().active).toBeNull();
+    expect(getPendingFocus()).toBeNull();
+  });
+
+  test("a layer returns focus to the trigger that opened it, not to the item the page covered", () => {
+    setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    const trigger = { name: "status row" } as unknown as HTMLElement;
+    const page = { name: "main" } as unknown as HTMLElement;
+
+    // The picker sits over an open issue: its trigger is the property row, and the board card behind the page is no address.
+    const captured = captureReturn(
+      { trigger, opener: page, openerTarget: null },
+      { panel: true, active: { surface: "board", id: "TEST-2" }, layered: false },
+    );
+    expect(captured).toEqual({ returnElement: trigger, returnTarget: null, returnElementIsTrigger: true });
+
+    const picker = pushFocusLayer({ kind: "menu", element: () => null, close: () => {}, ...captured });
+    expect(popFocusLayer(picker).restore).toEqual({ kind: "element", element: trigger });
+  });
+
+  test("without a trigger, a layer still returns to the item that opened it", () => {
+    setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    const captured = captureReturn(
+      { trigger: null, opener: { name: "card" } as unknown as HTMLElement, openerTarget: { surface: "board", id: "TEST-2" } },
+      { panel: false, active: { surface: "board", id: "TEST-1" }, layered: false },
+    );
+    expect(captured.returnTarget).toEqual({ surface: "board", id: "TEST-2" });
+  });
+
+  test("a trigger inside a card returns focus to the card, as it does today", () => {
+    setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    const captured = captureReturn(
+      {
+        trigger: { name: "status badge" } as unknown as HTMLElement,
+        opener: { name: "status badge" } as unknown as HTMLElement,
+        openerTarget: { surface: "board", id: "TEST-2" },
+      },
+      { panel: false, active: null, layered: false },
+    );
+    expect(captured.returnElementIsTrigger).toBe(false);
+    const badge = pushFocusLayer({ kind: "menu", element: () => null, close: () => {}, ...captured });
+    expect(popFocusLayer(badge).restore).toEqual({ kind: "target", target: { surface: "board", id: "TEST-2" } });
   });
 
   test("pushFocusLayer / popFocusLayer supports nested handoff and visibility check on close", () => {

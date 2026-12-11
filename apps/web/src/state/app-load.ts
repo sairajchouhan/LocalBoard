@@ -37,7 +37,7 @@ import {
 import { loadHistory, savedHistory } from "./undo-history";
 import { localDataName } from "./local-data";
 import { mergeBootRemainder, resetLocalEdits, savedChanges } from "./local-edits";
-import { navigate, startNavigation, ui, refreshSavedViews } from "../features/navigation/app-navigation";
+import { navigate, startNavigation, ui, refreshSavedViews, addressScopedPreferences } from "../features/navigation/app-navigation";
 import { startDesktopShell } from "./desktop-shell";
 import { liveFavorites } from "../features/navigation/favorites";
 import { savedViewData, viewError } from "../features/views/saved-views";
@@ -140,7 +140,8 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
   scopePreferences(namespace);
   onSharedPreferencesChange((keys) => {
     if (get().namespace !== namespace) return;
-    if (keys.includes("board-display")) commit({ preferences: savedViewPreferences() }, false);
+    // The address names the board's tab, so it wins over the one another window chose (app-navigation `addressScopedPreferences`).
+    if (keys.includes("board-display")) commit({ preferences: addressScopedPreferences(savedViewPreferences()) }, false);
     if (keys.includes("board-defaults")) commit({ defaults: savedDefaults() }, false);
   });
   const [boards, savedViews, { local, start: startSaving }] = await Promise.all([

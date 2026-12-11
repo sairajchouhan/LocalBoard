@@ -147,6 +147,13 @@ const focus = (name: "focus-title" | "focus-comment" | "edit-description" | "cha
     post(name, issue.key);
   });
 const order = () => visibleOrder(get(), ME.id);
+/** With nothing selected, J/K lands on the issue the user opened last, when this view holds it: Linear restores that row's
+ *  focus on load, so the first J steps on from it instead of starting at the top card. */
+function recentInView(flat: Issue[], s: State) {
+  return recentIssues()
+    .map((key) => s.issues.get(currentKey(key)))
+    .find((issue): issue is Issue => !!issue && flat.some((card) => card.key === issue.key));
+}
 function move(direction: number, horizontal = false) {
   noteKeyStep();
   if (get().inbox && !horizontal) return moveRow(direction);
@@ -177,7 +184,7 @@ function move(direction: number, horizontal = false) {
   const col = cols.findIndex((c) => c.some((i) => i.key === activeKey)),
     row = cols[col]?.findIndex((i) => i.key === activeKey) ?? 0;
   let next: Issue | undefined;
-  if (col < 0) next = flat[0];
+  if (col < 0) next = horizontal ? flat[0] : (recentInView(flat, s) ?? flat[0]);
   else if (horizontal) {
     for (let c = col + direction; c >= 0 && c < cols.length; c += direction) {
       next =
@@ -394,6 +401,9 @@ export const shortcuts: Shortcut[] = [
           break;
         case "inbox-root":
           leaveRow();
+          // The row the mouse opened keeps DOM focus unless Escape drops it, and a focused row link draws a ring over the
+          // cleared selection (Linear leaves nothing focused). The next J starts from the top, as Linear's does.
+          clearFocusAndBlur("inbox");
           break;
         case "ui-escape":
           ui.send({ type: "escape" });
@@ -1073,7 +1083,8 @@ export const shortcuts: Shortcut[] = [
         const issue = target();
         if (!issue) return;
         startKeyboardAction("open-issue");
-        navigate({ selected: issue.key, panel: true, view: "page" });
+        // Where the list opens issues ("Open issues in"), as a click on the row does (navigation.ts `openInOf`).
+        navigate({ selected: issue.key, panel: true });
       }
     },
   },

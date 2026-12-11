@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouterState } from "@tanstack/react-router";
 
 /**
@@ -167,12 +167,35 @@ export function useAnchorHighlight(anchor: string, durationMs = HIGHLIGHT_MS) {
     if (el) revealCentred(el);
   }, [target, anchor, hash, entry, timeline]);
   useEffect(() => () => timeline.stop(), [timeline]);
+  usePressToFade(phase, timeline);
+  return phase;
+}
+
+/** Linear's press anywhere ends a highlight early. */
+function usePressToFade(phase: HighlightPhase | undefined, timeline: ReturnType<typeof highlightTimeline>) {
   useEffect(() => {
     if (phase !== "in") return;
     const press = () => timeline.press();
     document.addEventListener("mousedown", press);
     return () => document.removeEventListener("mousedown", press);
   }, [phase, timeline]);
+}
+
+/**
+ * Rings every entry a notification covers as one box, the way Linear rings the one history entry its notification is about:
+ * each row it covers holds the ring for 2 s, then fades. One timeline for the whole run, started once per reveal.
+ */
+export function useRevealRing(seq: number, covered: boolean, durationMs = ACTIVITY_HIGHLIGHT_MS) {
+  const [phase, setPhase] = useState<HighlightPhase>();
+  const [timeline] = useState(() => highlightTimeline(setPhase, realTimers, durationMs));
+  const rung = useRef(0);
+  useLayoutEffect(() => {
+    if (!covered || !seq || rung.current === seq) return;
+    rung.current = seq;
+    timeline.start();
+  }, [covered, seq, timeline]);
+  useEffect(() => () => timeline.stop(), [timeline]);
+  usePressToFade(phase, timeline);
   return phase;
 }
 

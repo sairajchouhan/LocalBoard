@@ -2437,6 +2437,22 @@ li[data-done="true"] > .todo-content {
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-radius: 8px;
 }
+/* Consecutive entries a notification covers are one box, as Linear draws its single history entry (one 8px outer radius
+   per end, its 1px ring unbroken between them): shared corners squared, and no horizontal ring edge where two rows meet. */
+[data-unread-activity="true"]:has(+ [data-unread-activity="true"]) {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+[data-unread-activity="true"] + [data-unread-activity="true"] {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+.anchor-highlight[data-highlight][data-unread-activity="true"]:has(+ .anchor-highlight[data-highlight][data-unread-activity="true"])::after {
+  border-bottom-width: 0;
+}
+.anchor-highlight[data-highlight][data-unread-activity="true"] + .anchor-highlight[data-highlight][data-unread-activity="true"]::after {
+  border-top-width: 0;
+}
 .activity-event[data-unread-activity="true"] .activity-event-icon,
 .activity-event-entry[data-unread-activity="true"] .activity-event-icon {
   background: transparent;

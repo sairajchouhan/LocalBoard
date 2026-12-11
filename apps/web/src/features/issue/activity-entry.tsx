@@ -874,16 +874,21 @@ export function ActivityPropertyRow({
   row,
   issue,
   unread,
+  reveal,
   children,
 }: {
   row: ActivityRow;
   issue: Issue;
   unread?: boolean;
+  /** Set when the notification reveal rings this row, with the whole run it covers: the row holds that ring instead of its
+   *  own (which would draw a second rounded box inside the run's one box). */
+  reveal?: { phase: HighlightPhase | undefined };
   children: ReactNode;
 }) {
   const changes = [...row.events, ...row.chain];
   const anchor = `activity-${row.id}`;
-  const highlight = useAnchorHighlight(anchor, ACTIVITY_HIGHLIGHT_MS);
+  const ownHighlight = useAnchorHighlight(reveal ? "" : anchor, ACTIVITY_HIGHLIGHT_MS);
+  const highlight = reveal ? reveal.phase : ownHighlight;
   const { hash } = useLocationAnchor();
   const targetsSubChange = !!hash && row.chain.length > 0 && changes.some((e) => hash === `activity-change-${e.id}`);
   const [open, setOpen] = useState(false);

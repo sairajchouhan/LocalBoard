@@ -36,6 +36,8 @@ import {
   useAnchorHighlight,
   useLocationAnchor,
   useNotificationReveal,
+  useRevealRing,
+  type HighlightPhase,
   type MatchableActivity,
 } from "../features/comments/anchor-highlight";
 import { ImageCommentCard } from "../features/media/image-thread";
@@ -854,11 +856,13 @@ function ActivityEventItem({
   event,
   issue,
   unread,
+  reveal,
   viewImage,
 }: {
   event: ActivityEvent;
   issue: Issue;
   unread?: boolean;
+  reveal?: { phase: HighlightPhase | undefined };
   viewImage: (mediaId: string, src: string | undefined) => void;
 }) {
   const linkAnchor = event.kind === "link" ? `activity-${event.resource.id}` : "";
@@ -886,7 +890,7 @@ function ActivityEventItem({
   if (event.kind === "property") {
     const { row } = event;
     return (
-      <ActivityPropertyRow row={row} issue={issue} unread={unread}>
+      <ActivityPropertyRow row={row} issue={issue} unread={unread} reveal={reveal}>
         <Timestamp date={row.at} id={`activity-${row.id}`} />
       </ActivityPropertyRow>
     );
@@ -896,7 +900,7 @@ function ActivityEventItem({
     <ActivityEntry
       id={`activity-${resource.id}`}
       data-activity="link"
-      highlight={linkHighlight}
+      highlight={reveal ? reveal.phase : linkHighlight}
       unread={unread}
       icon={<Avatar user={ME} size={14} />}
       time={<Timestamp date={resource.created} id={`activity-${resource.id}`} />}
@@ -1028,6 +1032,10 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
         : null,
     [notificationReveal, matchableEvents],
   );
+  // A notification covering several entries holds one ring over all of them, as Linear rings the one history entry it is
+  // about. The rows' own rings stay off then, so none draws a second rounded box inside the run's.
+  const covering = (unreadActivityIds?.size ?? 0) > 1;
+  const revealRing = useRevealRing(notificationReveal?.seq ?? 0, covering);
   const items: ActivityItem[] = creation
     ? [
         {
@@ -1061,6 +1069,7 @@ function Activity({ issue, f }: { issue: Issue; f: FullFields | undefined }) {
               event={event}
               issue={issue}
               unread={unreadActivityIds?.has(event.id)}
+              reveal={covering && unreadActivityIds?.has(event.id) ? { phase: revealRing } : undefined}
               viewImage={viewImage}
             />
           ),

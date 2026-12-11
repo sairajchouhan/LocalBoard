@@ -1416,31 +1416,61 @@ test("view settings: clear on a saved view keeps its base filter", async () => {
   expect(effectiveSettings(1).filters.children.map((c) => c.id)).toEqual(["saved"]);
 });
 
-test("qa-list-2: a saved view's own filters are chips in its filter bar, and its × removes them from the view", async () => {
+test("a saved view's own rules are not chips in the page's filter bar", async () => {
   const { get, set } = await import("./store");
   const { openSavedView } = await import("../features/navigation/app-navigation");
-  const { filterBarChips, setRule, updateViewRule } = await import("../features/views/view-settings");
-  const view = await viewFixture({ id: "chips" });
+  const { effectiveViewSettings } = await import("./store");
+  const { filterBarFilters, filterBarChips, setRule } = await import("../features/views/view-settings");
+  const view = await viewFixture({ id: "bar" });
   set({ savedViews: [view] });
   openSavedView(view);
-  const bar = () =>
-    filterBarChips(
-      get().savedViews.find((v) => v.id === get().activeViewId)?.filters ?? null,
-      get().overlayFilters,
-    ).map(({ rule, page }) => [rule.id, page]);
-  // The list is narrowed by the view's own filter, so the bar names it.
-  expect(bar()).toEqual([["saved", false]]);
+  // The list still narrows by the view's rule, the way Linear's view does...
+  expect(effectiveViewSettings(get(), 1).filters.children.map((c) => c.id)).toEqual(["saved"]);
+  const chips = () => filterBarChips(filterBarFilters(get(), 1)).map((c) => c.id);
+  // ...but Linear draws that rule only in the view's editor, under its card: the view at rest has no filter bar.
+  expect(chips()).toEqual([]);
+  // The bar holds the page's own temporary filter, and only it.
   setRule(1, { id: "temp", field: "labels", op: "is", values: ["qa-list"] });
-  expect(bar()).toEqual([
-    ["saved", false],
-    ["temp", true],
-  ]);
-  await withFetch((_url, init) => ({ ...JSON.parse(String(init?.body)), id: view.id }), async () => {
-    await updateViewRule(1, "saved", null);
-  });
-  expect(get().savedViews[0]!.filters.children).toHaveLength(0);
-  // The page's own chip stays the page's: removing a view chip never drops a temporary filter.
-  expect(get().overlayFilters.children.map((c) => c.id)).toEqual(["temp"]);
+  expect(chips()).toEqual(["temp"]);
+  expect(get().savedViews[0]!.filters).toEqual(view.filters);
+});
+
+test("a view's editor bar holds the draft's rules and leaves the saved view alone", async () => {
+  const { get, set } = await import("./store");
+  const { beginViewEditor, discardViewEditor, openSavedView } = await import("../features/navigation/app-navigation");
+  const { editViewDraft } = await import("../features/views/saved-views");
+  const { filterBarFilters, filterBarChips, setRule } = await import("../features/views/view-settings");
+  const view = await viewFixture({ id: "editor-bar" });
+  set({ savedViews: [view] });
+  openSavedView(view);
+  beginViewEditor(editViewDraft(view.id));
+  const chips = () => filterBarChips(filterBarFilters(get(), 1)).map((c) => c.id);
+  expect(chips()).toEqual(["saved"]);
+  setRule(1, { id: "draft", field: "labels", op: "is", values: ["qa-list"] });
+  expect(chips()).toEqual(["saved", "draft"]);
+  expect(get().savedViews[0]!.filters).toEqual(view.filters);
+  discardViewEditor();
+});
+
+test("the toolbar counts the page's temporary filters, not a saved view's rules", async () => {
+  const { get, set } = await import("./store");
+  const { beginViewEditor, discardViewEditor, openSavedView, setOverlay } = await import(
+    "../features/navigation/app-navigation"
+  );
+  const { editViewDraft } = await import("../features/views/saved-views");
+  const { filterBarCount, setRule } = await import("../features/views/view-settings");
+  const view = await viewFixture({ id: "count-bar" });
+  set({ savedViews: [view] });
+  openSavedView(view);
+  // Linear's view at rest says "Add filter" though its rule narrows the list.
+  expect(filterBarCount(get(), 1)).toBe(0);
+  setRule(1, { id: "temp", field: "labels", op: "is", values: ["qa-list"] });
+  expect(filterBarCount(get(), 1)).toBe(1);
+  setOverlay({ id: "overlay", join: "and", children: [] });
+  // The editor's chips are the view's own draft, which its toolbar does not count either.
+  beginViewEditor(editViewDraft(view.id));
+  expect(filterBarCount(get(), 1)).toBe(0);
+  discardViewEditor();
 });
 
 test("qa-list-5: a filter menu counts among the saved view's own filters too", async () => {

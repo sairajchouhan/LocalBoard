@@ -9,7 +9,6 @@ import { statuses } from "@localboard/shared/board-catalog";
 import { priorityLabel, priorityRank } from "@localboard/shared/priority";
 import { epicOf, isEpic, lookupIn, parentOf } from "@localboard/shared/epics";
 import { FilterIcon } from "./filter-icons";
-import { chipTarget } from "./chip-target";
 import { hue, PriorityIcon, StatusIcon, TypeDot } from "../../components/icons";
 import { Menu } from "../../components/menu";
 import { LIMIT_HEIGHT } from "../../components/menu-geometry";
@@ -20,7 +19,7 @@ import { Button } from "../../components/button";
 import { TextInput } from "../../components/field";
 import { Text } from "../../components/text";
 import { useActiveView, useOverlayFilters } from "../views/saved-views";
-import { countSettings, setRule, setViewRule, updateRule, updateViewRule, useViewSettings } from "../views/view-settings";
+import { countSettings, setRule, updateRule, useViewSettings } from "../views/view-settings";
 import { ME, timed, useStore } from "../../state/store";
 import { ui } from "../navigation/app-navigation";
 import {
@@ -229,24 +228,18 @@ export const choiceLabels = (field: Field, board: Board, issuesMap: Map<string, 
 /**
  * The board's issues under every filter except this field's own, its rule and the edits Linear's menu makes.
  * `editingId` edits a chip's rule: unchecking its last value keeps the empty rule, and the chip removes it when its menu closes.
- * The rule's home decides what a pick edits, so the chip's value list (which mounts with no target) changes the saved view's
- * own rule rather than adding a second, temporary one beside it (chipTarget).
+ * A chip's rule is the page's temporary one (a saved view's rules are edited in its editor), so a pick writes the page.
  */
 export function useFieldFilter(field: Field, board: Board, editingId?: string) {
   const [newRuleId] = useState(newId);
   const ruleId = editingId ?? newRuleId;
   const prefs = useViewSettings(board.id);
-  const view = useActiveView();
-  const own = chipTarget(ruleId, view && view.board === board.id ? view : null, board.id) === "view" && view
-    ? view.filters
-    : null;
   const issues = useFilteredIssues(board, ruleId);
-  const rule = (own ?? prefs.filters).children.find(
+  const rule = prefs.filters.children.find(
     (c): c is Rule => !("children" in c) && c.id === ruleId,
   );
   function apply(values: string[], operator = rule?.op ?? "is") {
-    if (own) setViewRule(board.id, { id: ruleId, field, op: operator, values });
-    else setRule(board.id, { id: ruleId, field, op: operator, values });
+    setRule(board.id, { id: ruleId, field, op: operator, values });
   }
   // Picking a value leaves "is empty" for "is".
   const valueOp = () => (rule && !["empty", "notEmpty"].includes(rule.op) ? rule.op : "is");
@@ -261,10 +254,8 @@ export function useFieldFilter(field: Field, board: Board, editingId?: string) {
     }
     const vals = rule?.values ?? [];
     const next = vals.includes(v) ? vals.filter((x) => x !== v) : [...vals, v];
-    if (!next.length && rule && !editingId) {
-      if (own) updateViewRule(board.id, rule.id, null);
-      else updateRule(board.id, rule.id, null);
-    } else timed("filter", () => apply(next, valueOp()));
+    if (!next.length && rule && !editingId) updateRule(board.id, rule.id, null);
+    else timed("filter", () => apply(next, valueOp()));
     return false;
   };
   return { issues, rule, apply, select };

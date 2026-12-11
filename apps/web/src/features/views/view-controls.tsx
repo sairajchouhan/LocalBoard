@@ -4,7 +4,7 @@ import { type Issue, type Board } from "@localboard/shared/issue-model";
 import { showNotification } from "../../state/app-notifications";
 import { useActiveView, useOverlayFilters } from "./saved-views";
 import { saveOverlayToView, ui } from "../navigation/app-navigation";
-import { clearFilters, filterBarChips, resetDisplay, setDisplay, updateRule, updateViewRule, useBoardHasEstimates, useFilterBarCount, useViewSettings, saveDefault, resetSavedView } from "./view-settings";
+import { filterBarFilters, clearFilters, filterBarChips, resetDisplay, setDisplay, updateRule, useBoardHasEstimates, useFilterBarCount, useViewSettings, saveDefault, resetSavedView } from "./view-settings";
 import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-view-model";
 import { viewShortcutId } from "./view-shortcut";
 import { createToolbarView } from "./view-toolbar-actions";
@@ -522,34 +522,27 @@ export function ViewFilterChips({ filters, board }: { filters: FilterGroup; boar
 }
 
 export function ViewFilterBar({ board }: { board: Board }) {
-  const { filters } = useViewSettings(board.id);
+  // The page's temporary filters: the view draft's while the view is edited, never a saved view's own rules (Linear draws those
+  // only in the editor, under the view card, and a view at rest has no bar).
+  const filters = useStore((s) => filterBarFilters(s, board.id));
+  const chips = filterBarChips(filters);
   // Inside the view editor these chips are the definition being edited; the editor owns Cancel/Save.
   const editing = useStore((s) => !!s.editorDraft);
-  // A saved view's own filters lead the bar, as Linear's do: they narrow the list, so they are chips the list can be cleared by.
-  const view = useActiveView();
-  const own = view && !editing ? view.filters : null;
   const [edit, setEdit] = useState<{
     rule: Rule;
     segment: "operator" | "value";
     anchor: HTMLElement;
     openedBy: OpenedBy;
-    page: boolean;
   } | null>(null);
   const rule = edit
-    ? (edit.page ? filters : own ?? filters).children.find(
-        (c): c is Rule => !("children" in c) && c.id === edit.rule.id,
-      )
+    ? filters.children.find((c): c is Rule => !("children" in c) && c.id === edit.rule.id)
     : undefined;
-  const patch = (r: Rule, change: Partial<Rule>) =>
-    edit?.page ? updateRule(board.id, r.id, change) : updateViewRule(board.id, r.id, change);
-  const remove = (ruleId: string, page: boolean) =>
-    page ? updateRule(board.id, ruleId, null) : updateViewRule(board.id, ruleId, null);
+  const patch = (r: Rule, change: Partial<Rule>) => updateRule(board.id, r.id, change);
+  const remove = (ruleId: string) => updateRule(board.id, ruleId, null);
   const close = () => {
-    if (rule && !rule.values.length && !["empty", "notEmpty"].includes(rule.op) && edit)
-      remove(rule.id, edit.page);
+    if (rule && !rule.values.length && !["empty", "notEmpty"].includes(rule.op)) remove(rule.id);
     setEdit(null);
   };
-  const chips = filterBarChips(own, filters).filter(({ rule: c }) => !("children" in c) || filterCount(c));
   if (!chips.length) return null;
   // Dates, numbers and text edit through PropertyFilter's operator form rather than a value list.
   const form =
@@ -594,13 +587,13 @@ export function ViewFilterBar({ board }: { board: Board }) {
         </MenuSurface>
       )}
       <FilterBar.Blocks>
-      {(own?.join === "or" || filters.join === "or") && chips.length > 1 && (
+      {filters.join === "or" && chips.length > 1 && (
         <Button variant="muted" size="small" onClick={() => ui.send({ type: "toolbar.open", toolbar: "advanced" })}>
           Any of
         </Button>
       )}
-      {chips.map(({ rule: c, page }) => {
-        const drop = () => remove(c.id, page);
+      {chips.map((c) => {
+        const drop = () => remove(c.id);
         if ("children" in c)
           return (
             <FilterBlock key={c.id} onRemove={drop}>
@@ -616,7 +609,7 @@ export function ViewFilterBar({ board }: { board: Board }) {
             rule={c}
             board={board}
             open={edit?.rule.id === c.id ? edit.segment : null}
-            onEdit={(segment, anchor, openedBy) => setEdit({ rule: c, segment, anchor, openedBy, page })}
+            onEdit={(segment, anchor, openedBy) => setEdit({ rule: c, segment, anchor, openedBy })}
             remove={drop}
           />
         );
@@ -633,8 +626,8 @@ export function ViewFilterBar({ board }: { board: Board }) {
         <Icon name="plus" />
       </AddFilterButton>
       </FilterBar.Blocks>
-      {/* Linear's Clear and Save belong to the page's temporary filters only; a view's own chips carry their own ×. */}
-      {!editing && filters.children.length > 0 && <FilterSaveActions board={board} />}
+      {/* Linear's Clear and Save belong to the page's temporary filters only; the view editor's bar has neither. */}
+      {!editing && <FilterSaveActions board={board} />}
     </FilterBar>
   );
 }

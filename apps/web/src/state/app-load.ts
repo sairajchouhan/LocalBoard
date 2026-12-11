@@ -70,7 +70,9 @@ import { onSharedPreferencesChange, refreshSharedPreferences } from "./shared-pr
  *  Retry and backoff pick the app up as soon as the server answers. */
 export const BOOT_READ_MS = 15_000;
 
-const app = createActor(appMachine.provide({ actors: { load: fromPromise(() => loadApplication()) } }), {
+/** The app's boot read, with the deadline each of its reads carries. Its own actor runs the same one (app-load.test.ts). */
+export const loadApp = fromPromise(({ input }: { input?: { deadline?: number } }) => loadApplication(input?.deadline));
+const app = createActor(appMachine.provide({ actors: { load: loadApp } }), {
   inspect: inspector("app"),
 }).start();
 app.subscribe(({ context }) => {

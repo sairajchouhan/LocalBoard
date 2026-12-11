@@ -15,6 +15,7 @@ import {
   groupVisibility,
   drawnGroups,
   hasEstimates,
+  issueSprint,
   moveGroup,
   orderGroups,
   storedGroupOrder,
@@ -768,4 +769,43 @@ test("a new view's cards show Created by default, as Linear's team board cards d
   expect(defaultDisplay().properties).toContain("created");
   // Still off unless asked for: the badge is Linear's plain Created row, not a hidden extra.
   expect(defaultDisplay().properties).not.toContain("creator");
+});
+
+// The user's decision (2026-12-11), measured against live Linear's list defaults (2026-12-11): ID, Status, Assignee, Priority,
+// Project, Due date, Cycle, Labels, Created, Pull requests. Jira's Issue type stays, right after ID ("it's important"); Jira's
+// Epic is Linear's Project and Jira's Sprint is Linear's Cycle; pull requests are off. A saved preference or saved view keeps
+// whatever the user stored: only the defaults move.
+test("a new list shows the decided columns in the decided order", () => {
+  expect(defaultDisplay().properties).toEqual([
+    "id",
+    "type",
+    "status",
+    "assignee",
+    "priority",
+    "labels",
+    "project",
+    "due",
+    "sprint",
+    "created",
+  ]);
+  // Updated is no longer a default column; Created is the last one.
+  expect(defaultDisplay().properties).not.toContain("updated");
+  expect(defaultPreferences().display.properties).toEqual(defaultDisplay().properties);
+  // A stored set is the user's, not the defaults: nothing is added or reordered.
+  const saved = parsePreferences({ display: { properties: ["updated", "id"] } });
+  expect(saved.display.properties).toEqual(["updated", "id"]);
+  expect(parseDisplayDefault({ properties: ["id", "type"] }).display.properties).toEqual(["id", "type"]);
+});
+
+test("the Sprint column exists only on a board that has sprints: a Kanban board hides it", () => {
+  // Sprint is Linear's Cycle and the user's last-but-one default column.
+  expect(defaultDisplay().properties).toContain("sprint");
+  const sprint = { id: 7, originBoardId: 1, name: "Sprint 1", state: "active" as const };
+  const inSprint = issue("A-2", { sprintIds: [7] });
+  // A sprint board draws the issue's open sprint as its Cycle badge.
+  expect(issueSprint(inSprint, [sprint])?.name).toBe("Sprint 1");
+  // A Kanban board has no sprints (`board` is one), so the badge has nothing to draw whatever the display asks for.
+  expect(issueSprint(inSprint, board.sprints)).toBeUndefined();
+  // A closed sprint is history, not the cycle badge.
+  expect(issueSprint(inSprint, [{ ...sprint, state: "closed" }])).toBeUndefined();
 });

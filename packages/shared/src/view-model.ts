@@ -399,9 +399,12 @@ export const defaultDisplay = (): Display => ({
   subIssues: true,
   emptyGroups: false,
   nested: "matching",
-  properties: ["id", "status", "assignee", "priority", "type", "labels", "created", "updated"],
+  // The user's default columns, in order (2026-12-11): ID, Type, Status, Assignee, Priority, Labels, Epic, Due date, Sprint,
+  // Created. Jira's Issue type stays, right after ID. Sprint is Linear's Cycle, shown only on a board that has sprints.
+  properties: ["id", "type", "status", "assignee", "priority", "labels", "project", "due", "sprint", "created"],
   openIn: "side",
 });
+
 export const defaultPreferences = (): Preferences => ({
   display: defaultDisplay(),
   filters: { id: "root", join: "and", children: [] },

@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { Button } from "../../components/button";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Button, IconButton } from "../../components/button";
 import { Icon } from "../../components/icons";
 import { Select } from "../../components/select";
 import { Switch } from "../../components/switch";
@@ -37,6 +37,13 @@ import { ui } from "./app-navigation";
 import "./preferences.css";
 
 export type SettingsSection = "preferences" | "connection" | "github" | "about";
+/** The rail's entries, in Linear's order: the section's id, its label and its icon. */
+const SECTIONS: [SettingsSection, string, "display" | "link" | "branch" | "help"][] = [
+  ["preferences", "Preferences", "display"],
+  ["connection", "Jira connection", "link"],
+  ["github", "GitHub", "branch"],
+  ["about", "About", "help"],
+];
 
 let pendingSection: SettingsSection = "preferences";
 
@@ -488,6 +495,8 @@ function GitHubPage() {
  */
 export function Preferences() {
   const [section, setSection] = useState<SettingsSection>(() => pendingSection);
+  // Linear's compact width (768–880px) keeps the navigation rail off-canvas behind the header's Menu button.
+  const [navOpen, setNavOpen] = useState(false);
   useEffect(() => {
     pendingSection = "preferences";
   }, []);
@@ -544,7 +553,10 @@ export function Preferences() {
     return (
       <button
         type="button"
-        onClick={() => setSection(id)}
+        onClick={() => {
+          setSection(id);
+          setNavOpen(false);
+        }}
         aria-current={active ? "page" : undefined}
         className="settings-nav-item"
       >
@@ -563,7 +575,18 @@ export function Preferences() {
       aria-label="Preferences"
       className="settings-shell fixed inset-0 z-40 flex bg-app text-fg"
     >
-      <aside className="settings-sidebar flex w-[244px] shrink-0 flex-col">
+      {navOpen && (
+        <button
+          aria-label="Close settings menu"
+          tabIndex={-1}
+          className="settings-nav-backdrop"
+          onClick={() => setNavOpen(false)}
+        />
+      )}
+      <aside
+        className="settings-sidebar flex w-[244px] shrink-0 flex-col"
+        data-nav-open={navOpen || undefined}
+      >
         <div className="settings-back-row">
           <button
             type="button"
@@ -579,14 +602,22 @@ export function Preferences() {
 
         <nav aria-label="Settings navigation" className="settings-nav">
           <div className="settings-nav-heading">Personal</div>
-          {navItem("preferences", "Preferences", "display")}
-          {navItem("connection", "Jira connection", "link")}
-          {navItem("github", "GitHub", "branch")}
-          {navItem("about", "About", "help")}
+          {SECTIONS.map(([id, label, icon]) => (
+            <Fragment key={id}>{navItem(id, label, icon)}</Fragment>
+          ))}
         </nav>
       </aside>
 
       <main className="settings-main min-w-0 flex-1 overflow-y-auto bg-panel">
+        {/* Linear's compact settings header: its Menu button opens the rail the two-pane layout docks (live at 800: 44px tall). */}
+        <div className="settings-compact-header">
+          <IconButton label="Settings menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+            <Icon name="side" />
+          </IconButton>
+          <span className="settings-compact-title">
+            {SECTIONS.find(([id]) => id === section)?.[1]}
+          </span>
+        </div>
         <div className="settings-content">
           {section === "preferences" ? (
             <div className="settings-sections">

@@ -92,6 +92,16 @@ export function anchoredPlacement({
   return { below: true, top: Math.max(edge, windowHeight - shown - edge), maxHeight };
 }
 
+/**
+ * Linear's Add filter panel: 192 wide with its right edge 11px inside the window, wherever its button sits (live: right edge
+ * 1589, 1429, 1089 and 789 at 1600, 1440, 1100 and 800).
+ */
+export const ADD_FILTER = { WIDTH: 192, EDGE: 11 } as const;
+
+/** Where the Add filter panel's left edge sits in a window `windowWidth` wide. */
+export const addFilterLeft = (windowWidth: number): number =>
+  windowWidth - ADD_FILTER.EDGE - ADD_FILTER.WIDTH;
+
 /** A submenu's room across: Linear's x3e keeps it 12px inside the window's sides (`rT`) and 10px inside its top and bottom (`nT`). */
 const SIDE_EDGE = 12,
   END_EDGE = 10;

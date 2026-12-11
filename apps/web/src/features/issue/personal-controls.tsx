@@ -19,6 +19,7 @@ import { ConfirmDialog, Dialog, DIALOG } from "../../components/dialog";
 import { TextInput, NO_AUTOFILL } from "../../components/field";
 import { Button, IconButton } from "../../components/button";
 import { createSubIssue, issueMenuEntries, type IssueMenuDialog } from "./issue-menu";
+import { anchorsField, type PropertyFocus } from "./picker-anchor";
 import { statusOf } from "./sub-issue-model";
 import { attachmentSplit } from "./issue-attachments";
 import { parentInProject, switchBoard } from "./composer-draft";
@@ -446,10 +447,12 @@ export function CreateIssue() {
             onClick={() => setExpanded(!expanded)}
             variant="borderless"
             size="medium"
+            // Linear's fast-create header controls are 32px square (`Hr`): 12px padding + 32 = the 56px header.
+            className="size-8"
           >
             <Icon name="expand" />
           </IconButton>
-          <Dialog.Close />
+          <Dialog.Close className="size-8" />
           </div>
         </div>
         {/* Linear's body (`$.body`, 0 6px) around the issue editor (`$.issueEditor`, 0 12px): title and description 18px in. */}
@@ -747,9 +750,16 @@ function propertyButton(field: IssueField, key: string): HTMLElement | null {
   if (!s.panel || s.document || s.selected !== key) return null;
   const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const button =
-    (field === "labels" && focused?.closest("[data-properties]") ? focused : null) ??
+    (focused && anchorsField(field, focusOf(focused)) ? focused : null) ??
     document.getElementById(`prop-${field}`);
   return button?.getClientRects().length ? button : null;
+}
+/** What a focused element is to the properties: a label chip, or the field whose `prop-<field>` row it is. */
+function focusOf(element: HTMLElement): PropertyFocus {
+  return {
+    labelChip: !!element.closest("[data-label-chip]"),
+    row: element.id.startsWith("prop-") ? element.id.slice("prop-".length) : null,
+  };
 }
 /** Route before mounting the adapter so only the selected field subscribes. Beside `anchor` (a property button that opened it) or
  *  the open issue's property button; otherwise Linear's command menu on the issue (ISSUE-11). */

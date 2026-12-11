@@ -28,9 +28,10 @@
   .ui-modal-box {
     outline: none;
   }
-  /* `top`: 12vh down, centred, at most 80vh tall and 12px inside the window's sides. */
+  /* Linear's DialogPresenter top padding is 13% of the window (`uo.show`: 117px at 900, 104px at 800, live); `top` sits the
+     box there, centred, at most 80vh tall and 12px inside the window's sides. */
   [data-placement="top"] > .ui-modal {
-    padding: 12vh 12px 0;
+    padding: 13vh 12px 0;
   }
   [data-placement="top"] .ui-modal-box {
     flex: none;

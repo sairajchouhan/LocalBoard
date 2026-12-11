@@ -22,7 +22,8 @@ CONSTANTS
   BUG_RESTORE_STALE_HIDDEN,   \* TRUE: popFocusLayer / panel close restores hidden item without visibility check
   BUG_RESTORE_CLOBBERS_ACTION, \* TRUE: useFocusLayer cleanup ignores focusRevision change and overwrites action focus
   BUG_STALE_HOVER_ON_FILTER, \* TRUE: setSurfaceOrder keeps hover on a filtered-out card
-  BUG_MOVED_ACTION_STALE_VISIBLE \* TRUE: final layer close keeps an action's filtered-out focus destination
+  BUG_MOVED_ACTION_STALE_VISIBLE, \* TRUE: final layer close keeps an action's filtered-out focus destination
+  BUG_PICKER_TRIGGER_STALE    \* TRUE: a picker opened after another closed beside that one's button, not its own field's
 
 ITEMS == {"I1", "I2"}
 NONE == "none"
@@ -37,9 +38,10 @@ VARIABLES
   peek,           \* NONE | "I1" | "I2" (focusState.peek)
   panelReturn,    \* NONE | "I1" | "I2" (focusState.panelReturn)
   pending,        \* NONE | "I1" | "I2" (pendingFocus waiting for microtask flushPendingFocus)
-  domFocus,       \* "body" | "I1" | "I2" | "layer1" | "layer2" | "panel"
+  domFocus,       \* "body" | "I1" | "I2" | "layer1" | "layer2" | "panel" | "P" | "L" (the property buttons)
   visible,        \* {"I1", "I2"} | {"I2"} (items currently visible on board surface)
-  layers,         \* Seq of [id: {1, 2}, ret: {NONE} \cup ITEMS, moved: BOOLEAN], length 0..2
+  layers,         \* Seq of [id: {1, 2}, ret: {NONE} \cup ITEMS, moved: BOOLEAN,
+                  \*   field: NONE | "P" | "L" (the property a picker edits), trig: NONE | "P" | "L" (its button)], length 0..2
   badIsolation,   \* TRUE if an overlay isolation guarantee was violated
   badTarget,      \* TRUE if resolveIssueKey returned an inaccurate target
   badRestore      \* TRUE if focus restoration failed or clobbered an action target
@@ -286,7 +288,7 @@ PushLayer1 ==
   /\ route = "board1"
   /\ Len(layers) = 0
   /\ LET ret == IF panel = "none" THEN active ELSE NONE
-         entry == [id |-> 1, ret |-> ret, moved |-> FALSE]
+         entry == [id |-> 1, ret |-> ret, moved |-> FALSE, field |-> NONE, trig |-> NONE]
      IN
      /\ layers' = << entry >>
      /\ peek' = NONE
@@ -299,7 +301,7 @@ PushLayer2 ==
   /\ route = "board1"
   /\ Len(layers) = 1
   /\ layers[1].id = 1
-  /\ LET entry == [id |-> 2, ret |-> NONE, moved |-> FALSE]
+  /\ LET entry == [id |-> 2, ret |-> NONE, moved |-> FALSE, field |-> NONE, trig |-> NONE]
      IN
      /\ layers' = Append(layers, entry)
      /\ peek' = NONE
@@ -331,9 +333,27 @@ PopLayer1Handoff ==
        \* Broken: drops layer 1's returnTarget instead of handing it to child layer 2.
        layers' = << layers[2] >>
      ELSE
-       layers' = << [layers[2] EXCEPT !.ret = layers[1].ret, !.moved = layers[1].moved] >>
+       \* The child keeps layer 1's return address, a picker's button included (popFocusLayer hands returnElement on).
+       layers' = << [layers[2] EXCEPT !.ret = layers[1].ret, !.moved = layers[1].moved,
+                                       !.field = layers[1].field, !.trig = layers[1].trig] >>
   /\ UNCHANGED <<route, panel, panelIssue, active, hovered, modality, peek, panelReturn,
                  pending, domFocus, visible, badIsolation, badTarget, badRestore>>
+
+\* A property picker (P: the Priority row, L: the Labels row) opens beside the field's own button. Its Escape hands focus back
+\* to that button, whatever held focus before it opened: the row a picker edits, never the row the last picker returned to.
+PushPicker(f) ==
+  /\ f \in {"P", "L"}
+  /\ route = "board1"
+  /\ Len(layers) = 0
+  /\ panel = "none"
+  /\ LET entry == [id |-> 1, ret |-> NONE, moved |-> FALSE, field |-> f,
+                   trig |-> IF BUG_PICKER_TRIGGER_STALE /\ domFocus \in {"P", "L"} THEN domFocus ELSE f]
+     IN
+     /\ layers' = << entry >>
+     /\ peek' = NONE
+     /\ domFocus' = "layer1"
+  /\ UNCHANGED <<route, panel, panelIssue, active, hovered, modality, panelReturn,
+                 pending, visible, badIsolation, badTarget, badRestore>>
 
 \* Close topmost layer (index = Len(layers)), executing popFocusLayer + useFocusLayer cleanup.
 PopTopLayer ==
@@ -356,6 +376,16 @@ PopTopLayer ==
              ELSE
                UNCHANGED <<active, pending>>
           /\ UNCHANGED badRestore
+        ELSE IF top.trig # NONE THEN
+          \* A property picker: focus returns to the button it opened beside, which must be its own field's row (F5: it
+          \* returned to the row of the picker that had closed before it). A board item filtered out while it was open loses
+          \* the ring rather than stranding it.
+          /\ domFocus' = top.trig
+          /\ badRestore' = (badRestore \/ top.trig # top.field)
+          /\ IF active # NONE /\ active \notin visible
+               THEN /\ active' = NONE
+                    /\ pending' = NONE
+               ELSE UNCHANGED <<active, pending>>
         ELSE IF top.ret # NONE THEN
           \* Stack empty and we have a captured logical returnTarget.
           IF top.moved /\ BUG_RESTORE_CLOBBERS_ACTION THEN
@@ -457,6 +487,7 @@ Next ==
   \/ SwitchRoute
   \/ PushLayer1
   \/ PushLayer2
+  \/ \E f \in {"P", "L"} : PushPicker(f)
   \/ \E k \in ITEMS : LayerActionMovesFocus(k)
   \/ PopLayer1Handoff
   \/ PopTopLayer

@@ -494,10 +494,13 @@ body.loaded #loading {
 .filter-menu.filter-sub {
   box-shadow: var(--shadow-high);
 }
-/* Linear's Add filter panel is 191.5 wide, its search field 132.6 (live), narrower than a property picker's: the shared
-   menu input is 148 there, which made the panel 207. */
-.filter-menu .menu-input input {
-  min-width: 132px;
+/* Linear's Add filter panel is 192 wide with a 133 search field (live, 1440 and 800); the shared menu input's 148 intrinsic
+   width and its 148px min-width made it 206.5. Only the panel's own search is narrower: its submenus (filter-sub) keep the
+   shared width. */
+.filter-menu:not(.filter-sub) .menu-input input {
+  width: 133px;
+  min-width: 133px;
+  flex: none;
 }
 
 /* Menu (apps/web/src/components/menu.tsx): Linear's IB, startup-root.CnUSfl4j.js (Vw, fT, aT, pT, O6e, Qw) and style-kMXsq6uH.css. The values are MENU's.
@@ -1604,14 +1607,16 @@ li[data-done="true"] > .todo-content {
   flex: 0 0 48px;
   height: 28px;
 }
-/* Linear's tooltip (RAJ-52 property hover, live Linear: 11px/16.5, 28px box): menu surface, 5px 8px, 11px/450, bordered key caps. React Aria's Tooltip places it. */
+/* Linear's tooltip (RAJ-52 property hover, live Linear: 11px/16.5, 28px box): menu surface, 4.5px 6px, 11px/450, bordered key
+   caps. Live boxes are 4px narrower and 1px shorter than 5px 8px made ours (164.4×28.1 vs 168.4×29.1 for the same text and
+   caps). React Aria's Tooltip places it. */
 .app-tooltip {
   display: flex;
   align-items: center;
   gap: 8px;
   width: max-content;
   max-width: min(320px, calc(100vw - 16px));
-  padding: 5px 8px;
+  padding: 4.5px 6px;
   border: 1px solid var(--menu-line);
   border-radius: 8px;
   background: var(--menu);
@@ -2259,6 +2264,12 @@ li[data-done="true"] > .todo-content {
     flex-wrap: wrap;
     gap: 6px;
     max-width: none;
+  }
+  /* Linear's narrow property pills are 24px with 8px after the label (live at 800: 24 high, padding 0 8px 0 6px; the wide
+     layout's are 28 with 10px). */
+  .issue-detail-properties .ui-property-trigger {
+    height: 24px;
+    padding-right: 8px;
   }
   .issue-detail-properties section {
     display: contents;
@@ -3783,6 +3794,30 @@ pre.code-block .cb-ex-col button {
     display: none;
   }
 }
+/* Linear's compact desktop width (768–880px): the frame goes, and the collapsed sidebar takes no layout width, so the page's
+   list and header span the window (live: main x0 w800, its rows x0 w800 with the band inset 8 by its own ::before). */
+@media (min-width: 768px) and (max-width: 880px) {
+  main[data-frame] {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .sidebar-slot[data-collapsed] {
+    width: 0;
+  }
+}
+/* Linear's inbox keeps its 400px list beside the pane on a wide window; at 880px and below the list fills the window and the
+   pane is not drawn at all (live: the list row is w800 at x0, with no "No notification selected"). */
+@media (max-width: 880px) {
+  .inbox-pane {
+    width: 100%;
+    border-right-width: 0;
+  }
+  .inbox-empty {
+    display: none;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .sidebar-slot,
   .sidebar-panel {
@@ -4020,10 +4055,11 @@ body:has(.sidebar-panel .ui-sortable[data-dragging]) {
   flex-direction: column;
   margin-top: 8px;
 }
-/* Linear turns an active row's label labelTitle but leaves its icon labelMuted (live: the active Inbox row's icon is
-   lch(60.621 1.2 272) while the label is lch(100 0 272)). A status or avatar in a wrapper keeps its own colours. */
+/* Linear keeps an active row's icon as bright as its label: live, the Inbox row's svg is color/fill lch(100 0 272) on the
+   row's own fill, exactly its label's colour (the earlier muted reading measured the icon under an inactive sibling). A
+   status or avatar in a wrapper keeps its own colours. */
 [aria-label="Main navigation"] [aria-current="page"] > svg:first-child {
-  color: var(--sidebar-label);
+  color: var(--sidebar-title);
 }
 .sidebar-section-header {
   display: flex;

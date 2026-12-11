@@ -138,6 +138,8 @@ const caretMenus = [
 
 /** One look for every formatting and link control: Linear's borderless medium Button, pressed while its mark or block is on. */
 const ToolbarButton = (props: ComponentProps<typeof Button>) => <Button variant="borderless" size="medium" {...props} />;
+/** Linear's icon-only toolbar items are 28px squares with no text padding (its marks, link and overflow). */
+const TOOLBAR_ICON = "w-7 px-0";
 
 type DropdownOption = { id: string; name: string; icon?: EditorGlyph; run: () => void };
 /** Linear's toolbar dropdown (AAe), for text styles and lists alike: the current option (its icon or its name) over a chevron,
@@ -166,12 +168,16 @@ function ToolbarDropdown({
     <>
       <ToolbarButton
         ref={button}
-        aria-label={label}
+        // Linear's own label for the style trigger names the style it shows (`Text style: Regular text`), whose glyph is 46 wide.
+        aria-label={label === "Text style" ? `${label}: ${shown.name}` : label}
         tooltip={label}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
         onClick={() => onOpenChange(!open)}
+        // Linear's toolbar dropdowns are 46 wide: a 16px glyph, its 12px chevron 2px after, 10px before and 6px after (its
+        // borderless items carry no border; ours would add a hairline to that sum).
+        className="gap-0.5 border-0 pr-1.5 pl-2.5"
       >
         {show === "icon" && shown.icon ? <EditorIcon name={shown.icon} /> : shown.name}
         <span aria-hidden className="grid rotate-90 place-items-center">
@@ -752,7 +758,7 @@ export function RichEditor(props: EditorEngineProps) {
       ref={toolbar}
       label={`${subject === "comment" ? "Comment" : "Description"} formatting`}
       style={floating}
-      className={`z-10 items-center gap-0.5 rounded-full border-[0.5px] border-line-2 bg-[var(--menu)] p-1 shadow-[var(--menu-shadow)] ${selecting ? "ui-hide-scrollbars fixed flex flex-nowrap overflow-x-auto" : "absolute right-0 bottom-full mb-1 hidden max-w-full flex-nowrap overflow-x-auto group-focus-within/editor:flex"}`}
+      className={`z-10 items-center gap-1 rounded-full border-[0.5px] border-line-2 bg-[var(--menu)] p-1 shadow-[var(--menu-shadow)] ${selecting ? "ui-hide-scrollbars fixed flex flex-nowrap overflow-x-auto" : "absolute right-0 bottom-full mb-1 hidden max-w-full flex-nowrap overflow-x-auto group-focus-within/editor:flex"}`}
       onMouseDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) e.preventDefault();
       }}
@@ -760,12 +766,13 @@ export function RichEditor(props: EditorEngineProps) {
       {/* Linear's order (LB): text style, list, marks, link, then an overflow (Show more) and the selection actions. */}
       <ToolbarDropdown
         {...toolbarMenuProps("Text style")}
-        show="name"
+        show="icon"
         current={level >= 0 ? `heading-${level}` : undefined}
         disabled={within("listItem") || within("taskList")}
         options={[0, 1, 2, 3, 4].map((n) => ({
           id: `heading-${n}`,
           name: n ? `Heading ${n}` : "Regular text",
+          icon: (n ? `h${n}` : "text") as EditorGlyph,
           run: () => changeBlock(n ? "heading" : "paragraph", n ? { level: n } : {}),
         }))}
       />
@@ -793,6 +800,7 @@ export function RichEditor(props: EditorEngineProps) {
           shortcut={editorKey(name)}
           aria-pressed={marked(name)}
           onClick={() => run(toggleMark(richSchema.marks[name]!))}
+          className={TOOLBAR_ICON}
         >
           <EditorIcon name={icon} />
         </ToolbarButton>
@@ -803,6 +811,7 @@ export function RichEditor(props: EditorEngineProps) {
         shortcut={editorKey("code")}
         aria-pressed={marked("code")}
         onClick={() => run(toggleMark(richSchema.marks.code!))}
+        className={TOOLBAR_ICON}
       >
         <EditorIcon name="inline-code" />
       </ToolbarButton>
@@ -812,6 +821,7 @@ export function RichEditor(props: EditorEngineProps) {
         shortcut={editorKey("link")}
         aria-pressed={marked("link")}
         onClick={() => setLinkOpen(!linkOpen)}
+        className={TOOLBAR_ICON}
       >
         <EditorIcon name="link" />
       </ToolbarButton>
@@ -822,6 +832,7 @@ export function RichEditor(props: EditorEngineProps) {
         aria-haspopup="menu"
         aria-expanded={toolbarMenu === "Show more"}
         onClick={() => toolbarMenuProps("Show more").onOpenChange(toolbarMenu !== "Show more")}
+        className={TOOLBAR_ICON}
       >
         <Icon name="dots" />
       </ToolbarButton>

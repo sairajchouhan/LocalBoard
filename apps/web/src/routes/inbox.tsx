@@ -962,7 +962,7 @@ export function InboxList() {
   return (
     <section
       aria-label="Inbox"
-      className="flex w-[400px] shrink-0 flex-col border-r-[0.5px] border-frame max-md:w-full"
+      className="inbox-pane flex w-[400px] shrink-0 flex-col border-r-[0.5px] border-frame max-md:w-full"
     >
       <header className="relative flex h-11 shrink-0 items-center gap-1 border-b-[0.5px] border-frame px-2">
         <SidebarToggle />
@@ -1276,7 +1276,7 @@ export function InboxPane() {
  *  tray and the line share one centre. The line reads "No notification selected" whatever the unread count, as Linear's. */
 export function InboxEmptyPane() {
   return (
-    <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center max-md:hidden">
+    <div className="inbox-empty relative flex min-w-0 flex-1 flex-col items-center justify-center max-md:hidden">
       <div data-inbox-empty className="flex flex-auto flex-col items-center justify-center gap-6">
         <svg
           className="shrink-0 text-fg-3"

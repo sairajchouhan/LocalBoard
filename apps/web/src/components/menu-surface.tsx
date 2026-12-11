@@ -12,7 +12,7 @@ import {
 } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { Popover as AriaPopover } from "react-aria-components";
-import { anchoredPlacement, asBox, MENU, menuRoom, settledBox, type MenuBox } from "./menu-geometry";
+import { addFilterLeft, anchoredPlacement, asBox, MENU, menuRoom, settledBox, type MenuBox } from "./menu-geometry";
 import { OverlayBoundary } from "./overlay-boundary";
 import { isFocusReturn, useFocusLayer } from "./focus-dom";
 import type { FocusLayer } from "../lib/focus-store";
@@ -317,9 +317,9 @@ export function Popover({
   placement: "bottom-left" | "bottom-right";
   popup: RefObject<HTMLDivElement | null>;
   close: () => void;
-  /** The element a "bottom-right" popover lines its right edge up with, when that is not its trigger: Linear's Add filter
-   *  panel lines up with the toolbar's end (live: 5px past its last button), not with its own button. */
-  alignTo?: HTMLElement | null;
+  /** The element a "bottom-right" popover lines its right edge up with, when that is not its trigger, or "window" for the
+   *  ones Linear pins to the window's end (its Add filter panel, 11px inside it: live right edge 1429 at 1440, 789 at 800). */
+  alignTo?: HTMLElement | "window" | null;
   children: ReactNode;
 }) {
   const { keys } = usePopupFocus(popup, close, POPOVER_FOCUS, "popover", trigger);
@@ -344,11 +344,13 @@ export function Popover({
           gap: placement === "bottom-left" ? 4 : 6,
         }),
         edge = MENU.VIEWPORT_PADDING,
-        right = alignTo?.getBoundingClientRect().right ?? r.right,
-        wanted = placement === "bottom-left" ? r.left : right - width;
+        // A window-pinned panel takes the window's end (Linear's Add filter, 11px inside it); the others their anchor's.
+        anchor = alignTo === "window" || !alignTo ? null : alignTo,
+        pinned = alignTo === "window" ? addFilterLeft(innerWidth) : null,
+        wanted = pinned ?? (placement === "bottom-left" ? r.left : (anchor?.getBoundingClientRect().right ?? r.right) - width);
       return {
         top: place.top,
-        left: Math.round(Math.max(edge, Math.min(wanted, innerWidth - width - edge))),
+        left: Math.round(pinned ?? Math.max(edge, Math.min(wanted, innerWidth - width - edge))),
         maxHeight: Math.min(place.maxHeight, Math.max(100, innerHeight - place.top - edge)),
       };
     },

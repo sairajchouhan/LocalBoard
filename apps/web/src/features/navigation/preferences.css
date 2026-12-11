@@ -194,3 +194,56 @@
     flex-wrap: wrap;
   }
 }
+/* Linear's settings at its compact desktop width (768–880px): the rail goes off-canvas behind a 44px header with a Menu button,
+   and the content takes the window, so its 640px column sits 40px in from each side (live at 800: content 640 at x80, the
+   720 wrapper at x40, content y107.5 under the 44px header). */
+.settings-compact-header {
+  display: none;
+}
+.settings-nav-backdrop {
+  display: none;
+}
+@media (min-width: 768px) and (max-width: 880px) {
+  .settings-sidebar {
+    position: fixed;
+    inset-block: 0;
+    left: 0;
+    z-index: 42;
+    width: 244px;
+    border-right: var(--thin-pixel) solid var(--frame);
+    background: var(--panel);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .settings-sidebar[data-nav-open] {
+    transform: none;
+  }
+  .settings-nav-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 41;
+    display: block;
+    border: 0;
+    background: color-mix(in srgb, var(--modal-overlay) 95%, transparent);
+  }
+  .settings-main {
+    margin: 0;
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .settings-compact-header {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 8px;
+    border-bottom: var(--thin-pixel) solid var(--frame);
+  }
+  .settings-compact-title {
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+}

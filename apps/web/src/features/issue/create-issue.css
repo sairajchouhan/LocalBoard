@@ -3,11 +3,12 @@
 
 @layer components {
   /* Linear's fast-create title (startup-root dQ at size regular, on XHn.text and UQ.titleEditor): 1.125rem/600,
-     line-height 4/3, -0.00625rem tracking, 3px above, no box. */
+     line-height 4/3, -0.00625rem tracking, its 29px row made of 2px above the 24px line and 3px below (live: the title's
+     box is 24 at 178.5 inside a row 173.5–202.5). */
   .create-issue-title {
     display: block;
     width: 100%;
-    padding: 3px 0 0;
+    padding: 2px 0 3px;
     border: 0;
     outline: none;
     background: transparent;
@@ -35,16 +36,19 @@
     gap: 6px;
     padding-left: 12px;
   }
-  /* `$.body` (0 6px) around `$.issueEditor` (0 12px): the title and description start 18px in. */
+  /* `$.body` (0 6px) around `$.issueEditor` (0 12px): the title and description start 18px in. The editor's column holds
+     them 6px apart (live: the title's row ends 202.5, the description starts 208.5). */
   .create-issue-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
     padding: 0 18px;
   }
-  /* Pending relations, sub-issues, links and files: `$.attachmentsWrapper`'s 12px sides. */
+  /* Pending relations, sub-issues, links and files: `$.attachmentsWrapper`'s 12px sides and its 12px under the slot, which
+     Linear keeps while the slot is empty (live: an empty 0-height box with margin 0 0 12px above the footer). */
   .create-issue-extras {
     padding: 0 12px;
-  }
-  .create-issue-extras:empty {
-    display: none;
+    margin-bottom: 12px;
   }
   /* The footer (`Si`, `sx-aobbuh sx-1qughib sx-exx8yu sx-nuq7ks sx-sag5q8 sx-f18ygs`): 0 12px 12px, its two sides split
      and at least 18px apart. */

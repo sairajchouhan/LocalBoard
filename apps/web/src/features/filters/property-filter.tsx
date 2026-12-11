@@ -9,6 +9,7 @@ import { statuses } from "@localboard/shared/board-catalog";
 import { priorityLabel, priorityRank } from "@localboard/shared/priority";
 import { epicOf, isEpic, lookupIn, parentOf } from "@localboard/shared/epics";
 import { FilterIcon } from "./filter-icons";
+import { chipTarget } from "./chip-target";
 import { hue, PriorityIcon, StatusIcon, TypeDot } from "../../components/icons";
 import { Menu } from "../../components/menu";
 import { LIMIT_HEIGHT } from "../../components/menu-geometry";
@@ -228,14 +229,17 @@ export const choiceLabels = (field: Field, board: Board, issuesMap: Map<string, 
 /**
  * The board's issues under every filter except this field's own, its rule and the edits Linear's menu makes.
  * `editingId` edits a chip's rule: unchecking its last value keeps the empty rule, and the chip removes it when its menu closes.
- * `target: "view"` edits the open saved view's own rule (a chip in its own filter bar) rather than the page's.
+ * The rule's home decides what a pick edits, so the chip's value list (which mounts with no target) changes the saved view's
+ * own rule rather than adding a second, temporary one beside it (chipTarget).
  */
-export function useFieldFilter(field: Field, board: Board, editingId?: string, target: "page" | "view" = "page") {
+export function useFieldFilter(field: Field, board: Board, editingId?: string) {
   const [newRuleId] = useState(newId);
   const ruleId = editingId ?? newRuleId;
   const prefs = useViewSettings(board.id);
   const view = useActiveView();
-  const own = target === "view" && view && view.board === board.id ? view.filters : null;
+  const own = chipTarget(ruleId, view && view.board === board.id ? view : null, board.id) === "view" && view
+    ? view.filters
+    : null;
   const issues = useFilteredIssues(board, ruleId);
   const rule = (own ?? prefs.filters).children.find(
     (c): c is Rule => !("children" in c) && c.id === ruleId,
@@ -513,7 +517,6 @@ export function PropertyFilter({
   onBack,
   inline = false,
   autoFocus = true,
-  target = "page",
 }: {
   field: Field;
   ruleId?: string;
@@ -523,10 +526,8 @@ export function PropertyFilter({
   onBack?: () => void;
   inline?: boolean;
   autoFocus?: boolean;
-  /** "view" edits a chip from the open saved view's own filter bar, which saves to the view. */
-  target?: "page" | "view";
 }) {
-  const { issues, rule, apply } = useFieldFilter(field, board, ruleId, target);
+  const { issues, rule, apply } = useFieldFilter(field, board, ruleId);
   const [value, setValue] = useState(rule?.values[0] ?? "");
   const [op, setOp] = useState<Rule["op"]>(
     rule?.op ?? (field === "content" || field === "links" ? "contains" : "is"),

@@ -24,7 +24,7 @@ import { attachmentSplit } from "./issue-attachments";
 import { parentInProject, switchBoard } from "./composer-draft";
 import { TITLE_MAX } from "@localboard/shared/issue-title";
 import { useTitleLimit } from "../editor/title-limit";
-import { draftEligible, parseSavedDrafts, readLocalDraft, resumeDraft, savedDraftsKey, useComposerLocalDraft, type SavedComposerDraft } from "./composer-local-draft";
+import { draftEligible, parseSavedDrafts, readLocalDraft, resumeDraft, savedDraftsKey, shelveComposerDraft, useComposerLocalDraft, type SavedComposerDraft } from "./composer-local-draft";
 import { shortDate } from "../../lib/due-date";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { createContext, use, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -347,11 +347,26 @@ export function CreateIssue() {
   };
   useHotkey("Control+L", openLink, { target: composerRef, capture: true, ignoreInputs: false });
   useHotkey("Mod+Shift+O", () => subIssuesAllowed && addSubIssue(), { target: composerRef, capture: true, ignoreInputs: false });
+  // Linear's drafts list: finishing one puts it in the composer, and what the composer already held is shelved, not lost.
+  const finishSavedDraft = (item: SavedComposerDraft) => {
+    const own = { fields, title, description, labels: labelList, attachments: attachments ?? NO_FILES, more, saved: savedId ?? undefined },
+      shelved = shelveComposerDraft(account, own, item);
+    if (shelved) setSaved([...saved.filter(d => d.id !== shelved.id), shelved]);
+    localDraft.clear();
+    setDraft(item.fields);
+    setTitle(item.title);
+    setDescription(normalizeDocument(item.fields.descriptionDoc));
+    setAttachments(item.fields.attachments ?? []);
+    setLabels(item.fields.labels?.join(", ") ?? "");
+    setSavedId(item.id);
+    setDraftIndex(n => n + 1);
+    setDraftsOpen(false);
+  };
   if (draftsOpen) return <Dialog label="Saved drafts" close={() => setDraftsOpen(false)}>
     <Dialog.Header><Dialog.Title>Saved drafts</Dialog.Title><Dialog.Close /></Dialog.Header>
     <Dialog.Body>
       {saved.length ? saved.map(item => <div key={item.id} className="flex items-center gap-2">
-        <Button variant="secondary" onClick={() => { setDraft(item.fields); setTitle(item.title); setDescription(normalizeDocument(item.fields.descriptionDoc)); setAttachments(item.fields.attachments ?? []); setLabels(item.fields.labels?.join(", ") ?? ""); setSavedId(item.id); setDraftIndex(n => n + 1); setDraftsOpen(false); }}>Finish {item.title || "Untitled issue"}</Button>
+        <Button variant="secondary" onClick={() => finishSavedDraft(item)}>Finish {item.title || "Untitled issue"}</Button>
         <IconButton label={`Delete draft ${item.title || "Untitled issue"}`} onClick={() => setSaved(saved.filter(d => d.id !== item.id))}><Icon name="trash" /></IconButton>
       </div>) : <EmptyState title="No saved drafts" />}
     </Dialog.Body>

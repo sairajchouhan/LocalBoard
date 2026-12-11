@@ -3548,3 +3548,35 @@ test("a sprint dialog's submit queues one command, so a double click never makes
     set({ pendingWrites: 0 });
   }
 });
+
+test("finishing a saved draft shelves the composer's own draft instead of destroying it", async () => {
+  const { shelveComposerDraft, savedDraftsKey, localDraftKey, readLocalDraft, writeLocalDraft, parseSavedDrafts } =
+    await import("../features/issue/composer-local-draft");
+  const { writeStored } = await import("./stored-state");
+  const { readStored } = await import("../lib/browser-storage");
+  const { normalizeDocument } = await import("@localboard/shared/document");
+  const ns = "qa-finish-draft",
+    shelf = () => readStored(savedDraftsKey(ns), parseSavedDrafts, []),
+    draft = (title: string, saved?: string) => ({
+      fields: { title },
+      title,
+      description: normalizeDocument(""),
+      labels: [],
+      attachments: [],
+      more: false,
+      ...(saved ? { saved } : {}),
+    });
+  writeLocalDraft(ns, draft("DRAFT TWO"));
+  writeStored(savedDraftsKey(ns), [{ id: "one", title: "DRAFT ONE", fields: { title: "DRAFT ONE" } }], "could not save");
+  try {
+    const shelved = shelveComposerDraft(ns, draft("DRAFT TWO"), { id: "one", title: "DRAFT ONE", fields: { title: "DRAFT ONE" } });
+    expect(shelved?.title).toBe("DRAFT TWO");
+    expect(shelf().map((d) => d.title).sort()).toEqual(["DRAFT ONE", "DRAFT TWO"]);
+    expect(readLocalDraft(ns)).toBeUndefined();
+    // Finishing the draft the composer already holds shelves nothing.
+    expect(shelveComposerDraft(ns, draft("DRAFT ONE", "one"), { id: "one", title: "DRAFT ONE", fields: {} })).toBeUndefined();
+  } finally {
+    localStorage.removeItem(savedDraftsKey(ns));
+    localStorage.removeItem(localDraftKey(ns));
+  }
+});

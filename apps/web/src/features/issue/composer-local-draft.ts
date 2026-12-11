@@ -92,15 +92,51 @@ export const parseSavedDrafts = (raw: unknown): SavedComposerDraft[] =>
   Array.isArray(raw)
     ? raw.filter((d) => d && typeof d.id === "string" && typeof d.title === "string" && d.fields && typeof d.fields === "object")
     : [];
+/** Writes `local` into the drafts list under the saved draft it edits (or a new id), and clears the kept draft. */
+function shelf(namespace: string, local: ComposerLocalDraft): SavedComposerDraft | undefined {
+  const id = local.saved ?? crypto.randomUUID(),
+    entry: SavedComposerDraft = {
+      id,
+      title: local.title,
+      fields: {
+        ...persistable(local.fields),
+        title: local.title,
+        descriptionDoc: local.description,
+        attachments: local.attachments,
+        labels: local.labels,
+      },
+    },
+    saved = readStored(savedDraftsKey(namespace), parseSavedDrafts, []);
+  if (
+    !writeStored(
+      savedDraftsKey(namespace),
+      [...saved.filter((d) => d.id !== id), entry],
+      "Could not save drafts locally",
+    )
+  )
+    return;
+  writeLocalDraft(namespace, undefined);
+  return entry;
+}
+
 /** Moves the kept draft to the drafts list, as Save to drafts does, before the composer opens with something else. */
 export function shelveLocalDraft(namespace: string) {
   const local = readLocalDraft(namespace);
   if (!local) return;
-  const id = local.saved ?? crypto.randomUUID(),
-    saved = readStored(savedDraftsKey(namespace), parseSavedDrafts, []),
-    fields = { ...local.fields, title: local.title, descriptionDoc: local.description, attachments: local.attachments, labels: local.labels };
-  if (writeStored(savedDraftsKey(namespace), [...saved.filter((d) => d.id !== id), { id, title: local.title, fields }], "Could not save drafts locally"))
-    writeLocalDraft(namespace, undefined);
+  return shelf(namespace, local);
+}
+
+/**
+ * Shelves the composer's own draft before a saved one takes its place ("Finish <draft>"), so finishing one draft never
+ * destroys unsaved work (qa-create-search-1). Nothing is shelved for the draft already in the composer, or an empty one.
+ */
+export function shelveComposerDraft(
+  namespace: string,
+  own: ComposerLocalDraft,
+  target: SavedComposerDraft,
+) {
+  if (own.saved === target.id || !draftEligible(own.title, own.description)) return;
+  return shelf(namespace, own);
 }
 
 /** Told of every write in this tab; another tab's write comes as the browser's storage event. */

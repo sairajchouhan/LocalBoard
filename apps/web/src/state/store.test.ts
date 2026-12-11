@@ -3618,3 +3618,61 @@ test("saved view Reset clears persisted working settings, and a refused Save ret
     set({ savedViews: [], viewWorkingCopies: {} });
   }
 });
+
+test("a sprint dialog's submit queues one command, so a double click never makes two sprints", async () => {
+  const { get, set } = await import("./store");
+  const { queueSprintWrite } = await import("./browser-outbox");
+  const original = globalThis.fetch,
+    sent: unknown[] = [];
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/api/boards/34/sprints")) {
+      sent.push(JSON.parse(String(init?.body)));
+      return Response.json({ key: "sprint-board-34" });
+    }
+    return new Response(null, { status: 204 });
+  }, original) as typeof fetch;
+  try {
+    // One id per dialog: the same submit reaching the queue twice is the same command (qa-planning-1).
+    const client = "submit-1",
+      command = { action: "create" as const, details: { name: "QA sprint", goal: "" } };
+    queueSprintWrite(34, command, client);
+    queueSprintWrite(34, command, client);
+    for (let i = 0; i < 100 && (get().pendingWrites || !sent.length); i++) await Bun.sleep(10);
+    expect(sent).toHaveLength(1);
+  } finally {
+    globalThis.fetch = original;
+    set({ pendingWrites: 0 });
+  }
+});
+
+test("finishing a saved draft shelves the composer's own draft instead of destroying it", async () => {
+  const { shelveComposerDraft, savedDraftsKey, localDraftKey, readLocalDraft, writeLocalDraft, parseSavedDrafts } =
+    await import("../features/issue/composer-local-draft");
+  const { writeStored } = await import("./stored-state");
+  const { readStored } = await import("../lib/browser-storage");
+  const { normalizeDocument } = await import("@localboard/shared/document");
+  const ns = "qa-finish-draft",
+    shelf = () => readStored(savedDraftsKey(ns), parseSavedDrafts, []),
+    draft = (title: string, saved?: string) => ({
+      fields: { title },
+      title,
+      description: normalizeDocument(""),
+      labels: [],
+      attachments: [],
+      more: false,
+      ...(saved ? { saved } : {}),
+    });
+  writeLocalDraft(ns, draft("DRAFT TWO"));
+  writeStored(savedDraftsKey(ns), [{ id: "one", title: "DRAFT ONE", fields: { title: "DRAFT ONE" } }], "could not save");
+  try {
+    const shelved = shelveComposerDraft(ns, draft("DRAFT TWO"), { id: "one", title: "DRAFT ONE", fields: { title: "DRAFT ONE" } });
+    expect(shelved?.title).toBe("DRAFT TWO");
+    expect(shelf().map((d) => d.title).sort()).toEqual(["DRAFT ONE", "DRAFT TWO"]);
+    expect(readLocalDraft(ns)).toBeUndefined();
+    // Finishing the draft the composer already holds shelves nothing.
+    expect(shelveComposerDraft(ns, draft("DRAFT ONE", "one"), { id: "one", title: "DRAFT ONE", fields: {} })).toBeUndefined();
+  } finally {
+    localStorage.removeItem(savedDraftsKey(ns));
+    localStorage.removeItem(localDraftKey(ns));
+  }
+});

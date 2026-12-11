@@ -137,11 +137,11 @@ export const {
 
 export const draftEditorId = () => tabId;
 
-export function queueSprintWrite(board: number, command: SprintCommand) {
-  const client = crypto.randomUUID();
+export function queueSprintWrite(board: number, command: SprintCommand, client: string = crypto.randomUUID()) {
   const op: SprintWrite = { op: "sprint.manage", board, command, client };
   // Until the local server accepts the command, the outbox can resend it with the same request ID after reload.
   try { localStorage.setItem(sprintQueueItem(client), JSON.stringify(op)); } catch {}
+  // One command per `client`: a submit that reaches here twice (a double click on a closing dialog) is the first one.
   writes.stage(client, sprintWriteKey(board), [op]);
   writes.flush();
 }

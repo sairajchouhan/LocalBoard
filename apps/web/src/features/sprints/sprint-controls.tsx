@@ -104,6 +104,10 @@ function SprintDialog({ board, action, sprint, close }: {
   const [next, setNext] = useState("backlog");
   const [nextName, setNextName] = useState("");
   const [error, setError] = useState("");
+  // One sprint command per dialog: a double click on the submit button, or a click on the closing dialog's button, is the
+  // same submit, and a create is never made twice (qa-planning-1).
+  const client = useRef(crypto.randomUUID()),
+    submitting = useRef(false);
   const label = labels[action];
   const details = action === "create" || action === "edit";
   const dates = action === "start" || (details && sprint?.state !== "closed");
@@ -118,6 +122,7 @@ function SprintDialog({ board, action, sprint, close }: {
   }, [action, board, sprint, issues]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitting.current) return;
     const startDate = toIso(start), endDate = toIso(end);
     if (dates && startDate && endDate && Date.parse(endDate) <= Date.parse(startDate)) {
       setError("End date must be after the start date.");
@@ -147,7 +152,8 @@ function SprintDialog({ board, action, sprint, close }: {
       case "delete":
         command = { action, id: sprint.id };
     }
-    queueSprintWrite(board.id, command);
+    queueSprintWrite(board.id, command, client.current);
+    submitting.current = true;
     close();
   };
   return (

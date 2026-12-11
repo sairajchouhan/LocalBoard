@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button, IconButton } from "../../components/button";
 import { Icon } from "../../components/icons";
 import { Select } from "../../components/select";
@@ -497,6 +497,7 @@ export function Preferences() {
   const [section, setSection] = useState<SettingsSection>(() => pendingSection);
   // Linear's compact width (768–880px) keeps the navigation rail off-canvas behind the header's Menu button.
   const [navOpen, setNavOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     pendingSection = "preferences";
   }, []);
@@ -542,11 +543,17 @@ export function Preferences() {
       // Let open popovers/selects consume Escape first.
       if (document.querySelector('[role="listbox"], [role="menu"]')) return;
       event.preventDefault();
+      // An open compact rail closes first and hands focus back to its Menu button; Settings stays open (as Linear's does).
+      if (navOpen) {
+        setNavOpen(false);
+        menuButton.current?.focus();
+        return;
+      }
       ui.send({ type: "overlay.close" });
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [navOpen]);
 
   const navItem = (id: SettingsSection, label: string, icon: "display" | "link" | "branch" | "help") => {
     const active = section === id;
@@ -611,7 +618,7 @@ export function Preferences() {
       <main className="settings-main min-w-0 flex-1 overflow-y-auto bg-panel">
         {/* Linear's compact settings header: its Menu button opens the rail the two-pane layout docks (live at 800: 44px tall). */}
         <div className="settings-compact-header">
-          <IconButton label="Settings menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
+          <IconButton ref={menuButton} label="Settings menu" aria-expanded={navOpen} onClick={() => setNavOpen(true)}>
             <Icon name="side" />
           </IconButton>
           <span className="settings-compact-title">

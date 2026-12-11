@@ -39,6 +39,33 @@ describe("non-comment activity notification reveal and multi-event matching", ()
     expect([...unread].sort()).toEqual(["e2", "e3"]);
   });
 
+  test("one notification covering an edit made at one moment highlights every entry, not one twice", () => {
+    // Jira records a status move and a label removal as two entries at the same second, and notifies for each.
+    const sameMoment: MatchableActivity[] = [
+      { id: "s1", at: "2026-12-08T10:00:00Z", actorName: "Kirtesh Suthar", fields: ["status", "resolution"] },
+      { id: "l1", at: "2026-12-08T10:00:00Z", actorName: "Kirtesh Suthar", fields: ["labels"] },
+    ];
+    const unread = matchUnreadActivityIds(sameMoment, [
+      { kind: "status", actorName: "Kirtesh Suthar", time: "2026-12-08T10:00:00Z" },
+      { kind: "updated", actorName: "Kirtesh Suthar", time: "2026-12-08T10:00:00Z" },
+    ]);
+    expect([...unread].sort()).toEqual(["l1", "s1"]);
+  });
+
+  test("three notes at one moment claim three entries", () => {
+    const sameMoment: MatchableActivity[] = [
+      { id: "a", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["status"] },
+      { id: "b", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["labels"] },
+      { id: "c", at: "2026-12-08T10:00:00Z", actorName: "Ana", fields: ["assignee"] },
+    ];
+    const unread = matchUnreadActivityIds(sameMoment, [
+      { kind: "status", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
+      { kind: "updated", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
+      { kind: "assigned", actorName: "Ana", time: "2026-12-08T10:00:00Z" },
+    ]);
+    expect([...unread].sort()).toEqual(["a", "b", "c"]);
+  });
+
   test("activity highlight timeline uses 2000ms duration matching Linear", () => {
     const scheduled: { ms: number; run: () => void }[] = [];
     const phases: (string | undefined)[] = [];

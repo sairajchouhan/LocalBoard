@@ -242,54 +242,83 @@ function expectedFields(kind: string): readonly string[] {
   return [];
 }
 
-/** Matches a non-comment notification to its corresponding Activity entry anchor (`activity-<id>` or `issue-created`). */
-export function matchActivityAnchor(
+/** The best-scoring event for a note, skipping `taken` ones: exact field + actor first, then an actor match, then a field
+ *  match, then the closest timestamp. */
+function bestEvent(
   events: readonly MatchableActivity[],
   note: ActivityRevealNote,
-  hasCreation: boolean,
-): string | null {
-  if (note.commentId) return `comment-${note.commentId}`;
-  if (note.kind === "created" && hasCreation) return "issue-created";
-  if (!events.length) return hasCreation ? "issue-created" : null;
-
+  taken: ReadonlySet<string>,
+): { id: string; score: number } | null {
   const targetMs = Date.parse(note.time);
   const actor = note.actorName?.trim().toLowerCase() ?? "";
   const wantFields = expectedFields(note.kind);
 
   let best: { id: string; score: number } | null = null;
   for (const ev of events) {
+    if (taken.has(ev.id)) continue;
     const evMs = Date.parse(ev.at);
     const diff = Number.isFinite(targetMs) && Number.isFinite(evMs) ? Math.abs(targetMs - evMs) : Infinity;
     if (diff > REVEAL_WINDOW_MS) continue;
     const sameActor = !!actor && (ev.actorName?.trim().toLowerCase() ?? "") === actor;
     const sameField = wantFields.length > 0 && ev.fields.some((f) => wantFields.includes(f));
-    // Lower score wins: exact field + actor first, then actor match, then field match, then closest timestamp.
+    // Lower score wins.
     const tier = sameField && sameActor ? 0 : sameActor ? 1 : sameField ? 2 : 3;
     const score = tier * REVEAL_WINDOW_MS * 10 + diff;
     if (!best || score < best.score) best = { id: ev.id, score };
   }
-  if (best) return `activity-${best.id}`;
-
-  // Fallback when Jira's notification timestamp drifted past 5 min: pick the latest matching-actor event, else latest event.
-  if (actor) {
-    for (let i = events.length - 1; i >= 0; i--) {
-      const ev = events[i]!;
-      if ((ev.actorName?.trim().toLowerCase() ?? "") === actor) return `activity-${ev.id}`;
-    }
-  }
-  return `activity-${events[events.length - 1]!.id}`;
+  return best;
 }
 
-/** Matches all non-comment unread notes in a stacked notification to their Activity entry IDs. */
+/** Matches a non-comment notification to its corresponding Activity entry anchor (`activity-<id>` or `issue-created`).
+ *  `taken` holds entries another note of the same notification already claimed. */
+export function matchActivityAnchor(
+  events: readonly MatchableActivity[],
+  note: ActivityRevealNote,
+  hasCreation: boolean,
+  taken: ReadonlySet<string> = new Set(),
+): string | null {
+  if (note.commentId) return `comment-${note.commentId}`;
+  if (note.kind === "created" && hasCreation) return "issue-created";
+  if (!events.length) return hasCreation ? "issue-created" : null;
+
+  const best = bestEvent(events, note, taken);
+  if (best) return `activity-${best.id}`;
+
+  // Fallback when Jira's notification timestamp drifted past 5 min: the latest matching-actor event, else the latest event.
+  const actor = note.actorName?.trim().toLowerCase() ?? "";
+  const latest = (match: (ev: MatchableActivity) => boolean) => {
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i]!;
+      if (!taken.has(ev.id) && match(ev)) return `activity-${ev.id}`;
+    }
+    return null;
+  };
+  if (actor) {
+    const byActor = latest((ev) => (ev.actorName?.trim().toLowerCase() ?? "") === actor);
+    if (byActor) return byActor;
+  }
+  return latest(() => true) ?? (hasCreation ? "issue-created" : null);
+}
+
+/**
+ * Matches all non-comment unread notes in a stacked notification to their Activity entry IDs, one entry each. Jira notifies
+ * once per change, so two notes of one edit share a timestamp and actor; a note that names its field claims its entry
+ * before a note that only knows the actor and time, so neither can take the other's entry and leave it unhighlighted.
+ */
 export function matchUnreadActivityIds(
   events: readonly MatchableActivity[],
   unreadNotes: readonly ActivityRevealNote[],
 ): ReadonlySet<string> {
+  const taken = new Set<string>();
   const ids = new Set<string>();
-  for (const note of unreadNotes) {
-    if (note.commentId) continue;
-    const anchor = matchActivityAnchor(events, note, false);
-    if (anchor?.startsWith("activity-")) ids.add(anchor.slice("activity-".length));
+  const notes = unreadNotes.filter((note) => !note.commentId);
+  const confidence = (note: ActivityRevealNote) => bestEvent(events, note, new Set())?.score ?? Infinity;
+  for (const note of [...notes].sort((a, b) => confidence(a) - confidence(b))) {
+    const anchor = matchActivityAnchor(events, note, false, taken);
+    if (!anchor?.startsWith("activity-")) continue;
+    const id = anchor.slice("activity-".length);
+    taken.add(id);
+    ids.add(id);
   }
   return ids;
 }

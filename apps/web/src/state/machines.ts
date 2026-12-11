@@ -127,9 +127,10 @@ export const appMachine = setup({
     /** `error`: the last failed load's reason, kept while a retry runs so the boot screen never empties (BJ-277); `waiting`:
      *  it was a StillSyncing. Both clear once a load succeeds. */
     context: { error: string; attempt: number; waiting: boolean };
-    events: { type: "load" } | { type: "reload" };
+    /** `deadline`: how long this load's boot reads may wait; a test shortens it, the app leaves it to app-load's default. */
+    events: { type: "load"; deadline?: number } | { type: "reload" };
   },
-  actors: { load: fromPromise<void>(async () => {}) },
+  actors: { load: fromPromise<void, { deadline?: number } | undefined>(async () => {}) },
   delays: {
     retry: ({ context }) => (context.waiting ? SYNC_WAIT_MS : LOAD_RETRY_MS(context.attempt - 1)),
   },
@@ -142,6 +143,7 @@ export const appMachine = setup({
     loading: {
       invoke: {
         src: "load",
+        input: ({ event }) => (event.type === "load" ? { deadline: event.deadline } : undefined),
         onDone: { target: "ready", actions: assign({ attempt: 0, error: "", waiting: false }) },
         onError: {
           target: "failed",

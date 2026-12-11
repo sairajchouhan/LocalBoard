@@ -94,6 +94,12 @@ const MODELS: ModelRun[] = [
         pastCommit: "qa-board-1",
       },
       {
+        name: "board-list-refresh-passes-a-stale-row",
+        bugFlag: "BUG_CURSOR_PASSES_STALE_ROW",
+        expectedInvariant: "NeverPassesUnshownRow",
+        pastCommit: "v-sync-R1",
+      },
+      {
         name: "own-sprint-write-waits-for-a-push",
         bugFlag: "BUG_OWN_WRITE_NOT_APPLIED",
         expectedInvariant: "OwnWriteReachesCatalog",

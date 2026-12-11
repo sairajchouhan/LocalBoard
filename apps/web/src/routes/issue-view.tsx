@@ -578,15 +578,6 @@ function Properties({ issue }: { issue: Issue }) {
         >
           {issue.assignee?.name ?? "Assign"}
         </PropertyPill>
-        <PropertyPill
-          id="prop-type"
-          overlay="type"
-          tip="Change issue type"
-          state={issue.type ? "value" : "empty"}
-          icon={<TypeDot type={issue.type} />}
-        >
-          {issue.type ?? "Issue type"}
-        </PropertyPill>
         {issue.due && (
           <PropertyPill
             id="prop-due"
@@ -669,6 +660,19 @@ function Properties({ issue }: { issue: Issue }) {
             {milestone ?? <Placeholder wide="Set milestone" short="Milestone" />}
           </PropertyPill>
         ) : null}
+      </IssueDetailsSection>
+      {/* Jira's issue type has no Linear counterpart (Linear's 4th properties row is the cycle). The user's decision (2026-12-11)
+          keeps it, below the Labels and Epic rows, so the properties a Linear user reads all day come first. */}
+      <IssueDetailsSection name="Issue type">
+        <PropertyPill
+          id="prop-type"
+          overlay="type"
+          tip="Change issue type"
+          state={issue.type ? "value" : "empty"}
+          icon={<TypeDot type={issue.type} />}
+        >
+          {issue.type ?? "Issue type"}
+        </PropertyPill>
       </IssueDetailsSection>
       {/* Linear (RAJ-52): a section per relation kind after Project, each related issue a 28px pill (its status and title) with a round remove button on hover. */}
       {/* Linear's sections in its order, then any other Jira link kind under Jira's own phrase ("Is caused by"). */}

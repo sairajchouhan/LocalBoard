@@ -635,7 +635,7 @@ export function matchesRule(
         : date >= now && date <= now + n * 864e5;
     }
     // "P0D" is today, kept relative like Linear's `dueDate lt P0D` so a saved Overdue filter stays overdue.
-    const wanted = Date.parse(`${values[0] === "P0D" ? day(now) : values[0]}T00:00:00`);
+    const wanted = values[0] === "P0D" ? new Date(now).setHours(0, 0, 0, 0) : Date.parse(`${values[0]}T00:00:00`);
     if (!Number.isFinite(wanted)) return false;
     if (r.op === "before") return date < wanted;
     if (r.op === "after") return date >= wanted + 864e5;

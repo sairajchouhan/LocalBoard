@@ -174,8 +174,8 @@ export async function restoreLocalFiles(files: NonNullable<Issue["attachments"]>
     }),
   );
 }
-/** The backup's zip writer: rarely used, so last in the idle walk (Linear's `preloadOrder:"last"`). */
-const backupArchiveChunk = loadable("backup-archive", () => import("./backup-archive"), "last");
+/** Only load the tar writer when exporting a backup. */
+const backupArchiveChunk = loadable("backup-archive", () => import("./backup-archive"), "skip");
 /** Downloads everything saved here, files included, as one archive. */
 export async function downloadLocalBackup() {
   try {

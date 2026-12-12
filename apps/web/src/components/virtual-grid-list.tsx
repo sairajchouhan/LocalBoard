@@ -428,7 +428,8 @@ function GridListWindow<T>({
   if (isShown && !rowsMounted) setRowsMounted(true);
   useEffect(() => {
     if (isShown) return;
-    const timer = setTimeout(() => startTransition(() => setRowsMounted(false)), 150);
+    // Keep the virtual window warm for a quick switch back, then release its rows.
+    const timer = setTimeout(() => startTransition(() => setRowsMounted(false)), 3_000);
     return () => clearTimeout(timer);
   }, [isShown]);
   const mounted = range ?? (column && isShown && typeof window !== "undefined"

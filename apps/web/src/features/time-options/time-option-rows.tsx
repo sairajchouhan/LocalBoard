@@ -7,9 +7,9 @@ import { defaultTimeOptions, menuTimeOptions, type TimeOption } from "@localboar
 /** Linear's search placeholder in every time menu (`fF.nlpSearchPlaceholder`). */
 export const TIME_PLACEHOLDER = "Try: 4 pm, 2 days, in 5 weeks…";
 
-/** The typed-time parser (chrono): fetched by the idle walk, or by the first time menu; until it has, the presets and
+/** The typed-time parser (chrono): fetched by the first time menu; until it has, the presets and
  *  Custom… still work. */
-const typedTime = loadable("typed-time", () => import("./typed-time"), 100);
+const typedTime = loadable("typed-time", () => import("./typed-time"), "skip");
 function useParser() {
   const [parser, setParser] = useState(typedTime.loaded);
   useEffect(() => {

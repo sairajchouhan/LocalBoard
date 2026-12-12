@@ -1,17 +1,13 @@
-/**
- * The highlighter and its grammars, as loadables the idle walk fetches last. Linear bundles lowlight's grammars into its
- * start-up code (startup-root `jLe`), so every grammar is there before a code block shows; ours are 34 small chunks,
- * fetched after everything else. Kept out of code-highlight.ts so they are registered before it has loaded.
- */
+/** Load only the grammars used by code blocks in this tab. */
 import type { LanguageFn } from "highlight.js";
 import { loadable, type Loadable } from "../../lib/loadable";
 
 /** lowlight and the scope table (code-highlight.ts). */
-export const highlighterChunk = loadable("code-highlight", () => import("./code-highlight"), "last");
+export const highlighterChunk = loadable("code-highlight", () => import("./code-highlight"), "skip");
 
 const grammar = (name: string, load: () => Promise<{ default: LanguageFn }>): [string, Loadable<{ default: LanguageFn }>] => [
   name,
-  loadable(`grammar:${name}`, load, "last"),
+  loadable(`grammar:${name}`, load, "skip"),
 ];
 const xmlGrammar = grammar("xml", () => import("highlight.js/lib/languages/xml"));
 /** Linear's language id → its highlight.js grammar (`jLe` names hljs's own where they differ). One loadable per file. */

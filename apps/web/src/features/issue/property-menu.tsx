@@ -24,11 +24,10 @@ import { DUE_DIALOG, duePresets, shortDate } from "../../lib/due-date";
 import { Dialog } from "../../components/dialog";
 import { lazyLoadable } from "../../lib/lazy-loadable";
 import { loadable } from "../../lib/loadable";
-const dueDialog = loadable("due-date-dialog", () => import("./date-input"), 100);
+const dueDialog = loadable("due-date-dialog", () => import("./date-input"), "skip");
 const DueDateDialog = lazyLoadable(dueDialog, (module) => module.DueDateDialog);
-/** The due menu's parser (chrono, its one heavy import), fetched by the idle walk so the first Shift+D doesn't pay for
- *  chrono (R3-issue-fields-D7), and kept once loaded so a later menu has it on its first render. */
-const dueParserChunk = loadable("due-parser", () => import("../../lib/due-parse").then((m) => m.parseDueDate), 100);
+/** The first due menu loads chrono and later menus reuse it. */
+const dueParserChunk = loadable("due-parser", () => import("../../lib/due-parse").then((m) => m.parseDueDate), "skip");
 export const loadDueParser = dueParserChunk.load;
 import type { ReactNode } from "react";
 import { Menu } from "../../components/menu";

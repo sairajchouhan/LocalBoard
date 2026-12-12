@@ -12,8 +12,6 @@ import { loadable } from "../../lib/loadable";
 // Suspense boundary, React's 300ms reveal throttle held the description back after the composer, BJ-198.)
 let loaded: typeof import("./rich-editor").RichEditor | undefined;
 const listeners = new Set<() => void>();
-// Preloaded first at idle, as Linear's editors are (`preloadOrder:10`); a failed fetch is forgotten, so the next editor
-// shown asks again.
 const editorChunk = loadable(
   "rich-editor",
   () =>
@@ -21,14 +19,13 @@ const editorChunk = loadable(
       loaded = module.RichEditor;
       for (const listener of listeners) listener();
     }),
-  10,
+  "skip",
 );
 /** Fetches the editor chunk once; every editor on screen takes over when it arrives. */
 export const loadEditor = () => editorChunk.load().catch(() => {});
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
 // Kept out of the board's startup payload (BJ-110). A first screen with an issue (or the inbox's) needs it at once
-// (Linear's `loadAtStartupForPath`); elsewhere the first pointer over an issue or the first key press fetches it, unless
-// the idle walk got there first.
+// (Linear's `loadAtStartupForPath`); elsewhere the first pointer over an issue or the first key press fetches it.
 if (typeof window !== "undefined" && (/^\/(issue|inbox)\b/.test(routePath(location.pathname)) || /[?&]issue=/.test(location.search))) void loadEditor();
 else if (typeof window !== "undefined") {
   const intents = ["pointerover", "keydown"] as const;

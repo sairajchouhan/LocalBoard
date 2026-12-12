@@ -245,15 +245,15 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
     window.addEventListener("focus", reloadViews);
     window.addEventListener("focus", () => void refreshSharedPreferences());
     window.addEventListener("online", () => void refreshSharedPreferences());
-    let preferencesTimer: number | undefined;
-    let clockTimer: number | undefined;
+    let preferencesTimer: ReturnType<typeof setInterval> | undefined;
+    let clockTimer: ReturnType<typeof setInterval> | undefined;
     const tick = () => set({ clock: Date.now() });
     const schedule = () => {
-      if (preferencesTimer !== undefined) window.clearInterval(preferencesTimer);
-      if (clockTimer !== undefined) window.clearInterval(clockTimer);
+      clearInterval(preferencesTimer);
+      clearInterval(clockTimer);
       if (typeof document !== "undefined" && document.hidden) return;
-      preferencesTimer = window.setInterval(() => void refreshSharedPreferences(), 30_000);
-      clockTimer = window.setInterval(tick, 60_000);
+      preferencesTimer = setInterval(() => void refreshSharedPreferences(), 30_000);
+      clockTimer = setInterval(tick, 60_000);
     };
     if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
       schedule();

@@ -904,6 +904,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
   return {
     BOARDS, estimates: () => ESTIMATES, ledger, notificationActivity, inboxEnrichment, userData, views,
     syncHealth, issues, streamIssues, properties, searchText,
+    boardPage: (query: import("./board-page").BoardPageRequest) =>
+      query.revision === undefined && store.count(query.board) < 5000 ? null : store.boardPage(BOARDS, query),
     localSearch: (query: LocalSearchRequest, signal: AbortSignal) => localSearch(store, BOARDS, query, signal), syncStats, watch, start, boards, addBoard,
     removeBoard, sprintsChanged, boardsOf: (key: string) => store.boardsOf(key), issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
     smartLinkDetails, clientInfo, options,

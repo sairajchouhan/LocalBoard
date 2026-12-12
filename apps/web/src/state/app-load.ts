@@ -61,6 +61,7 @@ import { resolveHomePlace } from "@localboard/shared/home-view";
 import { queryClient, commit, get, set, ME } from "./store";
 import { reopenComposer, restoreSelection } from "../features/issue/refused-create";
 import { pruneSubIssueDrafts } from "../features/issue/sub-issue-draft";
+import { readPagedBoard, startBoardPaging } from "./board-paging";
 import { issueBootPath } from "./issue-boot";
 import { afterBootPaint } from "../boot-shell";
 import { onSharedPreferencesChange, refreshSharedPreferences } from "./shared-preferences";
@@ -187,7 +188,11 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
   const path = get().boards.length ? undefined
     : issueBootPath(new URL(location.href), home, boards, preferences, local.changes.map((change) => change.key));
   const list = async () => ({ kind: "list" as const, ...(await fetchIssueList(bootSignal())) });
-  const first = path ? await fetchBoardIssueBoot(path, bootSignal()).catch(list) : await list();
+  const params = path && !opened && !local.changes.length ? new URL(path, location.href).searchParams : null;
+  const target = params?.get("scope") === "all" && boards.find(b => b.id === Number(params.get("board")));
+  const paged = target && preferences[target.id]
+    ? await readPagedBoard(target, preferences[target.id]!, bootSignal()).catch(() => null) : null;
+  const first = paged ?? (path ? await fetchBoardIssueBoot(path, bootSignal()).catch(list) : await list());
   // A direct read can have the mirror keep an issue that no board holds.
   const boot = opened && !first.issues.some((i) => i.key === opened) && (await preloadFound(opened))
     ? await list()
@@ -215,7 +220,8 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
     namespace,
     writable: client.writable === true,
     issues,
-    mirrorRevision: boot.kind === "list" ? boot.revision : 0,
+    boardPaging: boot.kind === "paged" ? boot.paging : null,
+    mirrorRevision: boot.kind === "stream" ? 0 : boot.revision,
     full,
     defaults,
     preferences,
@@ -225,7 +231,8 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
     favorites: liveFavorites(savedViews),
     ...history,
   }, false);
-  navigate({ board, view: preferences[board]?.display.openIn ?? "side" });
+  navigate({ board: paged?.paging.board ?? board, view: preferences[board]?.display.openIn ?? "side" });
+  if (paged) startBoardPaging();
   startSaving();
   const hydration = boot.kind === "stream" ? (async () => {
     await afterBootPaint();
@@ -236,7 +243,7 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
     if (client.writable === true) pruneSubIssueDrafts(namespace, get().issues);
   })() : undefined;
   if (hydration) holdIssueBoot(hydration);
-  else if (client.writable === true) pruneSubIssueDrafts(namespace, issues);
+  else if (!paged && client.writable === true) pruneSubIssueDrafts(namespace, issues);
   scheduleSearchText();
   resumeSync(local.changes, inJira);
   const reloadViews = () => void refreshSavedViews().catch(viewError);

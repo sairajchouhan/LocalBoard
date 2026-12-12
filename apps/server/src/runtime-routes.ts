@@ -1,3 +1,4 @@
+import { isBoardPageRequest, type BoardPageRequest, type BoardPageResult } from "./board-page";
 import type { LocalSearchRequest, LocalSearchResult } from "@localboard/shared/local-search";
 import { parseIssueSearch } from "@localboard/shared/issue-search-query";
 import type { Database } from "bun:sqlite";
@@ -195,6 +196,7 @@ export type RuntimeRoutesDeps<Index> = {
   };
   issues: {
     searchText: (key?: string) => SearchTextEntries;
+    boardPage?: (query: BoardPageRequest) => BoardPageResult | null;
     localSearch?: (query: LocalSearchRequest, signal: AbortSignal) => Promise<LocalSearchResult | null>;
     list: () => { body: string; revision: number };
     stream?: ReturnType<typeof propertyFeed>["streamIssues"];
@@ -536,6 +538,12 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       response.headers.set("X-Mirror-Revision", String(revision));
       return response;
     }),
+    "/api/board-page": { POST: localOnly(async (req: Request) => {
+      const query: unknown = await req.json().catch(() => null);
+      if (!isBoardPageRequest(query) || query.statuses.length > 64)
+        return Response.json({ error: "Invalid board page" }, { status: 400 });
+      return Response.json(deps.issues.boardPage?.(query) ?? null);
+    }) },
     "/api/local-search": { GET: localOnly(async (req) => {
       const params = new URL(req.url).searchParams;
       const query = parseIssueSearch(params);

@@ -38,6 +38,7 @@ import { useRecordVisits } from "./features/navigation/recents";
 import { RouteTitle } from "./features/navigation/route-title-updater";
 import { Preferences } from "./features/navigation/preferences";
 import { BoardView } from "./routes/board-view";
+import { ensureCompleteIssues } from "./state/board-paging";
 import { recentBoards, type BoardScrollPositions } from "./lib/board-cache";
 import { InboxHost, IssueHost } from "./routes/tree";
 import { EpicSwitcher } from "./features/epics/epic-switcher";
@@ -159,7 +160,14 @@ function Shell({ children }: { children: ReactNode }) {
   const boards = useStore((s) => s.boards);
   const covered = useStore(boardsCovered);
   const sidebarHidden = useStore((s) => s.sidebarHidden);
+  const recovering = useStore(s => s.boardPaging?.recovering);
+  const error = useStore(s => s.boardPaging?.error);
   useEffect(() => installFocusObserver(() => get()), []);
+  if (recovering) return error ? (
+    <BootScreen role="alert" title="Couldn't load all issues" actions={
+      <Button variant="primary" size="medium" onClick={() => void ensureCompleteIssues().catch(() => {})}>Try again</Button>
+    }>{error}</BootScreen>
+  ) : <AppLoading className="h-screen" />;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

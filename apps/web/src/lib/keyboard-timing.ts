@@ -25,6 +25,7 @@ export function startKeyboardAction(action: KeyboardAction, startTime?: number) 
   const start =
     startTime ?? (lastKeydownStamp !== undefined && now - lastKeydownStamp < 1000 ? lastKeydownStamp : now);
   pending.set(action, start);
+  perf.clearMarks(`kb:${action}:start`);
   perf.mark(`kb:${action}:start`, { startTime: start });
 }
 
@@ -36,7 +37,9 @@ export function finishKeyboardAction(action: KeyboardAction): number | undefined
   const perf = globalThis.performance;
   if (!perf) return undefined;
   const end = perf.now();
+  perf.clearMarks(`kb:${action}:end`);
   perf.mark(`kb:${action}:end`, { startTime: end });
+  perf.clearMeasures(`kb:${action}`);
   perf.measure(`kb:${action}`, { start, end });
   return end - start;
 }

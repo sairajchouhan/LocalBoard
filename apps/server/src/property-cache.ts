@@ -66,8 +66,8 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs, policy = SYNC_
     const touched = recentlyTouched(db, policy, now);
     const recent = [...touched, ...missingLinkTitles(db)];
     const due = db
-      .query<{ key: string; full: string; slim: string; linksOnly: number }, [number, number, string, number, number, string]>(
-        `SELECT i.key,i.full,i.slim,
+      .query<{ key: string; linksOnly: number }, [number, number, string, number, number, string]>(
+        `SELECT i.key,
           (p.key IS NOT NULL AND p.source_updated = json_extract(i.slim,'$.updated') AND p.synced >= ?
             AND NOT (json_array_length(p.data,'$.errors') > 0 AND p.synced < ?) AND i.key IN (SELECT value FROM json_each(?))) AS linksOnly
         FROM issues i LEFT JOIN issue_properties p ON p.key=i.key
@@ -94,19 +94,33 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs, policy = SYNC_
     try {
       for (const row of linksOnly) {
         const old = db
-          .query<{ data: string; source_updated: string }, [string]>("SELECT data,source_updated FROM issue_properties WHERE key = ?")
-          .get(row.key)!;
+          .query<{ source_updated: string }, [string]>(`SELECT p.source_updated FROM issue_properties p
+            JOIN issues i ON i.key = p.key WHERE p.key = ? AND p.source_updated = json_extract(i.slim,'$.updated')`)
+          .get(row.key);
+        if (!old) {
+          pending--;
+          continue;
+        }
         // A failed read keeps the links it had; the issue is due again on the next gap.
         const links = await jira<any[]>(`/rest/api/3/issue/${encodeURIComponent(row.key)}/remotelink`, {
           signal: AbortSignal.timeout(30000),
         }).then(remoteLinkData, () => undefined);
-        save(row.key, old.source_updated, { ...JSON.parse(old.data), ...links });
+        const current = db
+          .query<{ data: string }, [string, string]>(`SELECT p.data FROM issue_properties p JOIN issues i ON i.key = p.key
+            WHERE p.key = ? AND p.source_updated = ? AND p.source_updated = json_extract(i.slim,'$.updated')`)
+          .get(row.key, old.source_updated);
+        if (current) save(row.key, old.source_updated, { ...JSON.parse(current.data), ...links });
         pending--;
       }
       for (let offset = 0; offset < rows.length; offset += 500) {
-        const batch = rows
-          .slice(offset, offset + 500)
+        const keys = rows.slice(offset, offset + 500).map((row) => row.key);
+        const batch = db
+          .query<{ key: string; full: string; slim: string }, [string]>(`SELECT i.key,i.full,i.slim
+            FROM json_each(?) due JOIN issues i ON i.key = due.value ORDER BY CAST(due.key AS INTEGER)`)
+          .all(JSON.stringify(keys))
           .map((r) => ({ ...r, raw: JSON.parse(r.full), issue: JSON.parse(r.slim) }));
+        pending -= keys.length - batch.length;
+        if (!batch.length) continue;
         const histories = new Map<string, History[]>();
         let historyError = false;
         try {
@@ -180,7 +194,12 @@ export function createPropertyCache({ db, jira, boards, maxAgeMs, policy = SYNC_
                 errors.push("Web links unavailable");
               }
               if (errors.length) data.errors = errors;
-              save(row.key, row.issue.updated, data);
+              db.query(`INSERT INTO issue_properties (key, source_updated, synced, data)
+                SELECT key, ?, ?, ? FROM issues WHERE key = ? AND slim = ? AND full = ?
+                ON CONFLICT(key) DO UPDATE SET source_updated = excluded.source_updated,
+                  synced = excluded.synced, data = excluded.data`).run(
+                row.issue.updated, Date.now(), JSON.stringify(data), row.key, row.slim, row.full,
+              );
               pending--;
             }
           }),

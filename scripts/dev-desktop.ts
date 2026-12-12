@@ -17,6 +17,9 @@ import { ensureElectron } from "../apps/desktop/scripts/electron";
 import { startDesktopJira, type DesktopJira } from "./fixtures/desktop-jira";
 
 const repo = resolve(import.meta.dir, "..");
+const issuesIndex = process.argv.indexOf("--issues");
+const issues = issuesIndex === -1 ? 1 : Number(process.argv[issuesIndex + 1]);
+if (!Number.isSafeInteger(issues) || issues < 1) throw new Error("--issues must be a positive safe integer.");
 const watchedDirectories = [join(repo, "apps/desktop/src"), join(repo, "packages/contracts/src")];
 const restartDebounceMs = 120;
 // The shell gives its sidecar up to 5 s to close before it exits (apps/desktop/src/backend.ts).
@@ -241,7 +244,7 @@ async function shutdown(exitCode: number): Promise<never> {
 async function main(): Promise<void> {
   for (const directory of [home, userData, shellDir, certDir, join(root, "gh")]) mkdirSync(directory, { recursive: true, mode: 0o700 });
   port = await isolatedPort();
-  const jira = fixture = await startDesktopJira(certDir);
+  const jira = fixture = await startDesktopJira(certDir, { issues });
   [electronPath] = await Promise.all([ensureElectron(), buildDesktopShell(shellDir)]);
   writeFileSync(join(home, "settings.json"), JSON.stringify({ site: jira.site, boards: [1], writes: false }, null, 2) + "\n");
 

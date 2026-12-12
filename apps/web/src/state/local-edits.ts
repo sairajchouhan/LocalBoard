@@ -142,6 +142,12 @@ export const hasLocalJiraChanges = (key: string) =>
   [...(localFields.get(key) ?? [])].some((field) => JIRA_ISSUE_FIELDS.includes(field as never)) ||
   !!fullFields.get(key)?.size ||
   hasPendingWrite(key);
+export function hasWorkspaceSearchEdits() {
+  if (createdKeys.size || get().pendingWrites) return true;
+  for (const key of localFields.keys()) if (hasLocalJiraChanges(key)) return true;
+  for (const fields of fullFields.values()) if (fields.size) return true;
+  return false;
+}
 export function clearLocalEdits(key: string) {
   localFields.set(key, new Set());
   fullFields.set(key, new Set());
@@ -363,11 +369,12 @@ export function mergeFull(key: string, record: Full) {
   needsFullRefresh.delete(key);
   const issue = state.issues.get(key);
   if (issue) {
+    const resources = hasPendingWrite(key)
+      ? issue.resources
+      : withJiraLinks(issue.resources, full.remotelinks, state.writable);
     const candidate: Issue = {
       ...issue,
-      ...(hasPendingWrite(key)
-        ? {}
-        : { resources: withJiraLinks(issue.resources, full.remotelinks, state.writable) }),
+      ...(resources !== issue.resources ? { resources } : {}),
       ...(full.fields.comment
         ? {
             comments: visibleCommentTotal(
@@ -377,7 +384,8 @@ export function mergeFull(key: string, record: Full) {
             ),
           }
         : {}),
-      ...(!localFields.get(key)?.has("description")
+      ...(!localFields.get(key)?.has("description") &&
+      (issue.description !== undefined || state.searchTextStatus !== "idle")
         ? { description: adfToText(full.fields.description) }
         : {}),
     };

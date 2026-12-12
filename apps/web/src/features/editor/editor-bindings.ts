@@ -1,5 +1,5 @@
-import type { Hotkey } from "@tanstack/react-hotkeys";
-export const editorBindings: { id: string; name: string; hotkey: Hotkey }[] = [
+import type { Hotkey, HotkeyChord } from "@tanstack/react-hotkeys";
+export const editorBindings: { id: string; name: string; hotkey: HotkeyChord }[] = [
   { id: "strong", name: "Bold", hotkey: "Mod+B" },
   { id: "em", name: "Italic", hotkey: "Mod+I" },
   { id: "underline", name: "Underline", hotkey: "Mod+U" },
@@ -10,13 +10,13 @@ export const editorBindings: { id: string; name: string; hotkey: Hotkey }[] = [
   ...[0, 1, 2, 3, 4].map((level) => ({
     id: `heading-${level}`,
     name: level ? `Heading ${level}` : "Regular text",
-    hotkey: `Mod+Alt+${level}` as Hotkey,
+    hotkey: `Mod+Alt+${level}` as HotkeyChord,
   })),
   // Linear's second heading keys.
   ...[1, 2, 3, 4].map((level) => ({
     id: `heading-${level}-control`,
     name: `Heading ${level}`,
-    hotkey: `Control+Shift+${level}` as Hotkey,
+    hotkey: `Control+Shift+${level}` as HotkeyChord,
   })),
   { id: "bullet", name: "Bulleted list", hotkey: "Mod+Shift+8" },
   { id: "ordered", name: "Numbered list", hotkey: "Mod+Shift+9" },

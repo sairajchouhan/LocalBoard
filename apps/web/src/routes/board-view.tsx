@@ -37,6 +37,7 @@ import { DueIcon, Icon, LabelDot, PriorityIcon, StatusIcon, TypeDot } from "../c
 import { ME, get, set, subscribe, timed, useStore, statusOf, issueBoardId } from "../state/store";
 import { priorityLabel } from "@localboard/shared/priority";
 import { countRender } from "../lib/render-counts";
+import { rememberBoardScroll, restoreBoardScroll, type BoardScrollPositions } from "../lib/board-cache";
 import { actions, beginCreateInView, record } from "../state/issue-actions";
 import { historyWarmer, loadFull } from "../state/server-data";
 import { navigate, preloadOnHover, ui } from "../features/navigation/app-navigation";
@@ -217,10 +218,12 @@ type BoardActions = {
 // Memoised: an overlay opening (⌘K) re-renders App, and must not re-render every board.
 export const BoardView = memo(function BoardView({
   board: source,
+  scrollPositions,
   active,
   shown,
 }: {
   board: Board;
+  scrollPositions: BoardScrollPositions;
   active: boolean;
   shown: boolean;
 }) {
@@ -421,6 +424,7 @@ export const BoardView = memo(function BoardView({
   }, [show, layout, listed, d.layout, d.rows]);
   // The prefetch order follows the cards and rows just laid out, so which groups show is decided once.
   const order = useMemo(() => layoutOrder(layout.show, layout, prefs, universe, listed), [layout, prefs, universe, listed]);
+  const flatVisibleKeys = useMemo(() => order.flat().map(issueKey), [order]);
   useLayoutEffect(() => {
     if (!shown) return;
     finishKeyboardAction("status-move");
@@ -436,12 +440,11 @@ export const BoardView = memo(function BoardView({
     historyWarmer.warmSoon(key);
     const timer = setTimeout(() => {
       if (!get().fullErrors.get(key)) void loadFull(key);
-      const flat = order.flat();
-      const i = flat.findIndex((x) => x.key === key);
+      const i = flatVisibleKeys.indexOf(key);
       if (i >= 0)
         for (const offset of [-2, -1, 1, 2]) {
-          const near = flat[i + offset];
-          if (near) void loadFull(near.key);
+          const near = flatVisibleKeys[i + offset];
+          if (near) void loadFull(near);
         }
     }, PREFETCH_DELAY);
     return () => clearTimeout(timer);
@@ -449,7 +452,6 @@ export const BoardView = memo(function BoardView({
   }, [active, selected, visible]);
 
   // Publish the visible rendered keys to the single focus controller (handles stale pruning & post-close focus delivery).
-  const flatVisibleKeys = useMemo(() => order.flat().map(issueKey), [order]);
   useFocusSurface("board", flatVisibleKeys, { active, shown });
 
   const actionStateRef = useRef({ board, d, universe, scope: prefs.scope, personal, show, rows: layout.rows });
@@ -516,12 +518,22 @@ export const BoardView = memo(function BoardView({
   if (shown && !wasShownRef.current) shownVersionRef.current += 1;
   wasShownRef.current = shown;
   const shownVersion = shownVersionRef.current;
+  const root = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (shown && root.current) restoreBoardScroll(root.current, scrollPositions);
+  }, [shown, scrollPositions]);
   const boardScroller = useRef<HTMLDivElement>(null);
   useDragAutoScroll(boardScroller);
   if (board.sprints && prefs.scope === "sprints")
     return <div className={shown ? "flex min-w-0 flex-1" : "hidden"}><SprintCatalog board={board} issues={universe} /></div>;
   return (
-    <div className={`${shown ? "flex" : "hidden"} min-w-0 min-h-0 flex-1`}>
+    <div
+      ref={root}
+      onScrollCapture={(event) => {
+        if (shown) rememberBoardScroll(event.target as HTMLElement, scrollPositions);
+      }}
+      className={`${shown ? "flex" : "hidden"} min-w-0 min-h-0 flex-1`}
+    >
       <div className="relative flex min-w-0 min-h-0 flex-1 flex-col" data-layout={d.layout}>
         {(selectedSprint || (prefs.scope === "active" && activeSprints.length > 0)) && (
           <div className="flex shrink-0 flex-col border-t border-line">

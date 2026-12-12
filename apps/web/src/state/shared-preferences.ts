@@ -112,11 +112,11 @@ export function refreshSharedPreferences(): Promise<void> {
       const pending = decodeStored(raw, readPending, null);
       return pending ? [{ key, raw, pending }] : [];
     });
-    const initial = Object.fromEntries(USER_STATE_KEYS.flatMap((key) => {
+    const write = journal.length > 0 || !imported.has(ns);
+    const initial = write ? Object.fromEntries(USER_STATE_KEYS.flatMap((key) => {
       const raw = readStorage(keys[key]);
       return decodeStored<[UserStateKey, unknown][]>(raw, (value) => [[key, value]], []);
-    }));
-    const write = journal.length > 0 || !imported.has(ns);
+    })) : undefined;
     const response = await fetchApi("/api/user-state", write ? {
       method: "POST",
       headers: { "Content-Type": "application/json" },

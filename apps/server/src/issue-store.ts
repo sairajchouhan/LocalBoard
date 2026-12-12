@@ -202,11 +202,11 @@ export function issueStore(db: Database) {
     /** Every issue on the configured `boards`, and every issue kept on no board, as JSON with its `boards`. Issues only on other
      *  boards (removed from the sidebar, until the next start forgets them) are left out. */
     slims: (boards: readonly number[]) => listed<{ key: string; slim: string }>(boards, "i.key, i.slim").map((r) => r.slim),
-    searchText(boards: readonly number[]): SearchTextEntries {
-      const rows = db.query<{ key: string; description: string; comments: string }, []>(
+    searchText(boards: readonly number[], key?: string): SearchTextEntries {
+      const rows = db.query<{ key: string; description: string; comments: string }, string[]>(
         `SELECT i.key, i.description, i.comment_text AS comments
-         FROM issues i WHERE (${visible(inList(boards))}) AND (i.description <> '' OR i.comment_text <> '')`,
-      ).all();
+         FROM issues i WHERE ${key === undefined ? "" : "i.key = ? AND "}(${visible(inList(boards))}) AND (i.description <> '' OR i.comment_text <> '')`,
+      ).all(...(key === undefined ? [] : [key]));
       return Object.fromEntries(rows.map(({ key, description, comments }) => [key, [description, comments]]));
     },
     /** Enrichment progress computed directly in SQLite without reading or parsing every slim row in JS. */
@@ -231,6 +231,14 @@ export function issueStore(db: Database) {
         "i.key, i.slim, p.data, p.source_updated",
         "LEFT JOIN issue_properties p ON p.key = i.key",
       ),
+    searchBatch(boards: readonly number[], after: string, limit: number, membership: boolean) {
+      const ids = inList(boards);
+      const rows = db.query<{ key: string; slim: string; description: string; commentText: string; held: string | null }, [string, number]>(`
+        SELECT i.key, i.slim, i.description, i.comment_text AS commentText, ${membership ? heldBy(ids) : "NULL AS held"}
+        FROM issues i WHERE i.key > ? AND (${visible(ids)}) ORDER BY i.key LIMIT ?
+      `).all(after, limit);
+      return rows;
+    },
     /** Full property rows including search text, used only for the rare full-snapshot poll fallback. */
     propertyRowsWithText: (boards: readonly number[]) =>
       listed<PropertyRow>(

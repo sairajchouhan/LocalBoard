@@ -19,10 +19,42 @@ if (directory && process.versions.electron && process.type === "browser") {
   session.post("Profiler.enable");
   const startedUnixMs = performance.timeOrigin + performance.now();
   session.post("Profiler.start");
+  let app;
+  const metricsFile = path.join(out, "process-metrics.jsonl");
+  let metricsTimer;
+  const sampleMetrics = () => {
+    const unixMs = Date.now();
+    const processes = app.getAppMetrics().map((metric) => ({
+      pid: metric.pid,
+      type: metric.type,
+      name: metric.name,
+      serviceName: metric.serviceName,
+      creationTimeUnixMs: metric.creationTime,
+      workingSetBytes: metric.memory.workingSetSize * 1024,
+      cumulativeCpuSeconds: metric.cpu.cumulativeCPUUsage ?? null,
+    }));
+    fs.appendFileSync(metricsFile, JSON.stringify({ unixMs, processes }) + "\n");
+  };
+  const scheduleMetrics = () => {
+    metricsTimer = setTimeout(() => {
+      sampleMetrics();
+      scheduleMetrics();
+    }, 1000 - Date.now() % 1000);
+    metricsTimer.unref();
+  };
   let finished = false;
+  // NODE_OPTIONS preloads run before Electron installs its module loader.
+  setImmediate(async () => {
+    app = require("electron").app;
+    await app.whenReady();
+    if (finished) return;
+    sampleMetrics();
+    scheduleMetrics();
+  });
   const finish = (reason) => {
     if (finished) return;
     finished = true;
+    clearTimeout(metricsTimer);
     // An in-process inspector session answers synchronously, so this also works from an "exit" listener.
     session.post("Profiler.stop", (error, result) => {
       if (!error) fs.writeFileSync(path.join(out, `main-${process.pid}.cpuprofile`), JSON.stringify(result.profile));

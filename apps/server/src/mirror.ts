@@ -1,3 +1,5 @@
+import { localSearch } from "./local-search";
+import type { LocalSearchRequest } from "@localboard/shared/local-search";
 import { createJiraOptions } from "./jira-options";
 import { openUserData } from "./user-state";
 import { Database } from "bun:sqlite";
@@ -385,7 +387,7 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
     telemetry.recordHttpPoll();
     return feed.poll(after);
   };
-  const searchText = () => store.searchText(BOARDS);
+  const searchText = (key?: string) => store.searchText(BOARDS, key);
 
   type Client = { issue?: string; issues?: string[]; active?: boolean; send: (event?: ServerEvent) => void };
   const live = { clients: new Set<Client>(), wake: () => {}, wakeInbox: () => {}, wakeOpen: () => {} };
@@ -901,7 +903,8 @@ export function createMirror({ configuration, jira, cacheFile, userFile, saveAdd
 
   return {
     BOARDS, estimates: () => ESTIMATES, ledger, notificationActivity, inboxEnrichment, userData, views,
-    syncHealth, issues, streamIssues, properties, searchText, syncStats, watch, start, boards, addBoard,
+    syncHealth, issues, streamIssues, properties, searchText,
+    localSearch: (query: LocalSearchRequest, signal: AbortSignal) => localSearch(store, BOARDS, query, signal), syncStats, watch, start, boards, addBoard,
     removeBoard, sprintsChanged, boardsOf: (key: string) => store.boardsOf(key), issue, workflowPlace, history, pullRequests, refresh, avatar, favicon, media,
     smartLinkDetails, clientInfo, options,
   };

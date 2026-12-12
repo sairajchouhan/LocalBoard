@@ -64,6 +64,7 @@ export async function startDesktopJira(
     fields: {
       summary: index === 0 ? SYNTHETIC_ISSUE_TITLE : `${SYNTHETIC_ISSUE_TITLE} ${index + 1}`,
       labels: [],
+      watches: { watchCount: 0 },
       status,
       issuetype: { id: "1", name: "Task", hierarchyLevel: 0 },
       project: { id: "1", key: "SYN", name: "Synthetic" },
@@ -79,7 +80,7 @@ export async function startDesktopJira(
     port,
     tls: { cert: Bun.file(cert), key: Bun.file(key) },
     async fetch(req) {
-      const path = new URL(req.url).pathname;
+      const { pathname: path, searchParams } = new URL(req.url);
       if (path === "/_edge/tenant_info") return Response.json({});
       const token = accepted.get(req.headers.get("Authorization") ?? "");
       if (token === undefined) return new Response(null, { status: 401 });
@@ -109,12 +110,15 @@ export async function startDesktopJira(
         edits.push({ key: edited.key, fields });
         return new Response(null, { status: 204 });
       }
+      if (req.method === "POST" && path === "/rest/api/3/changelog/bulkfetch")
+        return Response.json({ issueChangeLogs: [] });
       // Otherwise only GET reads are answered; anything else falls through to 404 like e2e/profile-server.ts.
       if (req.method !== "GET") {
         console.error(`dev:desktop fixture has no ${req.method} ${path}`);
         return new Response(null, { status: 404 });
       }
       if (path === "/rest/api/3/myself") return Response.json({ accountId: "1", displayName: "Desktop Dev" });
+      if (/^\/rest\/api\/3\/issue\/SYN-\d+\/remotelink$/.test(path)) return Response.json([]);
       if (path === "/rest/api/3/field") return Response.json([]);
       if (path === "/rest/api/3/status") return Response.json([status]);
       if (path === "/rest/agile/1.0/board") return Response.json({ values: [board], isLast: true });
@@ -122,7 +126,12 @@ export async function startDesktopJira(
       if (path === "/rest/agile/1.0/board/1/configuration") {
         return Response.json({ ...board, columnConfig: { columns: [{ name: status.name, statuses: [{ id: status.id }] }] } });
       }
-      if (path === "/rest/agile/1.0/board/1/issue") return Response.json({ total: issues.length, issues: issues.map(withAttachments) });
+      if (path === "/rest/agile/1.0/board/1/issue") {
+        const startAt = Number(searchParams.get("startAt") ?? 0);
+        const maxResults = Number(searchParams.get("maxResults") ?? 100);
+        return Response.json({ startAt, maxResults, total: issues.length,
+          issues: issues.slice(startAt, startAt + maxResults).map(withAttachments) });
+      }
       const content = /^\/rest\/api\/3\/attachment\/content\/(\d+)$/.exec(path);
       const stored = content && contents.get(content[1]!);
       if (stored) return new Response(stored.bytes, { headers: { "Content-Type": stored.type } });

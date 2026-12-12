@@ -145,7 +145,6 @@ let pendingFocus: PendingFocus = null;
 const listeners = new Set<() => void>();
 const peekHydraters = new Set<(key: string) => void>();
 const surfaceOrders = new Map<FocusSurface, readonly string[]>();
-const surfaceSets = new Map<FocusSurface, ReadonlySet<string>>();
 
 export function sameTarget(a: FocusTarget | null | undefined, b: FocusTarget | null | undefined): boolean {
   if (a === b) return true;
@@ -284,26 +283,21 @@ export function noteKeyStep(): void {
 // --- Surface visibility & ordering ---
 
 export function setSurfaceOrder(surface: FocusSurface, orderedIds: readonly string[], reconcile: boolean): void {
-  const prev = surfaceOrders.get(surface);
-  const unchanged =
-    prev !== undefined &&
-    prev.length === orderedIds.length &&
-    prev.every((id, index) => id === orderedIds[index]);
-  if (!unchanged) {
+  const previous = surfaceOrders.get(surface);
+  if (previous !== orderedIds &&
+      (previous?.length !== orderedIds.length || !previous.every((id, i) => id === orderedIds[i])))
     surfaceOrders.set(surface, orderedIds);
-    surfaceSets.set(surface, new Set(orderedIds));
-  }
   if (!reconcile) return;
-  const visible = surfaceSets.get(surface)!;
+  const visible = orderedIds;
   let next = state;
-  if (next.active?.surface === surface && !visible.has(next.active.id) && next.layers.length === 0) {
+  if (next.active?.surface === surface && !visible.includes(next.active.id) && next.layers.length === 0) {
     pendingFocus = null;
     next = { ...next, active: null, reason: "clear" };
   }
-  if (next.hovered?.surface === surface && !visible.has(next.hovered.id)) {
+  if (next.hovered?.surface === surface && !visible.includes(next.hovered.id)) {
     next = { ...next, hovered: null };
   }
-  if (next.peek && surface === "board" && !visible.has(next.peek.key)) {
+  if (next.peek && surface === "board" && !visible.includes(next.peek.key)) {
     next = { ...next, peek: null };
   }
   if (next !== state) setState(next);
@@ -314,10 +308,9 @@ export function getSurfaceOrder(surface: FocusSurface): readonly string[] {
 }
 
 export function isTargetVisible(target: FocusTarget): boolean {
-  const set = surfaceSets.get(target.surface);
+  const order = surfaceOrders.get(target.surface);
   // If the surface hasn't published yet (e.g. hidden board remounting), treat as eligible so restore can pin it.
-  if (!set) return true;
-  return set.has(target.id);
+  return !order || order.includes(target.id);
 }
 
 // --- Route & data lifecycle hooks ---
@@ -330,8 +323,8 @@ export function setPanelReturn(target: FocusTarget | null): void {
 export function restoreFocusFromPanel(): void {
   const ret = state.panelReturn;
   if (!ret) return;
-  const visible = surfaceSets.get(ret.surface);
-  if (visible && visible.size > 0 && !visible.has(ret.id)) {
+  const visible = surfaceOrders.get(ret.surface);
+  if (visible && visible.length > 0 && !visible.includes(ret.id)) {
     clearFocus(ret.surface);
     return;
   }
@@ -388,8 +381,8 @@ export function syncFocusFromRoute(prev: FocusRouteScreen, next: FocusRouteScree
     const key = prev.selected ?? (state.panelReturn?.surface === surface ? state.panelReturn.id : null);
     if (key) {
       const target: FocusTarget = { surface, id: key };
-      const visible = surfaceSets.get(surface);
-      if (visible && visible.size > 0 && !visible.has(key)) {
+      const visible = surfaceOrders.get(surface);
+      if (visible && visible.length > 0 && !visible.includes(key)) {
         clearFocus(surface);
       } else {
         focusItem(target, "restore");
@@ -719,5 +712,4 @@ export function resetFocusStore(): void {
   state = INITIAL;
   pendingFocus = null;
   surfaceOrders.clear();
-  surfaceSets.clear();
 }

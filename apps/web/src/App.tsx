@@ -38,6 +38,7 @@ import { useRecordVisits } from "./features/navigation/recents";
 import { RouteTitle } from "./features/navigation/route-title-updater";
 import { Preferences } from "./features/navigation/preferences";
 import { BoardView } from "./routes/board-view";
+import { recentBoards, type BoardScrollPositions } from "./lib/board-cache";
 import { InboxHost, IssueHost } from "./routes/tree";
 import { EpicSwitcher } from "./features/epics/epic-switcher";
 import { ViewPeek } from "./features/views/view-peek";
@@ -202,15 +203,16 @@ function Shell({ children }: { children: ReactNode }) {
 const boardsCovered = (s: ReturnType<typeof get>) =>
   (s.panel && !!s.selected && (s.view === "page" || !!s.document)) || s.inbox || s.epics;
 
-/** Boards opened this session stay mounted (hidden) so switching back is instant; only the active one shows the selection. */
+/** The three most recently active boards stay mounted; only the active one shows the selection. */
 const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; covered: boolean }) {
   countRender("Boards");
   const boardId = useStore((s) => s.board);
   // Adjusted during render.
-  const [visited, setVisited] = useState(() => new Set([boardId]));
-  if (!visited.has(boardId)) setVisited(new Set(visited).add(boardId));
+  const [recent, setRecent] = useState(() => [boardId]);
+  const [scrollPositions] = useState<BoardScrollPositions>(() => new Map());
+  if (recent[0] !== boardId) setRecent(recentBoards(recent, boardId));
   return boards
-    .filter((b) => visited.has(b.id))
+    .filter((b) => b.id === boardId || recent.includes(b.id))
     .map((b) => {
       const shown = !covered && b.id === boardId;
       return (
@@ -221,6 +223,7 @@ const Boards = memo(function Boards({ boards, covered }: { boards: Board[]; cove
         >
           <BoardView
             board={b}
+            scrollPositions={scrollPositions}
             active={b.id === boardId}
             shown={shown}
           />

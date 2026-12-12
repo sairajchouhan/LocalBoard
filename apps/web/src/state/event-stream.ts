@@ -1,4 +1,5 @@
 import { apiURL } from "../lib/profile";
+import { desktopBridge } from "../lib/desktop";
 /**
  * The `/api/events` stream, shared by every tab of the browser.
  *
@@ -85,6 +86,8 @@ export function openEventStream(next: EventHandlers): EventStream {
 
 function start() {
   started = true;
+  // The desktop app has one BrowserWindow, so it needs no cross-tab leader or heartbeat.
+  if (desktopBridge) return;
   try {
     channel = new BroadcastChannel(CHANNEL);
   } catch {

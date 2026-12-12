@@ -197,6 +197,48 @@ describe("focus-store", () => {
     expect(getFocus().peek).toBeNull();
   });
 
+  test("revisiting an immutable order restores membership and reconciles stale focus", () => {
+    const first = Object.freeze(["TEST-1", "TEST-2"]);
+    const second = Object.freeze(["TEST-3"]);
+    setSurfaceOrder("board", first, true);
+    setSurfaceOrder("board", second, true);
+    focusItem({ surface: "board", id: "TEST-3" }, "step");
+    setHoveredItem({ surface: "board", id: "TEST-3" });
+    togglePeek("TEST-3");
+
+    setSurfaceOrder("board", first, true);
+    expect(getSurfaceOrder("board")).toBe(first);
+    expect(isTargetVisible({ surface: "board", id: "TEST-1" })).toBe(true);
+    expect(isTargetVisible({ surface: "board", id: "TEST-3" })).toBe(false);
+    expect(getFocus().active).toBeNull();
+    expect(getFocus().hovered).toBeNull();
+    expect(getFocus().peek).toBeNull();
+    expect(getPendingFocus()).toBeNull();
+
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    expect(resolveIssueKey(baseApp(), getFocus())).toBe("TEST-2");
+  });
+
+  test("an identical order still reconciles when reconciliation was deferred", () => {
+    const order = Object.freeze(["TEST-1"]);
+    focusItem({ surface: "board", id: "TEST-2" }, "step");
+    setHoveredItem({ surface: "board", id: "TEST-2" });
+    togglePeek("TEST-2");
+    setSurfaceOrder("board", order, false);
+    expect(getFocus().active?.id).toBe("TEST-2");
+
+    setSurfaceOrder("board", order, true);
+    expect(getFocus().active).toBeNull();
+    expect(getFocus().hovered).toBeNull();
+    expect(getFocus().peek).toBeNull();
+    expect(getPendingFocus()).toBeNull();
+
+    focusItem({ surface: "board", id: "TEST-1" }, "step");
+    setSurfaceOrder("board", [...order], true);
+    expect(getSurfaceOrder("board")).toBe(order);
+    expect(resolveIssueKey(baseApp(), getFocus())).toBe("TEST-1");
+  });
+
   test("filtering out the hovered card returns issue shortcuts to the visible active card", () => {
     setSurfaceOrder("board", ["TEST-1", "TEST-2"], true);
     focusItem({ surface: "board", id: "TEST-2" }, "step");

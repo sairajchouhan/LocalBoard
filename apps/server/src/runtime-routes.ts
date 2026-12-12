@@ -1,3 +1,5 @@
+import type { LocalSearchRequest, LocalSearchResult } from "@localboard/shared/local-search";
+import { parseIssueSearch } from "@localboard/shared/issue-search-query";
 import type { Database } from "bun:sqlite";
 import { isSprintCommand, isWriteOps } from "./write-request";
 import { createWriteJournal, WriteIdentityConflict } from "./write-journal";
@@ -192,7 +194,8 @@ export type RuntimeRoutesDeps<Index> = {
     context?: (item: InboxItem, notes: readonly InboxNote[], previousCommentBody?: string) => Promise<InboxContext>;
   };
   issues: {
-    searchText: () => SearchTextEntries;
+    searchText: (key?: string) => SearchTextEntries;
+    localSearch?: (query: LocalSearchRequest, signal: AbortSignal) => Promise<LocalSearchResult | null>;
     list: () => { body: string; revision: number };
     stream?: ReturnType<typeof propertyFeed>["streamIssues"];
     search: ReturnType<typeof createJiraIssueSearch>;
@@ -533,7 +536,17 @@ export function createRuntimeRoutes<Index>(deps: RuntimeRoutesDeps<Index>) {
       response.headers.set("X-Mirror-Revision", String(revision));
       return response;
     }),
-    "/api/search-text": { GET: localOnly(() => Response.json(deps.issues.searchText())) },
+    "/api/local-search": { GET: localOnly(async (req) => {
+      const params = new URL(req.url).searchParams;
+      const query = parseIssueSearch(params);
+      const revision = Number(params.get("revision"));
+      if (!query || !Number.isSafeInteger(revision) || revision <= 0)
+        return Response.json({ error: "Invalid local search" }, { status: 400 });
+      if (!deps.issues.localSearch) return new Response(null, { status: 404 });
+      const result = await deps.issues.localSearch({ ...query, revision }, req.signal);
+      return result ? Response.json(result) : new Response(null, { status: 409 });
+    }) },
+    "/api/search-text": { GET: localOnly((req) => Response.json(deps.issues.searchText(new URL(req.url).searchParams.get("key") ?? undefined))) },
     "/api/search": { GET: localOnly(jiraIssueSearchResponse(deps.issues.search)) },
     "/api/avatar": { GET: localOnly(deps.avatar) },
     "/api/favicon": { GET: localOnly(deps.favicon) },

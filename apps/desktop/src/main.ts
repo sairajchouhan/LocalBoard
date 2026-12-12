@@ -50,6 +50,7 @@ import { argvRoute, linkRoute } from "./links";
 import { applicationMenu } from "./menu";
 import { allowSchemeRequest, appOrigin, appScheme, forwardRequest, isSameOrigin, SCHEME_PRIVILEGES } from "./protocol";
 import { backendRestartDelay, RECOVERABLE_RENDER_EXITS, rendererReload } from "./recovery";
+import { configureRendererMemory } from "./renderer-memory.cjs";
 import { initialUpdateState } from "./update-machine";
 import { createDesktopUpdates, type DesktopUpdates, type Updater } from "./updates";
 import { BOUNDS_PERSIST_DEBOUNCE_MS, MIN_WINDOW_SIZE, initialBounds, normalizeBounds, windowStateFile } from "./window-state";
@@ -72,6 +73,7 @@ const appSignal = new AbortController();
 // Unpacked runs point Electron at main.cjs; packaged apps keep it in dist/.
 const shellDir = () => app.isPackaged ? join(app.getAppPath(), "dist") : app.getAppPath();
 
+configureRendererMemory(app.commandLine);
 app.setName("LocalBoard");
 if (development) app.commandLine.appendSwitch("remote-debugging-address", "127.0.0.1");
 if (isolated && (!home || !userDataOverride)) {
@@ -358,7 +360,7 @@ function createWindow(): BrowserWindow {
     if (saved.maximized) next.maximize();
     next.show();
     readState();
-    if (development) contents.openDevTools({ mode: "detach" });
+    if (development && !process.env.LOCALBOARD_STARTUP_PROFILE_DIR) contents.openDevTools({ mode: "detach" });
   });
   next.on("closed", () => {
     persist();

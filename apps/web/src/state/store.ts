@@ -261,7 +261,8 @@ queryClient.setQueryData<State>(application, {
   storage: { status: "loading" },
 });
 
-export const get = () => queryClient.getQueryData<State>(application)!;
+const applicationQuery = queryClient.getQueryCache().find<State>({ queryKey: application })!;
+export const get = () => applicationQuery.state.data!;
 export const subscribe = (listener: () => void) =>
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type === "updated" && event.query.queryKey === application) listener();

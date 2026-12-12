@@ -67,6 +67,21 @@ const visit = async (url: string) => {
 };
 const address = () => router.history.location.pathname + router.history.location.search;
 
+test("get reads direct application query replacements and subsequent store updates", async () => {
+  const { get, set, queryClient } = await import("./store");
+  const previous = get();
+  const replacement = { ...previous, syncProblem: "Direct cache update" };
+  try {
+    queryClient.setQueryData(["application"], replacement);
+    expect(get()).toBe(replacement);
+    set({ syncProblem: "Store update" });
+    expect(get().syncProblem).toBe("Store update");
+    expect(queryClient.getQueryData(["application"])).toBe(get());
+  } finally {
+    queryClient.setQueryData(["application"], previous);
+  }
+});
+
 test("personal issue edits, comments, creation and deletion undo without losing issue details", async () => {
   const { get, set, ME } = await import("./store");
   const { actions } = await import("./issue-actions");
@@ -3584,6 +3599,62 @@ test("a property poll clears omitted Jira fields and keeps browser edits", async
   } finally {
     forgetIssue(key);
     set({ issues: previous });
+  }
+});
+
+test("opening a slim issue keeps the issues map stable until boot search text arrives", async () => {
+  const { get, set } = await import("./store");
+  const { forgetIssue, mergeFull, mergeBootSearchText } = await import("./local-edits");
+  const { textToAdf } = await import("@localboard/shared/document");
+  const key = "FULL-SLIM-1";
+  const issue = writableIssue(key);
+  const { issues, full, searchTextStatus } = get();
+  const slimIssues = new Map([[key, issue]]);
+  const description = textToAdf("Rich description");
+  try {
+    set({ issues: slimIssues, full: new Map(), searchTextStatus: "idle" });
+    for (const remotelinks of [undefined, []]) {
+      mergeFull(key, { key, fields: { description, comment: { comments: [], total: 0 } }, remotelinks });
+      expect(get().issues).toBe(slimIssues);
+      expect(get().issues.get(key)).toBe(issue);
+      expect(get().issues.get(key)).not.toHaveProperty("resources");
+      expect(get().issues.get(key)).not.toHaveProperty("description");
+      expect(get().full.get(key)?.fields.description).toEqual(description);
+    }
+    mergeBootSearchText(new Map([[key, ["Rich description", "Searchable comment"]]]));
+    expect(get().issues.get(key)).toMatchObject({ description: "Rich description", commentText: "Searchable comment" });
+    expect(get().searchTextStatus).toBe("ready");
+    expect(get().full.get(key)?.fields.description).toEqual(description);
+  } finally {
+    forgetIssue(key);
+    set({ issues, full, searchTextStatus });
+  }
+});
+
+test("mergeFull still projects loaded descriptions, comment counts and changed resources", async () => {
+  const { get, set } = await import("./store");
+  const { forgetIssue, mergeFull } = await import("./local-edits");
+  const { textToAdf } = await import("@localboard/shared/document");
+  const key = "FULL-PROJECT-1";
+  const { issues, full, searchTextStatus, writable } = get();
+  try {
+    for (const status of ["idle", "loading", "ready", "unavailable"] as const) {
+      const issue = writableIssue(key, status === "idle" ? { description: "Existing text" } : {});
+      set({ issues: new Map([[key, issue]]), searchTextStatus: status, writable: true });
+      mergeFull(key, {
+        key,
+        fields: { description: textToAdf("Updated text"), comment: { comments: [], total: 2 } },
+        remotelinks: [{ url: "https://example.com/spec", title: "Spec" }],
+      });
+      expect(get().issues.get(key)).toMatchObject({
+        description: "Updated text",
+        comments: 2,
+        resources: [{ kind: "link", url: "https://example.com/spec", title: "Spec" }],
+      });
+    }
+  } finally {
+    forgetIssue(key);
+    set({ issues, full, searchTextStatus, writable });
   }
 });
 

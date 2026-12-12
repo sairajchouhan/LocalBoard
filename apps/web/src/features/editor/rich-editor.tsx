@@ -1,5 +1,5 @@
 /* oxlint-disable react/refs -- Imperative editor/menu snapshots use refs and explicitly trigger renders when their visible state changes. */
-import { useHotkeys, useHotkey } from "@tanstack/react-hotkeys";
+import { matchesKeyboardEvent, parseHotkey, useHotkey } from "@tanstack/react-hotkeys";
 import { adfToText } from "../../state/document-text";
 import { discardLateMedia, documentHasMedia, lateMediaDiscarded } from "@localboard/shared/document";
 import { Button } from "../../components/button";
@@ -127,6 +127,8 @@ export type RichEditorProps = {
    *  the line, and Enter still opens a new line inside a code block, list or checklist. */
   submitOnEnter?: boolean;
 };
+
+const editorChords = editorBindings.map((binding) => ({ ...binding, chord: parseHotkey(binding.hotkey) }));
 
 /** The menus that open at the caret, each with its Esc. */
 const caretMenus = [
@@ -588,63 +590,57 @@ export function RichEditor(props: EditorEngineProps) {
         presentation.variant === "comment",
     },
   );
-  useHotkeys(
-    editorBindings.map((binding) => ({
-      hotkey: binding.hotkey,
-      callback: (event: KeyboardEvent) => {
-        // The paste keys stay the browser's; the paste plugin reads which one it was.
-        if (binding.id.startsWith("paste-")) return;
-        if (event.target instanceof Element && event.target.closest("[data-media-interactive]"))
-          return;
-        // An open caret menu takes ⌥↑/⌥↓ to jump between its groups, as Linear's suggestion menus do.
-        const editor = view.current;
-        if (binding.id.startsWith("move-") && editor && caretMenus.some(([active]) => active(editor.state))) return;
-        // ⌘K turns selected text (or the link at the caret) into a link; at a bare caret it is the app's ⌘K, which opens the
-        // command menu, as in Linear (its editor `link` binding only acts on a selection).
-        if (binding.id === "link" && editor && editor.state.selection.empty && !linkRanges(editor.state).length) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const id = binding.id;
-        if (["strong", "em", "underline", "strike", "code"].includes(id))
-          run(toggleMark(richSchema.marks[id]!));
-        else if (id === "link") setLinkOpen(true);
-        else if (id.startsWith("heading-")) {
-          const level = Number(id.split("-")[1]);
-          changeBlock(level ? "heading" : "paragraph", level ? { level } : {});
-        } else if (id === "quote") run(toggleQuote);
-        else if (id === "bullet" || id === "ordered" || id === "checklist")
-          list(id === "bullet" ? "bulletList" : id === "ordered" ? "orderedList" : "taskList");
-        else if (id === "code-block") changeBlock("codeBlock");
-        else if (id === "expand") run(toggleExpand);
-        else if (id === "divider") run(insertDivider);
-        else if (id === "issue-from-selection") {
-          if (subject === "description" && selectedText.trim()) createFromSelection();
-        } else if (id === "move-up" || id === "move-down") run(moveBlock(id === "move-up" ? -1 : 1));
-        else if (id === "table-move-up" || id === "table-move-down") run(moveRow(id === "table-move-up" ? "up" : "down"));
-        else if (id === "table-move-left" || id === "table-move-right") run(moveColumn(id === "table-move-left" ? "left" : "right"));
-        else if (id === "undo") run(undo);
-        else if (id === "redo") run(redo);
-        else if (id === "save") {
-          // ⌘↵ in a checklist item ticks it; anywhere else it saves.
-          const editor = view.current;
-          if (!editor || !toggleTask(editor.state, editor.dispatch)) save();
-        }
-        else if (id === "attach") attach();
-      },
-      options: {
-        enabled: binding.id !== "save" || !!props.onSave,
-        meta: { name: binding.name, group: "Editor" },
-      },
-    })),
-    {
-      target: host,
-      capture: true,
-      ignoreInputs: false,
-      ignoreDefaultPrevented: true,
-      preventDefault: false,
-      stopPropagation: false,
-    },
-  );
+  const editorKeydown = useRef<((event: KeyboardEvent) => void) | null>(null);
+  editorKeydown.current = (event) => {
+    if (event.defaultPrevented || event.isComposing || (!event.metaKey && !event.ctrlKey && !event.altKey)) return;
+    const binding = editorChords.find(({ chord }) => matchesKeyboardEvent(event, chord));
+    if (!binding || (binding.id === "save" && !latest.current.onSave)) return;
+    // The paste keys stay the browser's; the paste plugin reads which one it was.
+    if (binding.id.startsWith("paste-")) return;
+    if (event.target instanceof Element && event.target.closest("[data-media-interactive]"))
+      return;
+    // An open caret menu takes ⌥↑/⌥↓ to jump between its groups, as Linear's suggestion menus do.
+    const editor = view.current;
+    if (binding.id.startsWith("move-") && editor && caretMenus.some(([active]) => active(editor.state))) return;
+    // ⌘K turns selected text (or the link at the caret) into a link; at a bare caret it is the app's ⌘K, which opens the
+    // command menu, as in Linear (its editor `link` binding only acts on a selection).
+    if (binding.id === "link" && editor && editor.state.selection.empty && !linkRanges(editor.state).length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const id = binding.id;
+    if (["strong", "em", "underline", "strike", "code"].includes(id))
+      run(toggleMark(richSchema.marks[id]!));
+    else if (id === "link") setLinkOpen(true);
+    else if (id.startsWith("heading-")) {
+      const level = Number(id.split("-")[1]);
+      changeBlock(level ? "heading" : "paragraph", level ? { level } : {});
+    } else if (id === "quote") run(toggleQuote);
+    else if (id === "bullet" || id === "ordered" || id === "checklist")
+      list(id === "bullet" ? "bulletList" : id === "ordered" ? "orderedList" : "taskList");
+    else if (id === "code-block") changeBlock("codeBlock");
+    else if (id === "expand") run(toggleExpand);
+    else if (id === "divider") run(insertDivider);
+    else if (id === "issue-from-selection") {
+      if (subject === "description" && selectedText.trim()) createFromSelection();
+    } else if (id === "move-up" || id === "move-down") run(moveBlock(id === "move-up" ? -1 : 1));
+    else if (id === "table-move-up" || id === "table-move-down") run(moveRow(id === "table-move-up" ? "up" : "down"));
+    else if (id === "table-move-left" || id === "table-move-right") run(moveColumn(id === "table-move-left" ? "left" : "right"));
+    else if (id === "undo") run(undo);
+    else if (id === "redo") run(redo);
+    else if (id === "save") {
+      // ⌘↵ in a checklist item ticks it; anywhere else it saves.
+      const editor = view.current;
+      if (!editor || !toggleTask(editor.state, editor.dispatch)) save();
+    }
+    else if (id === "attach") attach();
+  };
+  useEffect(() => {
+    const target = host.current;
+    if (!target) return;
+    const keydown = (event: KeyboardEvent) => editorKeydown.current?.(event);
+    target.addEventListener("keydown", keydown, true);
+    return () => target.removeEventListener("keydown", keydown, true);
+  }, []);
   // Linear's Insert media… picks images, video and audio; Attach files… any file.
   const attach = (accept = "") => {
     if (fileInput.current) {

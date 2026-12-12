@@ -1,10 +1,12 @@
 // Adapted from pingdotgg/t3code@2306a1f2 scripts/profile-startup.mjs
 /**
- * `bun run profile:startup [--seconds 20] [--out <dir>]`: one `bun run dev:desktop` start on its disposable home and
+ * `bun run profile:startup [--seconds 20] [--issues 1] [--out <dir>]`: one `bun run dev:desktop` start on its disposable home and
  * synthetic Jira, recorded for `--seconds`, then stopped. Writes under dist/profiles/<timestamp>/ (gitignored):
  *   server/server.cpuprofile        the Bun sidecar (bun --cpu-prof), from launch until the shell stops it
  *   electron/main-<pid>.cpuprofile  Electron's main process (node:inspector, scripts/profile/electron-main.cjs)
  *   electron/trace.json             Chromium's startup trace of the shell: browser, renderer and GPU processes
+ *   electron/process-metrics.jsonl  per-process working sets and cumulative CPU, sampled on wall-clock seconds
+ *   server/process-metrics.jsonl    sidecar RSS and cumulative CPU on the same wall-clock cadence
  *   summary.json                    the hottest frames of each profile and the processes in the trace
  * Open a .cpuprofile in Chrome DevTools (Performance → Load profile) or speedscope, and trace.json in Perfetto.
  * T3 injects a Node preload into every process; Node's inspector cannot profile Bun, so the sidecar uses Bun's own
@@ -71,11 +73,16 @@ async function until(condition: () => boolean, timeoutMs: number, what: string):
   }
 }
 
-export async function profileStartup(options: { seconds: number; out: string }): Promise<string> {
-  const { seconds, out } = options;
-  mkdirSync(out, { recursive: true });
+export async function profileStartup(options: { seconds: number; out: string; issues?: number }): Promise<string> {
+  const { seconds, out, issues = 1 } = options;
+  if (!Number.isSafeInteger(issues) || issues < 1) throw new Error("--issues must be a positive safe integer.");
+  for (const producer of ["electron", "server"]) {
+    const directory = join(out, producer);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(join(directory, "process-metrics.jsonl"), "");
+  }
   console.log(`[profile-startup] recording ${seconds}s of a dev:desktop start into ${out}`);
-  const runner = Bun.spawn([process.execPath, "--no-env-file", join(repo, "scripts/dev-desktop.ts")], {
+  const runner = Bun.spawn([process.execPath, "--no-env-file", join(repo, "scripts/dev-desktop.ts"), "--issues", String(issues)], {
     cwd: repo,
     env: { ...process.env, LOCALBOARD_STARTUP_PROFILE_DIR: out, LOCALBOARD_STARTUP_PROFILE_SECONDS: String(seconds) },
     stdout: "inherit",
@@ -105,6 +112,15 @@ export async function profileStartup(options: { seconds: number; out: string }):
     .filter((name) => name.endsWith(".cpuprofile")).map((name) => join(out, "electron", name))];
   const summary = {
     seconds,
+    issues,
+    processMetrics: {
+      electron: "electron/process-metrics.jsonl",
+      server: "server/process-metrics.jsonl",
+      intervalMs: 1000,
+      timestamp: "unixMs is the actual wall-clock sample time; timers target whole Unix seconds",
+      memory: "Bytes per process. Working sets and RSS include shared pages; do not sum as physical memory.",
+      cpu: "cumulativeCpuSeconds is lifetime user + system CPU time; null means unavailable",
+    },
     cpuProfiles: profiles.map((file) => ({ ...summarizeCpuProfile(file), file: relative(out, file) })),
     trace: { ...summarizeTrace(join(out, "electron", "trace.json")), file: "electron/trace.json" },
   };
@@ -123,5 +139,6 @@ if (import.meta.main) {
   if (!Number.isFinite(seconds) || seconds < 3 || seconds > 300) throw new Error("--seconds must be between 3 and 300.");
   const stamp = new Date().toISOString().replaceAll(":", "-").replace(/\.\d+Z$/, "Z");
   const out = resolve(flag("--out") ?? join(repo, "dist", "profiles", stamp));
-  await profileStartup({ seconds, out });
+  const issues = process.argv.includes("--issues") ? Number(flag("--issues")) : 1;
+  await profileStartup({ seconds, out, issues });
 }

@@ -73,7 +73,7 @@ import type { SmartLinkDetails } from "@localboard/shared/smart-link";
 import { IssuePeek } from "../issue/issue-peek";
 import { copyIssue, copyNames } from "../issue/issue-copy";
 import { useJiraSearch } from "./jira-search";
-import { useSearchText } from "../../state/server-data";
+import { useLocalSearch } from "./local-search";
 import { SearchFilterBar } from "./search-filter-bar";
 import {
   groupPriority,
@@ -740,9 +740,9 @@ function IssueResults({ results, q, quick = false }: { results: readonly Issue[]
 }
 
 /** The "Documents" group: documents whose title or body matches (every document on the Open document page). */
-function DocumentResults({ q, issueSource }: { q: string; issueSource?: Map<string, Issue> }) {
+function DocumentResults({ q, issueSource, filters = [] }: { q: string; issueSource?: Map<string, Issue>; filters?: SearchFilter[] }) {
   const issues = useStore((s) => issueSource ?? s.issues);
-  const results = useMemo(() => matchDocuments(issues, q), [q, issues]);
+  const results = useMemo(() => matchDocuments(issues, q, (issue) => matchesSearchFilters(issue, filters, (x) => statusOf(x)?.name, (key) => issues.get(key))), [q, issues, filters]);
   if (!results.length) return null;
   return (
     <Menu.Group heading="Documents">
@@ -788,31 +788,36 @@ function IssueRows({
 }) {
   const all = useStore((s) => s.issues);
   const site = useStore((s) => s.site);
+  const searching = !!q.trim() || filters.length > 0;
+  const local = useLocalSearch(all, q, filters, ordering, searching);
   const issues = useMemo(
     () =>
-      filters.length
+      local.fallback && filters.length
         ? new Map([...all].filter(([, i]) => matchesSearchFilters(i, filters, (x) => statusOf(x)?.name, (key) => all.get(key))))
         : all,
-    [all, filters],
+    [all, filters, local.fallback],
   );
   const [recent] = useState(() => {
     const open = get().panel ? get().selected : null;
     return resolveRecents(recentIssues(), (key) => issues.get(currentKey(key)), open, 10);
   });
   const [searches] = useState(recentSearches);
-  const searching = !!q.trim() || filters.length > 0;
-  const localText = useSearchText();
-  const results = useMemo(() => (searching ? matchIssues(issues, q, ordering) : []), [searching, q, issues, ordering]);
+  const localText = local.text;
+  const results = useMemo(() => local.fallback ? (searching ? matchIssues(issues, q, ordering) : []) : local.results, [local.fallback, local.results, searching, q, issues, ordering]);
   const named = pastedIn(q, site);
   const namedKey = pastedKey(named);
   const useJira = jira && named?.kind !== "elsewhere";
-  const pasted = namedKey && (all.has(namedKey) ? !issues.has(namedKey) : !!useJira) ? undefined : named;
+  const passesFilters = (key: string) => {
+    const issue = all.get(key);
+    return !!issue && matchesSearchFilters(issue, filters, (x) => statusOf(x)?.name, (key) => all.get(key));
+  };
+  const pasted = namedKey && (all.has(namedKey) ? !passesFilters(namedKey) : !!useJira) ? undefined : named;
   const lifted = pastedKey(pasted);
   if (searching) {
     const localResults = lifted ? results.filter((issue) => issue.key !== lifted) : results;
     const remoteHits = useJira && jira.status === "ready"
       ? distinctJiraHits(jira.hits, [...results.map(({ key }) => key), ...(lifted ? [lifted] : [])])
-        .filter(({ key }) => !all.has(key) || issues.has(key))
+        .filter(({ key }) => !all.has(key) || passesFilters(key))
       : [];
     return (
       <>
@@ -854,7 +859,7 @@ function IssueRows({
             )}
           </Menu.Group>
         )}
-        {documents && q.trim() && <DocumentResults q={q} issueSource={issues} />}
+        {documents && q.trim() && <DocumentResults q={q} issueSource={all} filters={filters} />}
       </>
     );
   }
@@ -1036,12 +1041,12 @@ function RootPalette({ initialPage }: { initialPage?: PalettePage }) {
   const site = useStore((s) => s.site);
   const pasted = pastedIn(q, site);
   const lifted = pastedKey(pasted);
-  useSearchText();
+  const local = useLocalSearch(issues, q, [], "relevance", !!q.trim());
   const results = useMemo(() => {
     if (!q.trim()) return [];
-    const matches = matchIssues(issues, q);
+    const matches = local.fallback ? matchIssues(issues, q) : local.results;
     return lifted ? matches.filter((i) => i.key !== lifted) : matches;
-  }, [q, issues, lifted]);
+  }, [q, issues, lifted, local.fallback, local.results]);
 
   const command = (entry: (typeof shortcuts)[number]): Cmd => {
     const cmd: Cmd = {

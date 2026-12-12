@@ -137,7 +137,7 @@ describe("createRuntimeRoutes", () => {
     });
     const deps = makeDeps();
     const routes = createRuntimeRoutes({
-      ...deps, issues: { ...deps.issues, list: feed.issues, searchText: () => store.searchText(boards()) },
+      ...deps, issues: { ...deps.issues, list: feed.issues, searchText: (key) => store.searchText(boards(), key) },
     });
     const boot = await routes["/api/issues"](localRequest("/api/issues"));
     expect(await boot.json()).toEqual([
@@ -150,6 +150,19 @@ describe("createRuntimeRoutes", () => {
       "TEST-1": ["Description only", ""],
       "TEST-2": ["", "Comment only"],
     });
+    for (const [key, expected] of [
+      ["TEST-1", { "TEST-1": ["Description only", ""] }],
+      ["TEST-2", { "TEST-2": ["", "Comment only"] }],
+      ["TEST-3", {}],
+      ["TEST-4", {}],
+      ["missing", {}],
+      ["", {}],
+      ["' OR 1=1 --", {}],
+    ] as const) {
+      const path = `/api/search-text?key=${encodeURIComponent(key)}`;
+      const response = await routes["/api/search-text"].GET(localRequest(path));
+      expect(await response.json()).toEqual(expected);
+    }
   });
 
   test("the issues array carries the revision of its enriched rows for the first incremental poll", async () => {
@@ -263,6 +276,7 @@ describe("createRuntimeRoutes", () => {
       ["GET /api/remote-image", Promise.resolve(routes["/api/remote-image"](crossOriginRequest("/api/remote-image")))],
       ["GET /api/search", Promise.resolve(routes["/api/search"].GET(crossOriginRequest("/api/search?q=test")))],
       ["GET /api/issues", Promise.resolve(routes["/api/issues"](crossOriginRequest("/api/issues")))],
+      ["GET /api/local-search", Promise.resolve(routes["/api/local-search"].GET(crossOriginRequest("/api/local-search?q=test&revision=1")))],
       ["GET /api/search-text", Promise.resolve(routes["/api/search-text"].GET(crossOriginRequest("/api/search-text")))],
       ["GET /api/avatar", Promise.resolve(routes["/api/avatar"].GET(crossOriginRequest("/api/avatar")))],
       ["GET /api/favicon", Promise.resolve(routes["/api/favicon"].GET(crossOriginRequest("/api/favicon")))],
@@ -704,4 +718,24 @@ test("sprint mutations obey the write gate and reach the journal with a stable r
   expect(client).toEqual(expect.any(String));
   expect((await completed(routes, response)).status).toBe(200);
   expect(sent).toEqual([{ key: "sprint-board-3", board: 3, ops: [{ op: "sprint.manage", board: 3, command, client }] }]);
+});
+
+
+test("local search validates requests and returns only revisioned keys or a fallback status", async () => {
+  const deps = makeDeps();
+  const calls: unknown[] = [];
+  deps.issues.localSearch = async (query) => {
+    calls.push(query);
+    return query.revision === 7 ? { revision: 7, keys: ["TEST-3"] } : null;
+  };
+  const routes = createRuntimeRoutes(deps);
+  expect((await routes["/api/local-search"].GET(localRequest("/api/local-search?revision=wat"))).status).toBe(400);
+  expect((await routes["/api/local-search"].GET(localRequest("/api/local-search?revision=7&filters=oops"))).status).toBe(400);
+  expect(calls).toEqual([]);
+  const response = await routes["/api/local-search"].GET(localRequest("/api/local-search?q=build&revision=7"));
+  expect(await response.json()).toEqual({ revision: 7, keys: ["TEST-3"] });
+  expect((await routes["/api/local-search"].GET(localRequest("/api/local-search?revision=8"))).status).toBe(409);
+  deps.issues.localSearch = undefined;
+  expect((await routes["/api/local-search"].GET(localRequest("/api/local-search?revision=7"))).status).toBe(404);
+  deps.writeDb.close();
 });

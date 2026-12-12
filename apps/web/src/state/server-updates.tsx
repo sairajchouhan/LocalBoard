@@ -1,8 +1,9 @@
 /**
  * The LocalBoard server's updater (apps/server/src/server-updates.ts) as the page sees it: asked every 10 s while the app
- * is open, for the sidebar's update pill. Installing restarts the server; the page reconnects on its own.
+ * is visible and the desktop updater does not own the update pill. Installing restarts the server; the page reconnects on its own.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { useDesktopUpdate } from "./desktop-updates";
 
 export type ServerUpdate = {
   status: "idle" | "available" | "installing" | "error";
@@ -14,6 +15,8 @@ export type ServerUpdate = {
 let state: ServerUpdate | undefined;
 const listeners = new Set<() => void>();
 const set = (next: ServerUpdate) => {
+  if (state?.status === next.status && state.currentVersion === next.currentVersion &&
+      state.availableVersion === next.availableVersion && state.message === next.message) return;
   state = next;
   for (const listener of listeners) listener();
 };
@@ -53,9 +56,23 @@ export async function installServerUpdate() {
 }
 
 export function useServerUpdates() {
+  const desktop = useDesktopUpdate();
+  const desktopOwnsUpdates = !!(desktop?.enabled || desktop?.notAppliedVersion);
   useEffect(() => {
-    void refresh();
-    const timer = setInterval(() => void refresh(), 10_000);
-    return () => clearInterval(timer);
-  }, []);
+    if (desktopOwnsUpdates) return;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const visibilityChanged = () => {
+      clearInterval(timer);
+      timer = undefined;
+      if (document.hidden) return;
+      void refresh();
+      timer = setInterval(() => void refresh(), 10_000);
+    };
+    document.addEventListener("visibilitychange", visibilityChanged);
+    visibilityChanged();
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", visibilityChanged);
+    };
+  }, [desktopOwnsUpdates]);
 }

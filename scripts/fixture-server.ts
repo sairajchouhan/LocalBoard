@@ -2033,6 +2033,7 @@ async function handle(req: Request) {
     body = listed().map(({ description: _description, commentText: _comments, ...issue }: Issue) => issue);
   else if (path === "/api/search-text")
     body = Object.fromEntries(listed().flatMap((issue: Issue) => {
+      if (url.searchParams.has("key") && url.searchParams.get("key") !== issue.key) return [];
       const description = issue.description ?? adfToText(descriptions.get(issue.key) ?? (issue.key === "TEST-1" ? rich : undefined));
       const comments = issue.commentText ?? (posted.get(issue.key) ?? []).map((comment) => adfToText(comment.body)).join("\n");
       return description || comments ? [[issue.key, [description, comments]]] : [];

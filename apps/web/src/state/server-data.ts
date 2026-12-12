@@ -15,7 +15,7 @@ import { mergeBootSearchText, mergeFull, mergeProperties, mergePropertiesDelta, 
 import { queryClient, get, set, subscribe, useStore, type State } from "./store";
 import { firstSyncNote, syncProblem } from "./sync-problem";
 import { rejoinBoards } from "@localboard/shared/board-membership";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { clearSearchIndex, type SearchText } from "@localboard/shared/issue-search-text";
 import { readIssueBoot } from "./issue-boot";
 import { internIssue } from "./issue-intern";
@@ -45,6 +45,8 @@ type MirrorEffects = {
 };
 let mirrorEffects: MirrorEffects | undefined;
 let issueBoot: Promise<void> | undefined;
+
+export const isIssueBootPending = () => !!issueBoot;
 
 export function holdIssueBoot(pending: Promise<void>) {
   issueBoot = pending;
@@ -554,4 +556,22 @@ export function useSearchText(enabled = true) {
     return () => window.removeEventListener("online", load);
   }, [enabled]);
   return status;
+}
+
+export function useIssueDescription(issue: Issue, enabled = true) {
+  const { key, description } = issue;
+  const [loaded, setLoaded] = useState<{ key: string; description: string }>();
+  useEffect(() => {
+    if (!enabled || description !== undefined || !key) return;
+    const controller = new AbortController();
+    void json<Record<string, unknown>>(`/api/search-text?key=${encodeURIComponent(key)}`, controller.signal)
+      .then((data) => {
+        if (controller.signal.aborted) return;
+        const text = data?.[key];
+        if (isSearchText(text)) setLoaded({ key, description: text[0] });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [key, description, enabled]);
+  return description ?? (enabled && loaded?.key === key ? loaded.description : "");
 }

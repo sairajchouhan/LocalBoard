@@ -16,7 +16,7 @@ import { GROUPING_ACTION, ORDERING_ACTION } from "../views/view-choices";
 import { activeView } from "../views/saved-views";
 import { saveOverlayToView, backToInbox, canGoBack, goBack, goForward, navigate, openIssueByKey, ui, pageURL } from "./app-navigation";
 import { canMergeOverlay, hasSavedViewChanges } from "@localboard/shared/saved-view-model";
-import { boardView, filterCount, groupStep, groupVisibility, sprintScope, visibleOrder, type Scope } from "@localboard/shared/view-model";
+import { boardView, filterCount, groupStep, groupVisibility, navigationIssues, sprintScope, visibleOrder, type Scope } from "@localboard/shared/view-model";
 import { collapseTarget } from "../views/group-collapse";
 import { forgetIssueIntents, post, run as command } from "./commands";
 import { canHaveParent, canHaveSubIssues } from "@localboard/shared/issue-properties";
@@ -168,7 +168,7 @@ function move(direction: number, horizontal = false) {
   }
   const s = get(),
     cols = order(),
-    flat = [...new Map(cols.flat().map((i) => [i.key, i])).values()];
+    flat = navigationIssues(cols);
   if (s.panel && !horizontal) {
     // On an issue page, ↑/↓ step through what its counter counts (the list it opened over, or the Sub-issues section it opened
     // from) and keep the trail, as Linear's `jf` steps the siblings of the breadcrumb's list state.

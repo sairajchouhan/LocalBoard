@@ -1,6 +1,6 @@
 import { apiURL, fetchApi, isolatedProfile, profileId, routePath } from "../lib/profile";
 import { chunkReload, retryImport } from "../lib/chunk-reload";
-import { type User, type Full, type Board, type JiraOptions } from "@localboard/shared/issue-model";
+import { type User, type Full, type Issue, type Board, type JiraOptions } from "@localboard/shared/issue-model";
 import { assertNever, sendWriteRequest } from "@localboard/shared/write-transport";
 /**
  * Loading the app: the account, boards, issues and saved views from the server, this account's saved local data over
@@ -192,9 +192,15 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
   const boot = opened && !first.issues.some((i) => i.key === opened) && (await preloadFound(opened))
     ? await list()
     : first;
-  const inJira = new Map(boot.issues.map((i) => [i.key, i]));
-  const issues = new Map(inJira),
-    full = new Map<string, Full>();
+  const issues = new Map<string, Issue>();
+  for (const issue of boot.issues) issues.set(issue.key, issue);
+  // Only saved changes need a separate Jira baseline during restoration and replay.
+  const inJira = new Map<string, Issue>();
+  for (const { key } of local.changes) {
+    const issue = issues.get(key);
+    if (issue) inJira.set(key, issue);
+  }
+  const full = new Map<string, Full>();
   resetLocalEdits();
   restartSync(local, inJira, issues, full, client.writable === true, {
     restoreSelection,

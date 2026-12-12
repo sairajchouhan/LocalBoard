@@ -14,8 +14,7 @@ import { useSortableDragging } from "../../components/sortable";
 import { useAnyDrag } from "../../components/drag-state";
 import { ordinalDate, shortDate } from "../../lib/due-date";
 import { statusOf, useStore } from "../../state/store";
-import { useSearchText } from "../../state/server-data";
-import { issueDescription } from "@localboard/shared/issue-search-text";
+import { useIssueDescription } from "../../state/server-data";
 import { subIssueCount } from "../issue/sub-issue-model";
 import { IssueCard } from "../issue/issue-hover-card";
 import { DocumentGlyph, documentEditor } from "../issue/document-glyph";
@@ -120,8 +119,7 @@ export function FavoriteCard({ kind, thing }: { kind: FavoriteCardKind; thing: F
  */
 function ProjectCard({ epic: candidate }: { epic: Issue }) {
   const epic = useStore((s) => s.issues.get(candidate.key) ?? candidate);
-  useSearchText(epic.description === undefined);
-  const description = issueDescription(epic).trim();
+  const description = useIssueDescription(epic).trim();
   const status = statusOf(epic),
     space = useStore((s) => s.boards.find((b) => b.id === boardFor(epic, s.board))),
     count = useStore((s) => subIssueCount(s.issues, s.boards, epic.key, "descendants")),

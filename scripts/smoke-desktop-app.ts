@@ -118,6 +118,7 @@ try {
     LOCALBOARD_DESKTOP_USER_DATA: userData,
     PORT: String(port),
     LOCALBOARD_DESKTOP_CLI_INSTALL: "0",
+    LOCALBOARD_TEST_OWN_SIDECAR: "1",
     GITHUB_PR_SOURCES: "off",
     GH_CONFIG_DIR: join(scratch, "gh"),
     // A release build would otherwise ask GitHub Releases for updates 15 s after launch.

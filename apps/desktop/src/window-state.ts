@@ -21,8 +21,16 @@ export function fitsDisplay(window: Bounds, display: Bounds): boolean {
 }
 
 /** Saved bounds only when they fit a display connected now; otherwise the default size, centered by Electron. */
-export function initialBounds(saved: Bounds | undefined, displays: readonly Bounds[]): Bounds | typeof DEFAULT_WINDOW_SIZE {
-  return saved && displays.some((display) => fitsDisplay(saved, display)) ? saved : DEFAULT_WINDOW_SIZE;
+export function initialBounds(saved: Bounds | undefined, displays: readonly Bounds[]): Bounds | Pick<Bounds, "width" | "height"> {
+  if (saved && displays.some((display) => fitsDisplay(saved, display))) return saved;
+  const primary = displays[0];
+  if (!primary || (primary.width >= DEFAULT_WINDOW_SIZE.width && primary.height >= DEFAULT_WINDOW_SIZE.height)) {
+    return DEFAULT_WINDOW_SIZE;
+  }
+  return {
+    width: Math.max(MIN_WINDOW_SIZE.width, Math.min(primary.width, DEFAULT_WINDOW_SIZE.width)),
+    height: Math.max(MIN_WINDOW_SIZE.height, Math.min(primary.height, DEFAULT_WINDOW_SIZE.height)),
+  };
 }
 
 export function normalizeBounds(value: unknown): Bounds | undefined {

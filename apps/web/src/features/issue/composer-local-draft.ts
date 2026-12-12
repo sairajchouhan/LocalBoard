@@ -1,3 +1,4 @@
+import { onDraftFlush } from "../../state/draft-flush";
 import { Debouncer } from "@tanstack/pacer";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { type Issue, type IssueDraft } from "@localboard/shared/issue-model";
@@ -206,14 +207,25 @@ export function seeded(initial: IssueDraft): boolean {
  */
 export function localDraftWriter(namespace: string) {
   let latest: ComposerLocalDraft | undefined;
-  const debouncer = new Debouncer(() => writeLocalDraft(namespace, latest), { wait: SAVE_WAIT });
+  let checkpoint: ReturnType<typeof setTimeout> | undefined;
+  const cancelCheckpoint = () => {
+    clearTimeout(checkpoint);
+    checkpoint = undefined;
+  };
+  const debouncer = new Debouncer(() => {
+    cancelCheckpoint();
+    writeLocalDraft(namespace, latest);
+  }, { wait: SAVE_WAIT });
   return {
     save(next: ComposerLocalDraft) {
       latest = next;
       debouncer.maybeExecute();
+      // Continuous typing never reaches the trailing debounce.
+      checkpoint ??= setTimeout(() => debouncer.flush(), 2_000);
     },
     flush: () => debouncer.flush(),
     clear() {
+      cancelCheckpoint();
       debouncer.cancel();
       latest = undefined;
       writeLocalDraft(namespace, undefined);
@@ -232,11 +244,19 @@ export function useComposerLocalDraft(namespace: string, enabled: boolean, draft
     if (enabled) writer.save({ fields, title, description, labels, attachments, more, saved });
   }, [writer, enabled, fields, title, description, labels, attachments, more, saved]);
   useEffect(() => {
+    if (!enabled) return;
+    const unsubscribe = onDraftFlush(writer.flush);
+    const onVisibility = () => {
+      if (document.hidden) writer.flush();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", writer.flush);
     return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", writer.flush);
       writer.flush();
     };
-  }, [writer]);
+  }, [writer, enabled]);
   return writer;
 }

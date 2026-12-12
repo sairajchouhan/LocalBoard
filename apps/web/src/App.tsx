@@ -163,6 +163,16 @@ function Shell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
+      <a
+        href="#skip-nav"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-[11px] focus:left-[11px] focus:z-50 focus:rounded-lg focus:bg-panel focus:p-4 focus:text-[13px] focus:text-fg focus:shadow-lg"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("skip-nav")?.focus({ preventScroll: true });
+        }}
+      >
+        Skip to content
+      </a>
       <Hotkeys />
       <RouteTitle />
       <div className="flex min-h-0 flex-1">
@@ -170,6 +180,7 @@ function Shell({ children }: { children: ReactNode }) {
         <TitleTooltips />
         <main
           tabIndex={-1}
+          id="skip-nav"
           data-frame
           // Linear's mainPageMargin (8px, startup-root) on every free side; a collapsed sidebar's slot keeps the left one (BJ-276).
           // Below 880px Linear drops the frame and the collapsed slot's 8px (index.css).

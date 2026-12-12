@@ -245,9 +245,22 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
     window.addEventListener("focus", reloadViews);
     window.addEventListener("focus", () => void refreshSharedPreferences());
     window.addEventListener("online", () => void refreshSharedPreferences());
-    window.setInterval?.(() => {
-      if (document.visibilityState === "visible") void refreshSharedPreferences();
-    }, 30_000);
+    let preferencesTimer: number | undefined;
+    let clockTimer: number | undefined;
+    const tick = () => set({ clock: Date.now() });
+    const schedule = () => {
+      if (preferencesTimer !== undefined) window.clearInterval(preferencesTimer);
+      if (clockTimer !== undefined) window.clearInterval(clockTimer);
+      if (typeof document !== "undefined" && document.hidden) return;
+      preferencesTimer = window.setInterval(() => void refreshSharedPreferences(), 30_000);
+      clockTimer = window.setInterval(tick, 60_000);
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", () => {
+      schedule();
+      if (document.hidden) return;
+      tick();
+    });
+    schedule();
     startNavigation();
     startDesktopShell();
     window.addEventListener("beforeunload", (event) => {
@@ -314,12 +327,10 @@ export async function loadApplication(deadline = BOOT_READ_MS) {
       (options) => set({ options }),
       () => {},
     );
-  clockTimer ??= setInterval(() => set({ clock: Date.now() }), 60000);
 }
 
 /** Leaving now would lose nothing: no local save running or failed, no Jira write this tab must still send. */
 const writesSettled = () => !unsavedLocalChanges() && !unsentWrites();
-let clockTimer: ReturnType<typeof setInterval> | undefined;
 export async function retryLocalStorage() {
   if (localDataBlocked()) {
     app.send({ type: "reload" });

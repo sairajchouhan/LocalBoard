@@ -5,6 +5,7 @@ import {
   app,
   dialog,
   ipcMain,
+  nativeTheme,
   net,
   powerMonitor,
   protocol,
@@ -49,7 +50,7 @@ import { isTrustedSender } from "./ipc";
 import { argvRoute, linkRoute } from "./links";
 import { applicationMenu } from "./menu";
 import { allowSchemeRequest, appOrigin, appScheme, forwardRequest, isSameOrigin, SCHEME_PRIVILEGES } from "./protocol";
-import { backendRestartDelay, RECOVERABLE_RENDER_EXITS, rendererReload } from "./recovery";
+import { backendRestartDelay, RECOVERABLE_RENDER_EXITS, windowRecovery } from "./recovery";
 import { configureRendererMemory } from "./renderer-memory.cjs";
 import { initialUpdateState } from "./update-machine";
 import { createDesktopUpdates, type DesktopUpdates, type Updater } from "./updates";
@@ -104,7 +105,7 @@ let listener: string | undefined;
 /** Where the renderer is served from: the app scheme, or the dev listener so Bun's HMR socket can connect. */
 let rendererBase: string | undefined;
 let routesReady = false;
-let loadFailed = false;
+let retryFailedLoad: (() => void) | undefined;
 let restartAttempt = 0;
 let restartTimer: ReturnType<typeof setTimeout> | undefined;
 let quitting = false;
@@ -147,7 +148,10 @@ function backendOptions() {
   }
   const resources = app.isPackaged ? process.resourcesPath : join(shellDir(), "resources");
   const sidecar = process.platform === "win32" ? "localboard.exe" : "localboard";
-  return { ...common, executable: join(resources, sidecar), args: [], packaged: { bundle: app.isPackaged ? resolve(process.resourcesPath, "../..") : shellDir(), explicitHome: home ? root : undefined, preferences: [app.getPath("userData"), join(homedir(), "Library", "Caches", "LocalBoard Desktop"), join(homedir(), "Library", "Preferences", `com.localboard.app${flavor === "test" ? ".test" : ""}.plist`), join(homedir(), "Library", "Saved Application State", `com.localboard.app${flavor === "test" ? ".test" : ""}.savedState`)] } };
+  const bundled = { ...common, executable: join(resources, sidecar), args: [] };
+  // The launch smoke test owns the sidecar and verifies it exits with the windowed app.
+  if (flavor === "test" && process.env.LOCALBOARD_TEST_OWN_SIDECAR === "1") return bundled;
+  return { ...bundled, packaged: { bundle: app.isPackaged ? resolve(process.resourcesPath, "../..") : shellDir(), explicitHome: home ? root : undefined, preferences: [app.getPath("userData"), join(homedir(), "Library", "Caches", "LocalBoard Desktop"), join(homedir(), "Library", "Preferences", `com.localboard.app${flavor === "test" ? ".test" : ""}.plist`), join(homedir(), "Library", "Saved Application State", `com.localboard.app${flavor === "test" ? ".test" : ""}.savedState`)] } };
 }
 
 /** Extra Bun flags the dev runner passes to the source sidecar (`bun run profile:startup` adds `--cpu-prof`). Dev only. */
@@ -191,7 +195,7 @@ function scheduleBackendRestart() {
     void launchBackend().then(() => {
       console.error(`The LocalBoard server is back on ${listener}.`);
       // The renderer reconnects by itself (T3); only a page that failed to load while the server was down reloads.
-      if (loadFailed && window && !window.isDestroyed()) void window.loadURL(appUrl(window)).catch(() => {});
+      retryFailedLoad?.();
     }, (error) => {
       if (quitting) return;
       console.error("The LocalBoard server could not restart:", error instanceof Error ? error.message : error);
@@ -204,7 +208,9 @@ function scheduleBackendRestart() {
 
 function displays() {
   try {
-    return screen.getAllDisplays().map((display) => display.bounds);
+    const primary = screen.getPrimaryDisplay();
+    const others = screen.getAllDisplays().filter((display) => display.id !== primary.id);
+    return [primary, ...others].map((display) => display.workArea);
   } catch {
     return [];
   }
@@ -256,6 +262,7 @@ function createWindow(): BrowserWindow {
     minWidth: MIN_WINDOW_SIZE.width,
     minHeight: MIN_WINDOW_SIZE.height,
     show: false,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#09090a" : "#efeff0",
     title: "LocalBoard",
     // Linear's macOS window: no title bar; the traffic lights sit in the sidebar's first row, 8px down and 44px tall
     // (apps/web/src/features/navigation/title-bar.css).
@@ -319,8 +326,18 @@ function createWindow(): BrowserWindow {
   contents.on("will-redirect", (event, url) => {
     if (!rendererBase || !isSameOrigin(url, rendererBase)) event.preventDefault();
   });
+  let failedUrl: string | undefined;
+  const recovery = windowRecovery(() => {
+    if (next.isDestroyed() || quitting) return;
+    if (updateInstalling) return recovery.failed();
+    void next.loadURL(failedUrl ?? appUrl(next)).catch(() => {});
+  });
   contents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument) routesReady = false;
+    if (!details.isMainFrame || details.isSameDocument) return;
+    recovery.cancel();
+    failedUrl = undefined;
+    retryFailedLoad = undefined;
+    routesReady = false;
   });
   // The renderer's beforeunload guard (unsettled writes) would otherwise block close and reload silently.
   contents.on("will-prevent-unload", (event) => {
@@ -336,24 +353,22 @@ function createWindow(): BrowserWindow {
     });
     if (choice === 0) event.preventDefault();
   });
-  contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
-    if (isMainFrame && code !== -3) loadFailed = true;
+  contents.on("did-fail-load", (_event, code, _description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || !isSameOrigin(url, rendererBase ?? origin)) return;
+    failedUrl = url;
+    recovery.failed();
+    retryFailedLoad = recovery.retry;
   });
-  contents.on("did-finish-load", () => {
-    loadFailed = false;
+  contents.on("did-navigate", () => {
+    failedUrl = undefined;
+    recovery.loaded();
+    retryFailedLoad = undefined;
   });
-
-  // Renderer crashes reload after 500 ms, three times a minute, then back off (T3).
-  let reloads: number[] = [];
   contents.on("render-process-gone", (_event, details) => {
     routesReady = false;
+    retryFailedLoad = undefined;
     if (!RECOVERABLE_RENDER_EXITS.has(details.reason) || next.isDestroyed() || quitting) return;
-    const plan = rendererReload(reloads, Date.now());
-    reloads = plan.history;
-    console.error(`The LocalBoard window's renderer ${details.reason}; reloading in ${plan.delay} ms.`);
-    setTimeout(() => {
-      if (!next.isDestroyed() && !quitting) void next.loadURL(appUrl(next)).catch(() => {});
-    }, plan.delay);
+    console.error(`The LocalBoard window's renderer ${details.reason}; reloading in ${recovery.crashed()} ms.`);
   });
 
   next.once("ready-to-show", () => {
@@ -363,8 +378,10 @@ function createWindow(): BrowserWindow {
     if (development && !process.env.LOCALBOARD_STARTUP_PROFILE_DIR) contents.openDevTools({ mode: "detach" });
   });
   next.on("closed", () => {
+    recovery.cancel();
     persist();
     if (window === next) {
+      retryFailedLoad = undefined;
       window = undefined;
       routesReady = false;
     }
@@ -498,7 +515,7 @@ function startUpdates() {
       updateInstalling = false;
       if (quitting || listener) return;
       await launchBackend();
-      if (loadFailed && window && !window.isDestroyed()) void window.loadURL(appUrl(window)).catch(() => {});
+      retryFailedLoad?.();
     },
   });
   updates.configure();
@@ -618,6 +635,7 @@ if (primary) {
   process.once("SIGTERM", () => app.quit());
 
   void app.whenReady().then(async () => {
+    powerMonitor.on("resume", () => retryFailedLoad?.());
     if (appSignal.signal.aborted) return;
     // A development shell wears the amber icon so it never passes for the installed app.
     if (!app.isPackaged) app.dock?.setIcon(join(shellDir(), "dev-icon.png"));

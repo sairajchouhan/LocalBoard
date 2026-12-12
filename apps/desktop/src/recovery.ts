@@ -23,3 +23,37 @@ export function rendererReload(history: readonly number[], now: number): { delay
 /** 500 ms, doubling per consecutive failure, capped at 10 s. */
 export const backendRestartDelay = (attempt: number) =>
   Math.min(BACKEND_RESTART_INITIAL_MS * 2 ** Math.max(0, attempt), BACKEND_RESTART_MAX_MS);
+
+/** One retry at a time. A successful navigation, manual reload or closed window supersedes it. */
+export function windowRecovery(reload: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let crashes: number[] = [];
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  const retry = () => {
+    if (timer === undefined) return;
+    cancel();
+    reload();
+  };
+  return {
+    cancel,
+    retry,
+    loaded() {
+      cancel();
+      failures = 0;
+    },
+    failed() {
+      timer ??= setTimeout(retry, backendRestartDelay(failures++));
+    },
+    crashed() {
+      cancel();
+      const plan = rendererReload(crashes, Date.now());
+      crashes = plan.history;
+      timer = setTimeout(retry, plan.delay);
+      return plan.delay;
+    },
+  };
+}

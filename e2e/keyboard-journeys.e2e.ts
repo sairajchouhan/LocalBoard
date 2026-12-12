@@ -170,9 +170,14 @@ test("single focus chain: j -> Enter -> Escape -> j moves DOM focus and selectio
   await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(0);
   await expect(test2Card).not.toBeFocused();
 
-  // Same single-focus-chain invariant in List view (Mod+B): j -> Enter -> Escape -> j -> Enter.
+  // With no selection, J resumes the last opened issue in List. Step back to exercise the same pair.
   await page.keyboard.press("ControlOrMeta+b");
   await page.keyboard.press("j");
+  await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
+  await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
+  await expect(test2Card).toBeFocused();
+  await page.keyboard.press("k");
+  await expect(test1Card).toBeFocused();
   await expect(page.locator("[role='row'][data-selected='true']")).toHaveCount(1);
   await expect(page.locator("[role='row'][data-focus-visible='true']")).toHaveCount(1);
   await page.keyboard.press("Enter");
@@ -306,4 +311,22 @@ test("Escape after clicking the inbox's empty pane draws no ring around the page
   await page.keyboard.press("j");
   await expect(page.getByRole("textbox", { name: "Issue title" })).toBeVisible();
   await expect(page.locator("[data-selected='true']")).toHaveCount(1);
+});
+
+test("first Tab skips the sidebar without changing the route or shifting the board", async ({ page, app, browserName }) => {
+  await app.seed({ writable: true });
+  await expect(page.getByRole("grid", { name: "Todo" })).toBeVisible();
+  const main = page.locator("main[data-frame]");
+  const before = await main.boundingBox();
+  const url = page.url();
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  expect(await main.boundingBox()).toEqual(before);
+  await page.keyboard.press("Enter");
+  await expect(main).toBeFocused();
+  await page.keyboard.press(tab);
+  await expect(main.locator(":focus")).toHaveCount(1);
+  expect(await main.boundingBox()).toEqual(before);
+  expect(page.url()).toBe(url);
 });

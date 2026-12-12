@@ -5,7 +5,7 @@ import { externalWebUrl, isAppRoutePath } from "@localboard/contracts/desktop-br
 import { isTrustedSender } from "./ipc";
 import { argvRoute, linkRoute } from "./links";
 import { applicationMenu, claimedAccelerators } from "./menu";
-import { backendRestartDelay, rendererReload } from "./recovery";
+import { backendRestartDelay, rendererReload, windowRecovery } from "./recovery";
 import { DEFAULT_WINDOW_SIZE, fitsDisplay, initialBounds, parseWindowState } from "./window-state";
 
 describe("OS links", () => {
@@ -83,6 +83,12 @@ describe("window bounds", () => {
     expect(initialBounds(undefined, [display])).toBe(DEFAULT_WINDOW_SIZE);
     expect(initialBounds(saved, [])).toBe(DEFAULT_WINDOW_SIZE);
   });
+  test("first launch and a disconnected monitor respect the primary work area", () => {
+    const laptop = { x: 0, y: 32, width: 1366, height: 696 };
+    expect(initialBounds(undefined, [laptop, second])).toEqual({ width: 1280, height: 696 });
+    expect(initialBounds(second, [laptop])).toEqual({ width: 1280, height: 696 });
+    expect(initialBounds(undefined, [{ ...laptop, width: 1024 }])).toEqual({ width: 1024, height: 696 });
+  });
   test("a window snapped one pixel past an edge still fits", () => {
     expect(fitsDisplay({ x: -1, y: 0, width: 1513, height: 982 }, display)).toBe(true);
     expect(fitsDisplay({ x: -2, y: 0, width: 1513, height: 982 }, display)).toBe(false);
@@ -149,4 +155,22 @@ describe("application menu", () => {
       for (const accelerator of claimedAccelerators(template(platform, true))) expect(bound.has(normalize(accelerator))).toBe(false);
     }
   });
+});
+
+test("backend recovery retries a failed page once and never reloads a repaired or closed window", () => {
+  let loads = 0;
+  const recovery = windowRecovery(() => loads++);
+  recovery.failed();
+  recovery.failed();
+  recovery.retry();
+  recovery.retry();
+  expect(loads).toBe(1);
+  recovery.failed();
+  recovery.loaded();
+  recovery.retry();
+  expect(loads).toBe(1);
+  recovery.crashed();
+  recovery.cancel();
+  recovery.retry();
+  expect(loads).toBe(1);
 });

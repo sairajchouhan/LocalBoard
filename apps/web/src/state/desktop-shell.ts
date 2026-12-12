@@ -6,6 +6,7 @@ import { defaultProfileId, profileId, profileOf } from "../lib/profile";
 import { goBack, goForward, router } from "../features/navigation/app-navigation";
 import { installSwipeNavigation } from "../lib/swipe-navigation";
 import { flushLocalChanges, queueSave } from "./local-database";
+import { flushDrafts } from "./draft-flush";
 import { startDesktopUpdates } from "./desktop-updates";
 
 let started = false;
@@ -16,6 +17,7 @@ export function startDesktopShell() {
   started = true;
   if (macTitleBar) document.documentElement.dataset.titleBar = "mac";
   bridge.onFlush(async () => {
+    flushDrafts();
     queueSave();
     await flushLocalChanges();
   });

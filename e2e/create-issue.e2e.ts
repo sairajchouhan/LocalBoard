@@ -335,3 +335,35 @@ test("a create refused while Create more keeps the composer open comes back afte
   await expect(title).toHaveValue("Second, typed while the first was sent");
   await expect(composer(page).getByRole("textbox", { name: "Issue description" })).toContainText("Second's words");
 });
+
+test("continuous typing checkpoints the draft and hiding flushes the last edit", async ({ page, app }) => {
+  await page.clock.install();
+  await app.seed({ writable: true, jiraEdits: true });
+  await pressC(page);
+  const title = composer(page).getByRole("textbox", { name: "Issue title", exact: true });
+  const storedTitle = () => page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.startsWith("localboard:create-issue-draft:v1:"));
+    return key && JSON.parse(localStorage.getItem(key)!).title;
+  });
+  await page.clock.pauseAt(new Date(Date.now() + 1000));
+  for (let i = 0; i < 11; i++) {
+    await title.fill(`Continuous draft ${i}`);
+    await page.clock.runFor(200);
+  }
+  expect(await storedTitle()).toMatch(/^Continuous draft /);
+  await title.fill("Last edit before hiding");
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+    Reflect.deleteProperty(document, "hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  expect(await storedTitle()).toBe("Last edit before hiding");
+  await page.clock.resume();
+  await page.reload();
+  await pressC(page);
+  await expect(title).toHaveValue("Last edit before hiding");
+  await title.fill("Editing again");
+  await expect(title).toBeFocused();
+  await expect(composer(page)).toHaveCount(1);
+});
